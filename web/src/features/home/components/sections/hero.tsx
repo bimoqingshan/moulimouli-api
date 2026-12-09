@@ -16,230 +16,300 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { CherryStudio } from '@lobehub/icons'
-import { Link } from '@tanstack/react-router'
-import { ArrowRight, BookOpen } from 'lucide-react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { ArrowUp, BookOpen, KeyRound } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import {
+  PromptInput,
+  PromptInputFooter,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  type PromptInputMessage,
+} from '@/components/ai-elements/prompt-input'
 import { Button } from '@/components/ui/button'
+import { setPendingHomePrompt } from '@/features/playground/lib/storage/prompt-handoff'
+import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
+import type { PricingVendor } from '@/features/pricing/types'
 import { useStatus } from '@/hooks/use-status'
+import { getLobeIcon } from '@/lib/lobe-icon'
+import { isSidebarModuleEnabled } from '@/lib/nav-modules'
 
-import { HeroTerminalDemo } from '../hero-terminal-demo'
-
-interface HeroProps {
-  className?: string
-  isAuthenticated?: boolean
-}
-
-// Stylized three-dots indicator representing "More"
-const MoreIcon = () => (
-  <svg
-    className='text-muted-foreground/60 group-hover:text-foreground size-6 shrink-0 transition-colors'
-    viewBox='0 0 24 24'
-    fill='none'
-    xmlns='http://www.w3.org/2000/svg'
-  >
-    <circle cx='6' cy='12' r='2' fill='currentColor' />
-    <circle cx='12' cy='12' r='2' fill='currentColor' />
-    <circle cx='18' cy='12' r='2' fill='currentColor' />
-  </svg>
-)
-
-export function Hero(props: HeroProps) {
+export function Hero() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const { status } = useStatus()
   const docsUrl =
     (status?.docs_link as string | undefined) || 'https://docs.newapi.pro'
+  const { vendors } = usePricingData()
+  const enabled = isSidebarModuleEnabled('chat', 'playground', status)
+  const [text, setText] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const featuredVendors = vendors.slice(0, 4)
 
-  const renderDocsButton = () => {
-    const isExternal = docsUrl.startsWith('http')
-    if (isExternal) {
-      return (
-        <Button
-          variant='outline'
-          className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
-          render={
-            <a href={docsUrl} target='_blank' rel='noopener noreferrer' />
-          }
-        >
-          <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
-          <span>{t('Docs')}</span>
-        </Button>
-      )
+  async function handleSubmit(message: PromptInputMessage) {
+    const prompt = message.text?.trim()
+    if (!enabled || submitting || !prompt) return
+
+    setSubmitting(true)
+    setError('')
+    try {
+      setPendingHomePrompt(prompt)
+      await navigate({ to: '/playground' })
+    } catch {
+      setPendingHomePrompt('')
+      setError(t('Unable to open chat'))
+    } finally {
+      setSubmitting(false)
     }
-    return (
-      <Button
-        variant='outline'
-        className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
-        render={<Link to={docsUrl} />}
-      >
-        <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
-        <span>{t('Docs')}</span>
-      </Button>
-    )
   }
 
   return (
-    <section className='relative z-10 overflow-hidden px-6 pt-24 pb-16 md:pt-32 md:pb-24 lg:pt-36 lg:pb-28'>
-      {/* Radial gradient background */}
-      <div
-        aria-hidden
-        className='pointer-events-none absolute inset-0 -z-10 opacity-25 dark:opacity-[0.12]'
-        style={{
-          background: [
-            'radial-gradient(ellipse 60% 50% at 20% 20%, oklch(0.72 0.18 250 / 80%) 0%, transparent 70%)',
-            'radial-gradient(ellipse 50% 40% at 80% 15%, oklch(0.65 0.15 200 / 60%) 0%, transparent 70%)',
-            'radial-gradient(ellipse 40% 35% at 40% 80%, oklch(0.70 0.12 280 / 40%) 0%, transparent 70%)',
-          ].join(', '),
-        }}
-      />
-      {/* Grid pattern */}
-      <div
-        aria-hidden
-        className='absolute inset-0 -z-10 bg-[linear-gradient(to_right,var(--border)_1px,transparent_1px),linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_30%,black_20%,transparent_100%)] bg-[size:4rem_4rem] opacity-[0.08]'
-      />
-
-      <div className='mx-auto grid max-w-6xl grid-cols-1 items-start gap-12 lg:grid-cols-12 lg:gap-8'>
-        {/* Left Column: Title, description, action buttons and application support */}
-        <div className='flex flex-col items-start text-left lg:col-span-6'>
-          {/* Top Pill Badge */}
-          <div
-            className='landing-animate-fade-up mb-5 inline-flex items-center gap-1.5 rounded-full border border-blue-500/20 bg-blue-500/5 px-3 py-1.5 text-[11px] font-medium text-blue-600 opacity-0 shadow-xs dark:border-blue-400/20 dark:bg-blue-400/5 dark:text-blue-400'
-            style={{ animationDelay: '0ms' }}
+    <section className='home-topology relative isolate flex min-h-svh flex-col overflow-hidden px-4 pt-24 pb-10 sm:px-6 lg:px-8'>
+      <NetworkTopology vendors={featuredVendors} />
+      <div className='relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center pb-12 text-center'>
+        <h1 className='text-[clamp(2.5rem,4.5vw,4.5rem)] leading-[1.1] font-medium tracking-[-0.04em] text-balance'>
+          <span className='block'>{t('Think clearly.')}</span>
+        </h1>
+        <p className='text-muted-foreground mt-5 max-w-xl text-[clamp(1rem,1.25vw,1.125rem)] leading-relaxed text-balance'>
+          {t(
+            'An AI workspace that structures your reasoning, not just your answers.'
+          )}
+        </p>
+        <div className='relative mt-8 w-full max-w-[52rem] sm:mt-10'>
+          <PromptInput
+            className='relative w-full'
+            groupClassName='home-prompt rounded-[20px] transition-colors has-disabled:opacity-100 motion-reduce:transition-none'
+            maxFiles={0}
+            onError={() => setError(t('Enter text only.'))}
+            onSubmit={handleSubmit}
           >
-            <span className='relative flex size-1.5'>
-              <span className='absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75' />
-              <span className='relative inline-flex size-1.5 rounded-full bg-blue-500 dark:bg-blue-400' />
-            </span>
-            <span>{t('AI Application Infrastructure Foundation')}</span>
-          </div>
-
-          <h1
-            className='landing-animate-fade-up text-[clamp(2.25rem,4.5vw,3.25rem)] leading-[1.15] font-bold tracking-tight'
-            style={{ animationDelay: '60ms' }}
-          >
-            {t('Unified API Gateway for')}
-            <br />
-            <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('Vast Range of AI Models')}
-            </span>
-          </h1>
-          <p
-            className='landing-animate-fade-up text-muted-foreground/80 mt-5 max-w-xl text-base leading-relaxed opacity-0 md:text-[15px]'
-            style={{ animationDelay: '120ms' }}
-          >
-            {t(
-              'Access a vast selection of models via a standard, unified API protocol. Power AI applications, manage digital assets, and connect the Future.'
-            )}
-          </p>
-
-          <div
-            className='landing-animate-fade-up mt-8 flex flex-wrap items-center gap-3 opacity-0'
-            style={{ animationDelay: '180ms' }}
-          >
-            {props.isAuthenticated ? (
-              <>
-                <Button
-                  className='group h-11 rounded-lg px-5 text-sm font-medium'
-                  render={<Link to='/dashboard' />}
-                >
-                  {t('Go to Dashboard')}
-                  <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
-                </Button>
-                {renderDocsButton()}
-              </>
-            ) : (
-              <>
-                <Button
-                  className='group h-11 rounded-lg px-5 text-sm font-medium'
-                  render={<Link to='/sign-up' />}
-                >
-                  {t('Get Started')}
-                  <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
-                </Button>
-                <Button
-                  variant='outline'
-                  className='border-border/50 hover:border-border hover:bg-muted/50 h-11 rounded-lg px-5 text-sm font-medium'
-                  render={<Link to='/pricing' />}
-                >
-                  {t('View Pricing')}
-                </Button>
-                {renderDocsButton()}
-              </>
-            )}
-          </div>
-
-          {/* Supported Apps (参考图二样式，进行卡片化和信息扩充设计，增加视觉高度) */}
-          <div
-            className='landing-animate-fade-up mt-10 w-full max-w-xl opacity-0'
-            style={{ animationDelay: '240ms' }}
-          >
-            <div className='mb-4 flex flex-col gap-1'>
-              <span className='text-muted-foreground/50 text-[10px] font-bold tracking-[0.15em] uppercase'>
-                {t('Supported Applications')}
+            <PromptInputTextarea
+              aria-label={t('Ask anything')}
+              aria-describedby='home-agent-status'
+              className='min-h-28 px-5 py-5 break-words sm:px-7 sm:py-6 sm:text-base'
+              disabled={!enabled}
+              placeholder={t('Break down a decision, problem, or idea…')}
+              value={text}
+              onChange={(event) => {
+                setText(event.currentTarget.value)
+                setError('')
+              }}
+            />
+            <PromptInputFooter className='px-4 pb-4 sm:px-5 sm:pb-5'>
+              <span
+                id='home-agent-status'
+                className='text-muted-foreground text-xs sm:text-sm'
+              >
+                {enabled
+                  ? t('Continue in Playground')
+                  : t('Playground is disabled')}
               </span>
-              <p className='text-muted-foreground/60 text-xs leading-relaxed'>
-                {t(
-                  'Supports one-click configuration and perfectly adapts to NewAPI multi-protocol configuration.'
-                )}
-              </p>
-            </div>
-            <div className='flex flex-wrap items-center gap-3'>
-              {/* Cherry Studio */}
-              <a
-                href='https://cherry-ai.com'
-                target='_blank'
-                rel='noopener noreferrer'
-                className='group border-border/40 bg-muted/15 text-foreground/80 hover:border-border hover:bg-muted/30 hover:text-foreground flex items-center gap-3 rounded-full border px-5 py-2.5 text-sm font-medium shadow-[0_1px_2.5px_rgba(0,0,0,0.01)] backdrop-blur-xs transition-all duration-300 hover:scale-[1.02]'
+              <PromptInputSubmit
+                aria-label={t('Continue in Playground')}
+                className='size-11 rounded-full bg-[#141414] text-white hover:bg-[#1d1d1d]'
+                disabled={!enabled || submitting || !text.trim()}
               >
-                <CherryStudio.Color size={24} className='shrink-0' />
-                <span>Cherry Studio</span>
-              </a>
-
-              {/* CC Switch */}
-              <a
-                href='https://ccswitch.io'
-                target='_blank'
-                rel='noopener noreferrer'
-                className='group border-border/40 bg-muted/15 text-foreground/80 hover:border-border hover:bg-muted/30 hover:text-foreground flex items-center gap-3 rounded-full border px-5 py-2.5 text-sm font-medium shadow-[0_1px_2.5px_rgba(0,0,0,0.01)] backdrop-blur-xs transition-all duration-300 hover:scale-[1.02]'
-              >
-                <img
-                  src='https://ccswitch.io/favicon.png'
-                  alt='CC Switch'
-                  className='size-6 shrink-0 rounded-md object-contain'
-                  onError={(e) => {
-                    // Fallback to a styled text avatar if the remote favicon fails to load in sandbox or local environments
-                    e.currentTarget.style.display = 'none'
-                    const fallback = e.currentTarget.nextSibling as HTMLElement
-                    if (fallback) fallback.style.display = 'flex'
-                  }}
-                />
-                <span
-                  style={{ display: 'none' }}
-                  className='size-6 shrink-0 items-center justify-center rounded-md bg-blue-500/10 text-[10px] font-bold text-blue-600 dark:bg-blue-400/10 dark:text-blue-400'
-                >
-                  CC
-                </span>
-                <span>CC Switch</span>
-              </a>
-
-              {/* "更多" */}
-              <div className='group border-border/40 bg-muted/15 text-foreground/55 hover:border-border hover:bg-muted/30 hover:text-foreground flex cursor-default items-center gap-2.5 rounded-full border px-5 py-2.5 text-sm font-medium shadow-[0_1px_2.5px_rgba(0,0,0,0.01)] backdrop-blur-xs transition-all duration-300 hover:scale-[1.02]'>
-                <MoreIcon />
-                <span>{t('More Apps')}</span>
-              </div>
-            </div>
+                <ArrowUp aria-hidden='true' />
+              </PromptInputSubmit>
+            </PromptInputFooter>
+          </PromptInput>
+          {error && (
+            <p role='alert' className='mt-3 text-left text-sm text-rose-300'>
+              {error}
+            </p>
+          )}
+          <div className='mt-5 flex flex-wrap justify-center gap-3'>
+            <Button size='lg' render={<Link to='/keys' />}>
+              <KeyRound data-icon='inline-start' />
+              {t('Get API Key')}
+            </Button>
+            <Button
+              size='lg'
+              variant='outline'
+              render={
+                <a href={docsUrl} target='_blank' rel='noopener noreferrer' />
+              }
+            >
+              <BookOpen data-icon='inline-start' />
+              {t('Quick Integration')}
+            </Button>
           </div>
-        </div>
-
-        {/* Right Column: Hero Terminal API Demo */}
-        <div
-          className='landing-animate-fade-up flex w-full justify-center opacity-0 lg:col-span-6'
-          style={{ animationDelay: '320ms' }}
-        >
-          <HeroTerminalDemo className='mt-8 lg:mt-0' />
         </div>
       </div>
+      {vendors.length > 0 && (
+        <div
+          role='region'
+          aria-label={t('Connected providers')}
+          className='home-provider-marquee relative z-10 mx-auto w-full max-w-5xl overflow-hidden py-3'
+        >
+          <div className='home-provider-track flex w-max'>
+            {[false, true].map((isDuplicate) => (
+              <div
+                key={String(isDuplicate)}
+                aria-hidden={isDuplicate}
+                className='flex shrink-0 items-center gap-3 pr-3 sm:gap-5 sm:pr-5'
+              >
+                {vendors.map((vendor) => (
+                  <div
+                    key={vendor.id}
+                    className='text-muted-foreground/75 bg-card/35 border-border/50 flex shrink-0 items-center gap-2.5 rounded-full border px-4 py-2.5 text-sm font-medium'
+                  >
+                    <span className='flex size-5 items-center justify-center'>
+                      {vendor.icon ? (
+                        getLobeIcon(vendor.icon, 20)
+                      ) : (
+                        <span className='text-xs font-semibold'>
+                          {vendor.name.slice(0, 1)}
+                        </span>
+                      )}
+                    </span>
+                    <span>{vendor.name}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
+  )
+}
+
+interface NetworkTopologyProps {
+  vendors: PricingVendor[]
+}
+
+interface TopologyPoint {
+  id: number
+  x: number
+  y: number
+  radius: number
+}
+
+function createTopologyPoints(): TopologyPoint[] {
+  let seed = 17031
+  const random = () => {
+    seed = (seed * 48271) % 2147483647
+    return seed / 2147483647
+  }
+
+  return Array.from({ length: 68 }, (_, index) => {
+    const radiusRoll = random()
+    let radius = 1.35
+    if (radiusRoll > 0.87) radius = 3.2
+    else if (radiusRoll > 0.44) radius = 2
+
+    return {
+      x: 24 + random() * 952,
+      y: 24 + random() * 652,
+      radius,
+      id: index,
+    }
+  })
+}
+
+const TOPOLOGY_POINTS = createTopologyPoints()
+
+function NetworkTopology(props: NetworkTopologyProps) {
+  const edges = TOPOLOGY_POINTS.flatMap((point, pointIndex) => {
+    const nearest = TOPOLOGY_POINTS.map((candidate, candidateIndex) => ({
+      candidate,
+      candidateIndex,
+      distance: Math.hypot(point.x - candidate.x, point.y - candidate.y),
+    }))
+      .filter(({ candidateIndex, distance }) => {
+        return candidateIndex > pointIndex && distance < 192
+      })
+      .sort((left, right) => left.distance - right.distance)
+      .slice(0, 2)
+
+    return nearest.map(({ candidate, candidateIndex }) => ({
+      from: point,
+      to: candidate,
+      key: `${pointIndex}-${candidateIndex}`,
+    }))
+  })
+  const labeledPoints = [5, 19, 42, 60]
+
+  return (
+    <div aria-hidden='true' className='home-topology__canvas'>
+      <svg
+        className='home-topology__graph'
+        viewBox='0 0 1000 700'
+        preserveAspectRatio='xMidYMid slice'
+      >
+        <defs>
+          <radialGradient id='topology-fade'>
+            <stop offset='0%' stopColor='white' stopOpacity='.9' />
+            <stop offset='62%' stopColor='white' stopOpacity='.42' />
+            <stop offset='100%' stopColor='black' stopOpacity='0' />
+          </radialGradient>
+          <mask id='topology-mask'>
+            <rect width='1000' height='700' fill='url(#topology-fade)' />
+          </mask>
+        </defs>
+        <g className='home-topology__edges' mask='url(#topology-mask)'>
+          {edges.map((edge) => (
+            <line
+              key={edge.key}
+              x1={edge.from.x}
+              y1={edge.from.y}
+              x2={edge.to.x}
+              y2={edge.to.y}
+            />
+          ))}
+        </g>
+        <g className='home-topology__points' mask='url(#topology-mask)'>
+          {TOPOLOGY_POINTS.map((point, index) => (
+            <circle
+              key={point.id}
+              cx={point.x}
+              cy={point.y}
+              r={point.radius}
+              className={index % 9 === 0 ? 'is-bright' : undefined}
+            />
+          ))}
+        </g>
+        <g className='home-topology__packets' mask='url(#topology-mask)'>
+          {edges
+            .filter((_, index) => index % 19 === 0)
+            .map((edge, index) => (
+              <circle key={edge.key} r='2'>
+                <animateMotion
+                  dur={`${6 + index * 0.8}s`}
+                  begin={`${index * 1.3}s`}
+                  repeatCount='indefinite'
+                  path={`M ${edge.from.x} ${edge.from.y} L ${edge.to.x} ${edge.to.y}`}
+                />
+              </circle>
+            ))}
+        </g>
+      </svg>
+      {props.vendors.map((vendor, index) => {
+        const point = TOPOLOGY_POINTS[labeledPoints[index]]
+        return (
+          <div
+            key={vendor.id}
+            className='home-topology__provider'
+            style={{
+              left: `${(point.x / 1000) * 100}%`,
+              top: `${(point.y / 700) * 100}%`,
+            }}
+          >
+            <span className='home-topology__provider-icon'>
+              {vendor.icon ? (
+                getLobeIcon(vendor.icon, 15)
+              ) : (
+                <span>{vendor.name.slice(0, 1)}</span>
+              )}
+            </span>
+            <span>{vendor.name}</span>
+          </div>
+        )
+      })}
+    </div>
   )
 }

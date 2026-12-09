@@ -284,6 +284,8 @@ bun run dev -- --port 5173
 
 贡献前请阅读 [AGENTS.md](./AGENTS.md)。按改动范围执行检查：Go 模块使用 `make test`；前端在 `web/` 下运行 `bun check -b`、`bun run lint`、`bun run test` 和 `bun run build`。修改 RelayKit 后还必须在 `relaykit/` 下执行 `GOWORK=off go build ./...`。
 
+从上游项目进行二次开发时，参阅[二次开发与上游同步指南](./docs/development/upstream-sync.md)，按集成分支、功能分支和定期合并的方式维护改动。
+
 <a id="documentation"></a>
 
 ## 文档与社区

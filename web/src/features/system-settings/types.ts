@@ -144,6 +144,8 @@ export type SiteSettings = {
   Notice: string
   SystemName: string
   Logo: string
+  LogoDark: string
+  LogoLight: string
   Footer: string
   About: string
   HomePageContent: string

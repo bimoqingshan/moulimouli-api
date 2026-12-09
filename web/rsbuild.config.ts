@@ -71,6 +71,9 @@ export default defineConfig(({ envMode }) => {
       strictPort: false,
       proxy: devProxy,
     },
+    dev: {
+      hmr: true,
+    },
     output: {
       // Production optimizations
       minify: isProd,

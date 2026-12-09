@@ -38,6 +38,8 @@ const SITE_SECTIONS = [
         defaultValues={{
           SystemName: settings.SystemName,
           Logo: settings.Logo,
+          LogoDark: settings.LogoDark,
+          LogoLight: settings.LogoLight,
           Footer: settings.Footer,
           About: settings.About,
           HomePageContent: settings.HomePageContent,

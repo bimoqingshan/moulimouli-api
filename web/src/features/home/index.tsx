@@ -26,7 +26,10 @@ import { useTheme } from '@/context/theme-provider'
 import { isLikelyHtml } from '@/lib/content-format'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { CTA, Features, Hero, HowItWorks, Stats } from './components'
+import { CTA, Hero } from './components'
+import { CatalogOverview } from './components/catalog-overview'
+import { QuickConnect } from './components/quick-connect'
+import { GatewayIntro } from './components/sections/gateway-intro'
 import { useHomePageContent } from './hooks'
 
 export function Home() {
@@ -34,7 +37,6 @@ export function Home() {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const { resolvedTheme } = useTheme()
   const { auth } = useAuthStore()
-  const isAuthenticated = !!auth.user
   const { content, isLoaded, isUrl } = useHomePageContent()
 
   const syncIframePreferences = useCallback(() => {
@@ -122,11 +124,11 @@ export function Home() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <Hero isAuthenticated={isAuthenticated} />
-      <Stats />
-      <Features />
-      <HowItWorks />
-      <CTA isAuthenticated={isAuthenticated} />
+      <Hero />
+      <CatalogOverview />
+      <GatewayIntro />
+      <CTA isAuthenticated={!!auth.user} />
+      <QuickConnect />
       <Footer />
     </PublicLayout>
   )

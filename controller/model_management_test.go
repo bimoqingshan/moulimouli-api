@@ -1696,3 +1696,53 @@ export function parseTaskResult(){return {};}
 		})
 	}
 }
+
+func TestBuildModelCapabilities(t *testing.T) {
+	abilities := []model.AbilityWithChannel{
+		{Ability: model.Ability{Group: "z", Model: "shared", ChannelId: 9}, ChannelType: constant.ChannelTypeOpenAI},
+		{Ability: model.Ability{Group: "a", Model: "shared", ChannelId: 3}, ChannelType: constant.ChannelTypeAnthropic},
+		{Ability: model.Ability{Group: "ignored", Model: "", ChannelId: 4}, ChannelType: constant.ChannelTypeOpenAI},
+		{Ability: model.Ability{Group: "ignored", Model: "unknown-channel", ChannelId: 5}, ChannelType: constant.ChannelTypeUnknown},
+	}
+
+	capabilities := buildModelCapabilities(abilities)
+	require.Len(t, capabilities, 1)
+	assert.Equal(t, "shared", capabilities[0].ModelName)
+	assert.Equal(t, []string{"a", "z"}, capabilities[0].Groups)
+	assert.Equal(t, []modelCapabilityChannel{{ID: 3, Type: constant.ChannelTypeAnthropic}, {ID: 9, Type: constant.ChannelTypeOpenAI}}, capabilities[0].Channels)
+	assert.NotNil(t, capabilities[0].Endpoints)
+}
+
+func TestExplainModelRouteCandidate(t *testing.T) {
+	priority := int64(7)
+	ability := model.AbilityWithChannel{
+		Ability:     model.Ability{Group: "default", Model: "route-test", ChannelId: 12, Enabled: true, Priority: &priority, Weight: 4},
+		ChannelType: constant.ChannelTypeAnthropic,
+	}
+	channel := &model.Channel{Id: 12, Type: constant.ChannelTypeAnthropic, Name: "Anthropic", Status: common.ChannelStatusEnabled}
+
+	candidate := explainModelRouteCandidate(ability, channel, string(constant.EndpointTypeAnthropic))
+	assert.True(t, candidate.Eligible)
+	assert.Empty(t, candidate.Reason)
+	assert.Equal(t, priority, candidate.Priority)
+
+	candidate = explainModelRouteCandidate(ability, channel, string(constant.EndpointTypeOpenAIResponse))
+	assert.False(t, candidate.Eligible)
+	assert.Equal(t, "endpoint_unsupported", candidate.Reason)
+
+	disabledChannel := *channel
+	disabledChannel.Status = common.ChannelStatusManuallyDisabled
+	candidate = explainModelRouteCandidate(ability, &disabledChannel, "")
+	assert.False(t, candidate.Eligible)
+	assert.Equal(t, "channel_disabled", candidate.Reason)
+
+	disabledAbility := ability
+	disabledAbility.Enabled = false
+	candidate = explainModelRouteCandidate(disabledAbility, channel, "")
+	assert.False(t, candidate.Eligible)
+	assert.Equal(t, "model_binding_disabled", candidate.Reason)
+
+	candidate = explainModelRouteCandidate(ability, nil, "")
+	assert.False(t, candidate.Eligible)
+	assert.Equal(t, "channel_unavailable", candidate.Reason)
+}

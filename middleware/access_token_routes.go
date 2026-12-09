@@ -283,6 +283,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/models/delete":               accessTokenScopeRule("model:write"),
 	"GET /api/models/missing":               accessTokenScopeRule("model:read"),
 	"GET /api/models/square_usage":          accessTokenScopeRule("log:read"),
+	"GET /api/models/capabilities":          accessTokenScopeRule("model:read"),
+	"GET /api/models/route-explain":         accessTokenScopeRule("model:read"),
 	"GET /api/models/":                      accessTokenScopeRule("model:read"),
 	"GET /api/models/search":                accessTokenScopeRule("model:read"),
 	"GET /api/models/:id":                   accessTokenScopeRule("model:read"),

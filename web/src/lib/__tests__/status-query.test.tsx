@@ -30,6 +30,7 @@ import {
 import {
   STATUS_QUERY_KEY,
   ensureStatus,
+  mapStatusDataToConfig,
   statusQueryOptions,
 } from '@/lib/status-query'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -90,6 +91,20 @@ afterEach(() => {
 })
 
 describe('shared status query deduplication', () => {
+  test('maps dark and light logo URLs from status data', () => {
+    expect(
+      mapStatusDataToConfig({
+        logo: '/legacy-logo.png',
+        logo_dark: '/dark-logo.png',
+        logo_light: '/light-logo.png',
+      })
+    ).toMatchObject({
+      logo: '/legacy-logo.png',
+      logoDark: '/dark-logo.png',
+      logoLight: '/light-logo.png',
+    })
+  })
+
   test.each(['cold', 'stale'] as const)(
     'deduplicates %s cache requests across guards and hook consumers',
     async (cacheState) => {

@@ -54,7 +54,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
         )}
       </Link>
       <div className='container flex items-center pt-16 sm:pt-0'>
-        <div className='mx-auto flex w-full flex-col justify-center space-y-2 px-4 py-8 sm:w-[480px] sm:p-8'>
+        <div className='pixel-glass mx-auto flex w-full flex-col justify-center space-y-2 rounded-xl border px-4 py-8 sm:w-[480px] sm:p-8'>
           {children}
         </div>
       </div>

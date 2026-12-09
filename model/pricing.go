@@ -140,6 +140,27 @@ func getPricingEndpointTypesForAbility(ability AbilityWithChannel, advancedCusto
 	return common.GetEndpointTypesByChannelType(ability.ChannelType, ability.Model)
 }
 
+// GetChannelModelEndpointTypes returns the endpoint types a specific channel
+// can serve for modelName, using the same route metadata as model pricing.
+func GetChannelModelEndpointTypes(channel *Channel, modelName string) []constant.EndpointType {
+	if channel == nil {
+		return nil
+	}
+	ability := AbilityWithChannel{
+		Ability:     Ability{Model: modelName, ChannelId: channel.Id},
+		ChannelType: channel.Type,
+	}
+	configs := map[int]*dto.AdvancedCustomConfig{}
+	if config := channelRelayConfig(channel); config != nil {
+		configs[channel.Id] = config
+	} else if constant.IsAdvancedCustomChannel(channel.Type) {
+		if config := channel.GetOtherSettings().AdvancedCustom; config != nil {
+			configs[channel.Id] = config
+		}
+	}
+	return getPricingEndpointTypesForAbility(ability, configs)
+}
+
 // pricingUsesRelayRoutes reports a channel type whose endpoints come from its
 // relay routes: Advanced Custom settings, or a task plugin's meta.relay.
 func pricingUsesRelayRoutes(channelType int) bool {

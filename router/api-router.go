@@ -417,6 +417,8 @@ func SetApiRouter(router *gin.Engine) {
 			modelsRoute.POST("/delete", controller.BatchDeleteModelMeta)
 			modelsRoute.GET("/missing", controller.GetMissingModels)
 			modelsRoute.GET("/square_usage", controller.GetModelSquareUsage)
+			modelsRoute.GET("/capabilities", controller.GetModelCapabilities)
+			modelsRoute.GET("/route-explain", controller.GetModelRouteExplanation)
 			modelsRoute.GET("/", controller.GetAllModelsMeta)
 			modelsRoute.GET("/search", controller.SearchModelsMeta)
 			modelsRoute.GET("/:id", controller.GetModelMeta)
