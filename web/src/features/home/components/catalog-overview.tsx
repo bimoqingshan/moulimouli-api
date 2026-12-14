@@ -33,55 +33,23 @@ import {
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
+import {
+  CATEGORY_ORDER,
+  getModelCategory,
+  type ModelCategory,
+} from '@/features/pricing/lib/model-category'
 import type { PricingModel } from '@/features/pricing/types'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
+import { FeaturedModels } from './FeaturedModels'
+
 const FEATURED_VENDOR_COUNT = 8
 const TOP_MODEL_COUNT = 5
 const STATUS_SAMPLE_LIMIT = 24
 const RECENT_MODEL_BATCH_SIZE = 50
-
-type ModelCategory =
-  | 'Text'
-  | 'Image'
-  | 'Video'
-  | 'Audio'
-  | 'Music'
-  | 'Embeddings'
-
-const CATEGORY_ORDER: ModelCategory[] = [
-  'Text',
-  'Image',
-  'Video',
-  'Audio',
-  'Music',
-  'Embeddings',
-]
-
-function getModelCategory(model: PricingModel): ModelCategory {
-  const endpoints = model.supported_endpoint_types ?? []
-  const modelName = model.model_name.toLowerCase()
-  const usageSchema = JSON.stringify(
-    model.billing_usage_schema ?? {}
-  ).toLowerCase()
-  if (
-    endpoints.includes('openai-video') ||
-    modelName.includes('video') ||
-    usageSchema.includes('video')
-  ) {
-    return 'Video'
-  }
-  if (endpoints.includes('image-generation')) return 'Image'
-  if (modelName.includes('music') || modelName.includes('suno')) return 'Music'
-  if (model.audio_ratio != null || model.audio_completion_ratio != null) {
-    return 'Audio'
-  }
-  if (endpoints.includes('embeddings')) return 'Embeddings'
-  return 'Text'
-}
 
 export function CatalogOverview() {
   const { i18n, t } = useTranslation()
@@ -119,20 +87,24 @@ export function CatalogOverview() {
           response.data.recent_success_series ?? {}
         )) {
           const model = modelsByName.get(modelName)
-          if (model) {
-            model.recent_success_series = series
-          }
+          if (model) model.recent_success_series = series
         }
       }
-      return { models: [...modelsByName.values()] }
+      return {
+        summary: responses[0]?.data.summary,
+        models: [...modelsByName.values()],
+      }
     },
     enabled: recentModels.length > 0,
     staleTime: 60 * 1000,
     retry: false,
   })
-  const performanceModels = performanceQuery.data?.models ?? []
+  const performanceModels = performanceQuery.data?.models
   const performanceByModel = useMemo(
-    () => new Map(performanceModels.map((model) => [model.model_name, model])),
+    () =>
+      new Map(
+        (performanceModels ?? []).map((model) => [model.model_name, model])
+      ),
     [performanceModels]
   )
   const categorizedModels = useMemo(() => {
@@ -187,16 +159,14 @@ export function CatalogOverview() {
 
   return (
     <section id='model-overview' className='relative overflow-hidden'>
-      <div
-        aria-hidden='true'
-        className='home-catalog-glow pointer-events-none absolute inset-0'
-      />
       <div className='relative mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 md:py-20 lg:px-8'>
+        <FeaturedModels
+          models={models}
+          performance={performanceQuery.data}
+          vendors={vendors.length}
+        />
         <div className='mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end'>
           <div>
-            <p className='text-primary mb-3 text-xs font-semibold tracking-[0.18em] uppercase'>
-              {t('Connected providers')}
-            </p>
             <h2 className='text-2xl font-semibold tracking-tight sm:text-3xl'>
               {t('Models from the providers you use')}
             </h2>
@@ -403,10 +373,7 @@ export function CatalogOverview() {
             <span>{t('No data shown as —')}</span>
           </div>
         </div>
-        <div id='catalog' className='mt-10 border-t pt-8'>
-          <p className='text-muted-foreground mb-4 text-xs font-medium tracking-[0.18em] uppercase'>
-            {t('Connected providers')}
-          </p>
+        <div id='catalog' className='mt-10'>
           <div className='grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8'>
             {vendors.slice(0, FEATURED_VENDOR_COUNT).map((vendor) => {
               const icon = vendor.icon ? getLobeIcon(vendor.icon, 24) : null
@@ -434,11 +401,11 @@ export function CatalogOverview() {
               </p>
             )}
           </div>
-          <p className='text-muted-foreground mt-4 text-xs'>
-            {isLoading
-              ? t('Loading...')
-              : t('{{count}} providers connected', { count: vendors.length })}
-          </p>
+          {isLoading && (
+            <p className='text-muted-foreground mt-4 text-xs'>
+              {t('Loading...')}
+            </p>
+          )}
         </div>
       </div>
     </section>

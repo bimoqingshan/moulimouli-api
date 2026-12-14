@@ -1760,6 +1760,7 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 		name             string
 		totalTokens      int
 		completionTokens int
+		groupRatio       float64
 		wantSettled      bool
 		wantQuota        int
 	}{
@@ -1767,6 +1768,7 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 			name:             "total tokens still win when both are present",
 			totalTokens:      80,
 			completionTokens: 20,
+			groupRatio:       1,
 			wantSettled:      true,
 			wantQuota:        80,
 		},
@@ -1774,8 +1776,16 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 			name:             "completion tokens trigger recalc when total is zero",
 			totalTokens:      0,
 			completionTokens: 80,
+			groupRatio:       1,
 			wantSettled:      true,
 			wantQuota:        80,
+		},
+		{
+			name:        "shared route retains the submitted membership ratio",
+			totalTokens: 80,
+			groupRatio:  0.8,
+			wantSettled: true,
+			wantQuota:   64,
 		},
 		{
 			name:        "neither token count skips recalc",
@@ -1794,6 +1804,7 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 			seedChannel(t, channelID)
 
 			task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+			task.PrivateData.BillingContext.GroupRatio = testCase.groupRatio
 			settled := settleTaskBillingOnComplete(
 				context.Background(),
 				&mockAdaptor{},

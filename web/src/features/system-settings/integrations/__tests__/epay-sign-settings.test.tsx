@@ -32,6 +32,11 @@ type PaymentValues = PaymentProps['defaultValues']
 
 const defaults: PaymentValues = {
   PayAddress: 'https://pay.example.com',
+  XunHuPayGateway: 'https://api.xunhupay.com',
+  XunHuPayMode: 'qr_code',
+  XunHuPayPublicURL: '',
+  XunHuPayAppSecret: '',
+  XunHuPayAppID: '',
   EpayId: '1001',
   EpayKey: '',
   EpaySignType: 'MD5',
@@ -110,6 +115,28 @@ async function openEpayTab(values: Partial<PaymentValues> = {}) {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+it('saves the XunHuPay gateway settings without overwriting a saved secret', async () => {
+  const request = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = await openEpayTab()
+  await user.click(screen.getByRole('tab', { name: 'XunHuPay' }))
+  expect(screen.getByLabelText('XunHuPay App Secret')).toHaveAttribute(
+    'type',
+    'password'
+  )
+  await user.type(screen.getByLabelText('XunHuPay App ID'), ' merchant ')
+  await user.click(screen.getByRole('combobox', { name: 'Checkout mode' }))
+  await user.click(screen.getByRole('option', { name: 'Redirect to checkout' }))
+  await user.click(screen.getByRole('button', { name: 'Save all settings' }))
+  await waitFor(() =>
+    expect(request.mock.calls.map((call) => call[1])).toEqual([
+      { key: 'payment_setting.xunhupay_mode', value: 'redirect' },
+      { key: 'payment_setting.xunhupay_app_id', value: 'merchant' },
+    ])
+  )
+})
 
 describe('Epay signature type', () => {
   it('shows only the MD5 secret by default and only the RSA keys after choosing RSA', async () => {

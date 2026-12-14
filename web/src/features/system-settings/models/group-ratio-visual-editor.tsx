@@ -1,21 +1,3 @@
-/*
-Copyright (C) 2023-2026 QuantumNous
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as
-published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU Affero General Public License for more details.
-
-You should have received a copy of the GNU Affero General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-For commercial licensing, please contact support@quantumnous.com
-*/
 import {
   AlertTriangle,
   ChevronDown,
@@ -81,6 +63,29 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import {
+  isMemberGroup,
+  isRouteGroup,
+  memberGroupLabel,
+} from '@/lib/member-group'
 
 import { safeJsonParse } from '../utils/json-parser'
 import { GroupSpecialUsableRulesEditor } from './group-special-usable-editor'
@@ -245,6 +250,7 @@ type GroupNameSelectProps = {
 }
 
 function GroupNameSelect(props: GroupNameSelectProps) {
+  const { t } = useTranslation()
   const options = useMemo(() => {
     if (props.value && !props.options.includes(props.value)) {
       return [props.value, ...props.options]
@@ -254,7 +260,10 @@ function GroupNameSelect(props: GroupNameSelectProps) {
 
   return (
     <Combobox
-      options={options.map((name) => ({ value: name, label: name }))}
+      options={options.map((name) => ({
+        value: name,
+        label: memberGroupLabel(name, t),
+      }))}
       value={props.value}
       onValueChange={(value) => {
         if (value) props.onValueChange(value)
@@ -339,7 +348,10 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   )
 
   const autoGroupCandidates = useMemo(
-    () => registryNames.filter((name) => !autoGroupsList.includes(name)),
+    () =>
+      registryNames.filter(
+        (name) => isRouteGroup(name) && !autoGroupsList.includes(name)
+      ),
     [registryNames, autoGroupsList]
   )
 
@@ -579,7 +591,7 @@ function GroupPricingTable({
   const visibleRows = rows.filter(
     (row) =>
       !query ||
-      row.name.toLowerCase().includes(query) ||
+      memberGroupLabel(row.name, t).toLowerCase().includes(query) ||
       row.description.toLowerCase().includes(query)
   )
 
@@ -659,7 +671,8 @@ function GroupPricingTable({
                 className: 'min-w-40',
                 cell: (row) => (
                   <Input
-                    value={row.name}
+                    value={memberGroupLabel(row.name, t)}
+                    readOnly={isMemberGroup(row.name)}
                     aria-label={t('Group name')}
                     onChange={(event) =>
                       updateRow(row._id, 'name', event.target.value)
@@ -710,6 +723,7 @@ function GroupPricingTable({
                 cell: (row) => (
                   <div className='flex justify-center'>
                     <Checkbox
+                      disabled={!isRouteGroup(row.name)}
                       checked={row.selectable}
                       onCheckedChange={(checked) =>
                         updateRow(row._id, 'selectable', checked === true)
@@ -758,6 +772,7 @@ function GroupPricingTable({
                     <Button
                       variant='ghost'
                       size='sm'
+                      disabled={isMemberGroup(row.name)}
                       onClick={() => removeRow(row._id)}
                       aria-label={t('Delete')}
                     >
@@ -948,7 +963,7 @@ function GroupOverrideRules({
                           />
                         }
                         aria-label={t('Rules for {{group}}', {
-                          group: userGroupData.userGroup,
+                          group: memberGroupLabel(userGroupData.userGroup, t),
                         })}
                       >
                         <ChevronDown
@@ -956,7 +971,7 @@ function GroupOverrideRules({
                           aria-hidden='true'
                         />
                         <span className='min-w-0 truncate font-semibold'>
-                          {userGroupData.userGroup}
+                          {memberGroupLabel(userGroupData.userGroup, t)}
                         </span>
                         {!registryNames.includes(userGroupData.userGroup) && (
                           <AlertTriangle
@@ -985,7 +1000,7 @@ function GroupOverrideRules({
                           variant='ghost'
                           size='sm'
                           aria-label={t('Remove {{group}}', {
-                            group: userGroupData.userGroup,
+                            group: memberGroupLabel(userGroupData.userGroup, t),
                           })}
                           onClick={() =>
                             handleUserGroupDelete(userGroupData.userGroup)
@@ -1013,7 +1028,10 @@ function GroupOverrideRules({
                                       className='truncate'
                                       title={override.targetGroup}
                                     >
-                                      {override.targetGroup}
+                                      {memberGroupLabel(
+                                        override.targetGroup,
+                                        t
+                                      )}
                                     </span>
                                     {!registryNames.includes(
                                       override.targetGroup
@@ -1359,7 +1377,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
         <SheetHeader className={sideDrawerHeaderClassName()}>
           <SheetTitle>
             {t('Group details')}
-            {name ? `: ${name}` : ''}
+            {name ? `: ${memberGroupLabel(name, t)}` : ''}
           </SheetTitle>
           <SheetDescription>
             {t('Everything configured for this group, in one place.')}
@@ -1428,7 +1446,9 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
                       className='flex justify-between rounded-md border px-3 py-1.5'
                     >
                       <span>
-                        {t('Users in {{group}}', { group: item.userGroup })}
+                        {t('Users in {{group}}', {
+                          group: memberGroupLabel(item.userGroup, t),
+                        })}
                       </span>
                       <span className='font-medium'>{item.ratio}</span>
                     </li>
@@ -1452,7 +1472,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
                     >
                       <span>
                         {t('When billed as {{group}}', {
-                          group: item.targetGroup,
+                          group: memberGroupLabel(item.targetGroup, t),
                         })}
                       </span>
                       <span className='font-medium'>{item.ratio}</span>
@@ -1478,10 +1498,10 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
                       <span>
                         {rule.visible
                           ? t('Extra visible to {{group}}', {
-                              group: rule.userGroup,
+                              group: memberGroupLabel(rule.userGroup, t),
                             })
                           : t('Hidden from {{group}}', {
-                              group: rule.userGroup,
+                              group: memberGroupLabel(rule.userGroup, t),
                             })}
                       </span>
                       <StatusBadge

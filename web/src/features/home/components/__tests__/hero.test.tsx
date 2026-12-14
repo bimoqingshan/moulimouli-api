@@ -24,9 +24,9 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   getPendingHomePrompt,
@@ -34,11 +34,15 @@ import {
 } from '@/features/playground/lib/storage/prompt-handoff'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
+import { Home } from '../..'
+import * as homeApi from '../../api'
+import { NetworkTopology } from '../network-topology'
 import { Hero } from '../sections/hero'
 
-function renderHomeAgent(enabled = true) {
+function renderHomeAgent(enabled = true, component = Hero, pricing = true) {
   const queryClient = new QueryClient()
   queryClient.setQueryData(STATUS_QUERY_KEY, {
+    HeaderNavModules: JSON.stringify({ pricing: { enabled: pricing } }),
     SidebarModulesAdmin: JSON.stringify({
       chat: { enabled, playground: enabled },
     }),
@@ -56,7 +60,7 @@ function renderHomeAgent(enabled = true) {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ['/'] }),
     routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: '/', component: Hero }),
+      createRoute({ getParentRoute: () => root, path: '/', component }),
       createRoute({
         getParentRoute: () => root,
         path: '/playground',
@@ -76,9 +80,110 @@ function renderHomeAgent(enabled = true) {
   return router
 }
 
-afterEach(() => setPendingHomePrompt(''))
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  setPendingHomePrompt('')
+})
+
+describe('homepage background', () => {
+  it('anchors the catalog vendor and model to routes above and below the fold', () => {
+    const client = new QueryClient()
+    client.setQueryData(STATUS_QUERY_KEY, { price: 1 })
+    client.setQueryData(['pricing'], {
+      data: [{ model_name: 'example-model', vendor_id: 7 }],
+      vendors: [{ id: 7, name: 'Example Vendor' }],
+    })
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        notify: ResizeObserverCallback
+        constructor(notify: ResizeObserverCallback) {
+          this.notify = notify
+        }
+        observe(target: Element) {
+          this.notify(
+            [
+              {
+                target,
+                contentRect: new DOMRect(0, 0, 1200, 2600),
+              } as ResizeObserverEntry,
+            ],
+            this
+          )
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <NetworkTopology />
+      </QueryClientProvider>
+    )
+    const routes = container.querySelectorAll('.home-topology__cluster')
+    expect(routes.length).toBeGreaterThan(1)
+    for (const route of [routes.item(0), routes.item(routes.length - 1)]) {
+      expect(route).toHaveTextContent('Example Vendor')
+      expect(route).toHaveTextContent('example-model')
+      expect(route.querySelector('polyline')).toBeInTheDocument()
+    }
+  })
+
+  it('tracks the mouse over the content and fades the highlight on exit', () => {
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+        }
+      >
+        <main>
+          <NetworkTopology />
+        </main>
+      </QueryClientProvider>
+    )
+    const main = screen.getByRole('main')
+    fireEvent.mouseMove(main, { clientX: 120, clientY: 80 })
+    const highlight = main.querySelector('.home-topology__cursor')
+    expect(highlight).toHaveAttribute('transform', 'translate(120 80)')
+    expect(highlight).toHaveClass('opacity-100')
+    fireEvent.mouseLeave(main)
+    expect(highlight).toHaveClass('opacity-0')
+  })
+
+  it('covers the default homepage through the final call to action', async () => {
+    vi.spyOn(homeApi, 'getHomePageContent').mockResolvedValue({ success: true })
+    renderHomeAgent(true, Home)
+
+    const prompt = await screen.findByRole('textbox', { name: 'Ask anything' })
+    const main = screen.getByRole('main')
+    expect(main).toContainElement(prompt)
+    expect(main).toContainElement(
+      screen.getByRole('heading', { name: /Ready to simplify/ })
+    )
+    const background = main.querySelector(':scope > .home-topology__canvas')
+    expect(background).toHaveAttribute('aria-hidden', 'true')
+    expect(background).toHaveClass('absolute', 'inset-0', 'pointer-events-none')
+  })
+})
 
 describe('homepage Agent input', () => {
+  it('fills an editable draft by keyboard and keeps it on the homepage', async () => {
+    const user = userEvent.setup()
+    const router = renderHomeAgent()
+    const example = await screen.findByRole('button', { name: 'Write code' })
+    example.focus()
+    await user.keyboard('{Enter}')
+    const input = screen.getByRole('textbox', { name: 'Ask anything' })
+    expect(input).toHaveFocus()
+    expect(input).toHaveDisplayValue(/Python/)
+    expect(router.state.location.pathname).toBe('/')
+    expect(screen.queryByText('Translate')).not.toBeInTheDocument()
+    await user.clear(input)
+    expect(screen.getByRole('button', { name: 'Make a plan' })).toBeVisible()
+    expect(screen.getByText('View Pricing')).toHaveAttribute('href', '/pricing')
+  })
+
   it('shows connected vendors in the homepage marquee', async () => {
     renderHomeAgent()
 
@@ -87,6 +192,26 @@ describe('homepage Agent input', () => {
     })
     expect(within(marquee).getAllByText('Connected Vendor')).toHaveLength(2)
     expect(within(marquee).getAllByText('Connected Vendor')[0]).toBeVisible()
+  })
+
+  it('uses the global primary color for the API key shortcut', async () => {
+    renderHomeAgent()
+
+    const shortcut = await screen.findByText('Get API Key')
+    expect(shortcut).toHaveClass('bg-primary', 'text-primary-foreground')
+    expect(shortcut.className).not.toContain('[--primary:')
+  })
+
+  it('layers both API shortcuts above the prompt shadow', async () => {
+    renderHomeAgent()
+
+    const docs = await screen.findByRole('link', { name: 'Quick Integration' })
+    expect(docs).toHaveAttribute('href', '/docs')
+    expect(docs).toHaveClass('border', 'border-border')
+    expect(docs).not.toHaveClass('border-transparent')
+    const actions = docs.parentElement
+    expect(actions).toContainElement(screen.getByText('Get API Key'))
+    expect(actions).toHaveClass('relative', 'z-10')
   })
 
   it('keeps blank prompts on the homepage when Enter is pressed', async () => {
@@ -118,11 +243,13 @@ describe('homepage Agent input', () => {
   })
 
   it('disables entry when the administrator turns off Playground', async () => {
-    renderHomeAgent(false)
+    renderHomeAgent(false, Hero, false)
 
     expect(
       await screen.findByRole('textbox', { name: 'Ask anything' })
     ).toBeDisabled()
+    expect(screen.queryByText('View Pricing')).not.toBeInTheDocument()
+    expect(screen.queryByText('Write code')).not.toBeInTheDocument()
     expect(screen.getByText('Playground is disabled')).toBeVisible()
   })
 })

@@ -94,6 +94,25 @@ function sidebarFor(admin?: object, user?: object, canConfigure = true) {
   return result
 }
 
+describe('routing menu', () => {
+  it('places Smart Routing immediately after API Keys', () => {
+    const { result } = sidebarFor(undefined, undefined)
+    const items = result.current
+      .flatMap((group) => group.items)
+      .map((item) => item.title)
+    expect(items[items.indexOf('API Keys') + 1]).toBe('Smart Routing')
+  })
+  it('hides routing with the token module', () => {
+    const { result } = sidebarFor(
+      { console: { enabled: true, token: false } },
+      undefined
+    )
+    expect(
+      result.current.flatMap((group) => group.items).map((item) => item.title)
+    ).not.toContain('Smart Routing')
+  })
+})
+
 describe('security sidebar visibility', () => {
   it('old configurations show Security & Access immediately after Profile and keep API Keys', () => {
     const { result } = sidebarFor(

@@ -123,6 +123,21 @@ describe('API key group table cell', () => {
     }
   )
 
+  test.each([
+    ['default', 'Basic member'],
+    ['member2', 'Silver member'],
+    ['member3', 'Gold member'],
+    ['member4', 'Platinum member'],
+    ['member5', 'Diamond member'],
+  ])(
+    'shows the membership label for %s with the configured ratio',
+    (group, label) => {
+      render(<CellHarness group={group} ratio={0.72} />)
+      expect(screen.getByText(label)).toBeInTheDocument()
+      expect(screen.getByText('0.72x')).toBeInTheDocument()
+    }
+  )
+
   test('labels the user group multiplier as inherited without inventing a numeric value', async () => {
     render(<CellHarness group='' />)
     expect(screen.getByText('User Group')).toBeInTheDocument()

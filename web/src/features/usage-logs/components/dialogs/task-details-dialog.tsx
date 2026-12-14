@@ -1,3 +1,11 @@
+import { Shield01Icon, Wrench01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { useTranslation } from 'react-i18next'
+
+import { Dialog } from '@/components/dialog'
+import { StatusBadge } from '@/components/status-badge'
+import { Label } from '@/components/ui/label'
+import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,14 +24,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Shield01Icon, Wrench01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useTranslation } from 'react-i18next'
-
-import { Dialog } from '@/components/dialog'
-import { StatusBadge } from '@/components/status-badge'
-import { Label } from '@/components/ui/label'
-import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
+import { memberGroupLabel } from '@/lib/member-group'
 import { translateServerText } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
@@ -184,7 +185,10 @@ export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
               value={`#${props.log.channel_id}`}
               mono
             />
-            <DetailRow label={t('Group')} value={props.log.group || '-'} />
+            <DetailRow
+              label={t('Group')}
+              value={memberGroupLabel(props.log.group || '-', t)}
+            />
             <DetailRow
               label={t('Quota')}
               value={formatLogQuota(props.log.quota)}

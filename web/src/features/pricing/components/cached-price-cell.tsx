@@ -76,6 +76,7 @@ export function CachedPriceCell(props: {
     ]
   )
 
+  if (model.price_unset && !dynamicSummary) return <span>—</span>
   if (dynamicSummary) {
     if (dynamicSummary.isSpecialExpression) {
       return (

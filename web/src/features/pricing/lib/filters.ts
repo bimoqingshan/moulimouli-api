@@ -35,6 +35,7 @@ import {
   hasTaskUsageSchema,
   isUnconfiguredTaskUsageModel,
 } from './dynamic-price'
+import { modelFamily } from './model-category'
 import { isTokenBasedModel } from './model-helpers'
 import { withBasePricing } from './plugin-pricing'
 import { calculateTokenPrice } from './price'
@@ -56,6 +57,10 @@ export function filterBySearch(
   return models.filter(
     (m) =>
       m.model_name?.toLowerCase().includes(lowerQuery) ||
+      modelFamily(m.model_name).toLowerCase().includes(lowerQuery) ||
+      m.supported_endpoint_types?.some((type) =>
+        type.toLowerCase().includes(lowerQuery)
+      ) ||
       m.description?.toLowerCase().includes(lowerQuery) ||
       m.tags?.toLowerCase().includes(lowerQuery) ||
       m.vendor_name?.toLowerCase().includes(lowerQuery)
@@ -91,6 +96,7 @@ export function getModelQuotaType(
   const model = withBasePricing(listedModel)
   // Task-usage models retain their own category.
   if (hasTaskUsageSchema(model)) return QUOTA_TYPES.TASK
+  if (model.price_unset) return undefined
 
   if (model.billing_mode === 'tiered_expr' && model.billing_expr) {
     const compiled = compileBillingExpression(model.billing_expr)
@@ -165,6 +171,9 @@ function getSortPrice(
   kind: SortPriceKind
 ): number | undefined {
   const model = withBasePricing(listedModel)
+  if (model.price_unset && !model.billing_plugin_variants?.length) {
+    return undefined
+  }
   if (kind === 'request') {
     const example = getCardExamplePrice(model, { tokenUnit: 'M' })
     if (example) return example.total

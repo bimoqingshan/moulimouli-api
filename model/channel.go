@@ -869,6 +869,7 @@ func UpdateChannelStatus(channelId int, usingKey string, status int, reason stri
 	defer func() {
 		if changed && bump {
 			BumpSyncTopic(SyncTopicChannels)
+			refreshCatalogAfterChannelChange()
 		}
 	}()
 	if common.MemoryCacheEnabled {

@@ -35,6 +35,7 @@ export const PAYMENT_TYPES = {
   STRIPE: 'stripe',
   CREEM: 'creem',
   WAFFO: 'waffo',
+  XUNHUPAY: 'xunhupay',
   WAFFO_PANCAKE: 'waffo_pancake',
 } as const
 

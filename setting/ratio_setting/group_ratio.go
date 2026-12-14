@@ -1,7 +1,6 @@
 package ratio_setting
 
 import (
-	"encoding/json"
 	"errors"
 
 	"github.com/QuantumNous/new-api/common"
@@ -11,17 +10,13 @@ import (
 
 var defaultGroupRatio = map[string]float64{
 	"default": 1,
-	"vip":     1,
-	"svip":    1,
+	"member2": 0.95,
+	"member3": 0.90,
+	"member4": 0.85,
+	"member5": 0.80,
 }
 
 var groupRatioMap = types.NewRWMap[string, float64]()
-
-var defaultGroupGroupRatio = map[string]map[string]float64{
-	"vip": {
-		"edit_this": 0.9,
-	},
-}
 
 var groupGroupRatioMap = types.NewRWMap[string, map[string]float64]()
 
@@ -40,7 +35,6 @@ func init() {
 	groupSpecialUsableGroup.AddAll(defaultGroupSpecialUsableGroup)
 
 	groupRatioMap.AddAll(defaultGroupRatio)
-	groupGroupRatioMap.AddAll(defaultGroupGroupRatio)
 
 	groupRatioSetting = GroupRatioSetting{
 		GroupSpecialUsableGroup: groupSpecialUsableGroup,
@@ -85,16 +79,24 @@ func GetGroupRatio(name string) float64 {
 	return ratio
 }
 
+// MemberRouteGroup keeps the shared channel pool independent of the account's price tier.
+func MemberRouteGroup(group string) string {
+	if _, member := defaultGroupRatio[group]; member {
+		return "default"
+	}
+	return group
+}
+
 func GetGroupGroupRatio(userGroup, usingGroup string) (float64, bool) {
-	gp, ok := groupGroupRatioMap.Get(userGroup)
-	if !ok {
-		return -1, false
+	if overrides, ok := groupGroupRatioMap.Get(userGroup); ok {
+		if ratio, found := overrides[usingGroup]; found {
+			return ratio, true
+		}
 	}
-	ratio, ok := gp[usingGroup]
-	if !ok {
-		return -1, false
+	if usingGroup == "default" && userGroup != usingGroup && MemberRouteGroup(userGroup) == usingGroup {
+		return groupRatioMap.Get(userGroup)
 	}
-	return ratio, true
+	return -1, false
 }
 
 func GroupGroupRatio2JSONString() string {
@@ -107,7 +109,7 @@ func UpdateGroupGroupRatioByJSONString(jsonStr string) error {
 
 func CheckGroupRatio(jsonStr string) error {
 	checkGroupRatio := make(map[string]float64)
-	err := json.Unmarshal([]byte(jsonStr), &checkGroupRatio)
+	err := common.UnmarshalJsonStr(jsonStr, &checkGroupRatio)
 	if err != nil {
 		return err
 	}

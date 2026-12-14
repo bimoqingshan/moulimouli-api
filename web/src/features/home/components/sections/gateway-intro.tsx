@@ -41,8 +41,13 @@ export function GatewayIntro(props: GatewayIntroProps) {
   const { t } = useTranslation()
   const { status } = useStatus()
   const [activeMode, setActiveMode] = useState<ConversationMode>('multimodal')
+  const configuredDocsLink = (status?.docs_link as string | undefined)?.trim()
   const docsUrl =
-    (status?.docs_link as string | undefined) || 'https://docs.newapi.pro'
+    configuredDocsLink &&
+    configuredDocsLink !== 'https://docs.newapi.pro' &&
+    configuredDocsLink !== 'http://docs.newapi.pro'
+      ? configuredDocsLink
+      : '/docs'
 
   return (
     <section
@@ -75,7 +80,7 @@ export function GatewayIntro(props: GatewayIntroProps) {
             {t('Live reasoning')}
           </div>
 
-          <div className='mx-auto max-w-[1024px] rounded-[18px] bg-[#0d0d0d] p-3 shadow-[0_18px_60px_rgba(0,0,0,0.3)] sm:p-5 md:p-7'>
+          <div className='bg-card text-card-foreground mx-auto max-w-[1024px] rounded-[18px] p-3 shadow-xl sm:p-5 md:p-7 dark:shadow-black/30'>
             <Tabs
               value={activeMode}
               onValueChange={(value) =>
@@ -83,37 +88,37 @@ export function GatewayIntro(props: GatewayIntroProps) {
               }
               aria-label={t('Conversation mode')}
             >
-              <TabsList className='mb-5 flex h-auto w-full flex-wrap justify-center gap-1 rounded-xl bg-[#171717] p-1 sm:mb-7 sm:w-fit sm:justify-start'>
+              <TabsList className='mb-5 flex h-auto w-full flex-wrap justify-center gap-1 rounded-xl p-1 sm:mb-7 sm:w-fit sm:justify-start'>
                 <TabsTrigger
                   value='multimodal'
-                  className='gap-1.5 rounded-lg px-2.5 sm:px-3'
+                  className='text-muted-foreground gap-1.5 rounded-lg px-2.5 sm:px-3'
                 >
                   <Sparkles aria-hidden='true' className='size-4' />
                   {t('Multimodal')}
                 </TabsTrigger>
                 <TabsTrigger
                   value='text'
-                  className='gap-1.5 rounded-lg px-2.5 sm:px-3'
+                  className='text-muted-foreground gap-1.5 rounded-lg px-2.5 sm:px-3'
                 >
                   {t('Text')}
                 </TabsTrigger>
                 <TabsTrigger
                   value='image'
-                  className='gap-1.5 rounded-lg px-2.5 sm:px-3'
+                  className='text-muted-foreground gap-1.5 rounded-lg px-2.5 sm:px-3'
                 >
                   <ImageIcon aria-hidden='true' className='size-4' />
                   {t('Image')}
                 </TabsTrigger>
                 <TabsTrigger
                   value='video'
-                  className='gap-1.5 rounded-lg px-2.5 sm:px-3'
+                  className='text-muted-foreground gap-1.5 rounded-lg px-2.5 sm:px-3'
                 >
                   <Video aria-hidden='true' className='size-4' />
                   {t('Video')}
                 </TabsTrigger>
                 <TabsTrigger
                   value='audio'
-                  className='gap-1.5 rounded-lg px-2.5 sm:px-3'
+                  className='text-muted-foreground gap-1.5 rounded-lg px-2.5 sm:px-3'
                 >
                   <AudioLines aria-hidden='true' className='size-4' />
                   {t('Audio')}
@@ -137,18 +142,22 @@ export function GatewayIntro(props: GatewayIntroProps) {
               </TabsContent>
             </Tabs>
 
-            <div className='mt-5 flex h-11 items-center gap-3 rounded-full bg-[#fdfdfd] px-4 text-[#6b6b6d] sm:mt-6 sm:h-12 sm:px-5'>
+            <div className='bg-muted text-muted-foreground mt-5 flex h-11 items-center gap-3 rounded-full border px-4 sm:mt-6 sm:h-12 sm:px-5'>
               <span className='min-w-0 flex-1 truncate text-xs sm:text-sm'>
                 {t('What should we build today?')}
               </span>
-              <span className='grid size-8 shrink-0 place-items-center rounded-full bg-[#0c0c0c] text-white'>
+              <span className='bg-foreground text-background grid size-8 shrink-0 place-items-center rounded-full'>
                 <ArrowUp aria-hidden='true' className='size-4' />
               </span>
             </div>
           </div>
 
-          <footer className='relative z-10 mx-auto mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-medium tracking-wide text-[#0b0c07]/70 sm:mt-7 sm:gap-x-8 sm:text-xs'>
-            <a href={docsUrl} target='_blank' rel='noopener noreferrer'>
+          <footer className='relative z-10 mx-auto mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-medium tracking-wide text-[#0b0c07] sm:mt-7 sm:gap-x-8 sm:text-xs'>
+            <a
+              href={docsUrl}
+              target={docsUrl.startsWith('/') ? undefined : '_blank'}
+              rel='noopener noreferrer'
+            >
               {t('Docs')}
             </a>
             <Link to='/pricing'>{t('Pricing')}</Link>
@@ -183,10 +192,10 @@ function UserMessage({ children }: { children: ReactNode }) {
   return (
     <div className='flex justify-end'>
       <div className='flex max-w-[95%] items-start gap-2.5 sm:max-w-[82%] sm:gap-3'>
-        <div className='rounded-[13px] bg-[#1c1c1c] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#efefef] sm:px-4 sm:py-3 sm:text-sm'>
+        <div className='bg-muted text-foreground rounded-[13px] px-3.5 py-2.5 text-[13px] leading-relaxed sm:px-4 sm:py-3 sm:text-sm'>
           {children}
         </div>
-        <span className='grid size-7 shrink-0 place-items-center rounded-full bg-[#414141] text-[#f2f2f2] sm:size-8'>
+        <span className='bg-foreground/15 text-foreground grid size-7 shrink-0 place-items-center rounded-full sm:size-8'>
           <UserRound aria-hidden='true' className='size-4' />
         </span>
       </div>
@@ -203,7 +212,7 @@ function AssistantMessage({ children }: { children: ReactNode }) {
       >
         <Sparkles className='size-4 text-[#17140a]' />
       </span>
-      <div className='max-w-[95%] rounded-[13px] bg-[#1c1c1c] px-3.5 py-2.5 text-[13px] leading-[1.55] text-[#efefef] sm:max-w-[82%] sm:px-4 sm:py-3 sm:text-sm'>
+      <div className='bg-muted text-foreground max-w-[95%] rounded-[13px] px-3.5 py-2.5 text-[13px] leading-[1.55] sm:max-w-[82%] sm:px-4 sm:py-3 sm:text-sm'>
         {children}
       </div>
     </div>
@@ -216,7 +225,7 @@ function TextConversation({ t }: { t: Translate }) {
       <p className='mb-2'>
         {t('Here is a concise comparison across three dimensions:')}
       </p>
-      <ul className='text-[#c4c4c4]'>
+      <ul className='text-muted-foreground'>
         <li>• {t('Code generation')}</li>
         <li>• {t('Reasoning')}</li>
         <li>• {t('Response speed')}</li>
@@ -258,13 +267,10 @@ function VideoConversation({ t }: { t: Translate }) {
 function AudioConversation({ t }: { t: Translate }) {
   return (
     <ConversationFrame question={t('Transcribe and summarize this recording')}>
-      <div className='mb-3 flex items-center gap-3 rounded-lg border border-white/10 px-3 py-3'>
-        <AudioLines
-          aria-hidden='true'
-          className='size-5 shrink-0 text-[#80b8a5]'
-        />
+      <div className='bg-card text-success mb-3 flex items-center gap-3 rounded-lg border px-3 py-3'>
+        <AudioLines aria-hidden='true' className='size-5 shrink-0' />
         <div className='home-demo-audio-wave h-8 flex-1' aria-hidden='true' />
-        <span className='text-xs text-[#aaa]'>01:42</span>
+        <span className='text-muted-foreground text-xs'>01:42</span>
       </div>
       {t(
         'The recording covers the project timeline, open questions, and next steps.'
@@ -290,8 +296,8 @@ function MultimodalConversation({ t }: { t: Translate }) {
         <div className='home-demo-video flex h-16 items-center justify-center rounded-md sm:h-20'>
           <Video aria-hidden='true' className='size-4 text-white drop-shadow' />
         </div>
-        <div className='flex h-16 items-center justify-center rounded-md border border-white/10 sm:h-20'>
-          <AudioLines aria-hidden='true' className='size-5 text-[#80b8a5]' />
+        <div className='bg-card flex h-16 items-center justify-center rounded-md border sm:h-20'>
+          <AudioLines aria-hidden='true' className='text-success size-5' />
         </div>
       </div>
       {t(

@@ -108,9 +108,11 @@ const AUTH_SECTIONS = [
     build: (settings: AuthSettings) => (
       <BotProtectionSection
         defaultValues={{
-          TurnstileCheckEnabled: settings.TurnstileCheckEnabled,
-          TurnstileSiteKey: settings.TurnstileSiteKey,
-          TurnstileSecretKey: settings.TurnstileSecretKey,
+          provider: settings.BotProtectionProvider,
+          siteKey: settings.TurnstileSiteKey,
+          captchaId: settings.GeetestCaptchaID,
+          hasCaptchaKey: settings.GeetestSecretConfigured,
+          hasSecretKey: settings.TurnstileSecretConfigured,
         }}
       />
     ),

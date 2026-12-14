@@ -29,6 +29,7 @@ import {
   MessageSquare,
   PlugZap,
   Radio,
+  Route,
   ServerCog,
   Settings,
   ShieldCheck,
@@ -88,6 +89,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('API Keys'),
             url: '/keys',
             icon: Key,
+          },
+          {
+            title: t('Smart Routing'),
+            url: '/smart-routing',
+            icon: Route,
           },
           {
             title: t('Usage Logs'),

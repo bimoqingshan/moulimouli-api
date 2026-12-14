@@ -62,6 +62,16 @@ func ResolveImageBillingRequestInput(c *gin.Context, info *relaycommon.RelayInfo
 		return input, err
 	}
 	body := map[string]any{"model": request.Model, "n": count, "size": request.Size, "quality": request.Quality}
+	if raw := request.Extra["resolution"]; raw != nil {
+		switch common.GetJsonType(raw) {
+		case "string", "number":
+			body["resolution"] = raw
+		}
+	} else if c != nil && c.Request != nil && c.Request.MultipartForm != nil {
+		if resolution := c.Request.PostForm.Get("resolution"); resolution != "" {
+			body["resolution"] = resolution
+		}
+	}
 	if request.BillingParameters != nil {
 		body["parameters"] = request.BillingParameters
 	}

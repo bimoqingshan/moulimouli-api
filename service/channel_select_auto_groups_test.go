@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -126,4 +127,85 @@ func TestCacheGetRandomSatisfiedChannelUsesTokenAutoGroupsWhenGlobalAutoIsEmpty(
 	assert.Equal(t, 2102, second.Id)
 	assert.Equal(t, "default", selectedGroup)
 	assert.Equal(t, "default", common.GetContextKeyString(ctx, constant.ContextKeyAutoGroup))
+}
+
+func TestSmartRoutingSelectsModelOverrideAndHonorsRevocation(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	for i, name := range []string{"alpha", "beta"} {
+		createChannelSelectAutoGroupsChannel(t, db, 3200+i*2, "default", name)
+		createChannelSelectAutoGroupsChannel(t, db, 3201+i*2, "vip", name)
+	}
+	model.InitChannelCache()
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["vip"]`))
+	for _, tc := range []struct{ strategy, name, expected string }{{"all", "alpha", "vip"}, {"cost", "alpha", "default"}, {"cost", "beta", "vip"}} {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(ctx, constant.ContextKeyTokenRouting, model.TokenRouting{Strategy: tc.strategy, Models: map[string][]string{"beta": {"vip"}}})
+		param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: tc.name}
+		selected, group, err := CacheGetRandomSatisfiedChannel(param)
+		require.NoError(t, err)
+		require.NotNil(t, selected)
+		assert.Equal(t, tc.expected, group)
+		if tc.name == "beta" {
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
+			selected, _, err = CacheGetRandomSatisfiedChannel(param)
+			assert.Error(t, err)
+			assert.Nil(t, selected)
+		}
+	}
+}
+
+func TestMemberSharedChannelSelection(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	const name = "member-shared-model"
+	createChannelSelectAutoGroupsChannel(t, db, 4601, "default", name)
+	model.InitChannelCache()
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"member3":0.9}`))
+	ctx := newRequestAutoGroupsContext()
+	ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "member3")
+	channel, route, failure := SelectChannelForRequest(ctx, name, &RetryParam{Ctx: ctx, ModelName: name, TokenGroup: "member3"})
+	require.Nil(t, failure)
+	require.NotNil(t, channel)
+	assert.Equal(t, 4601, channel.Id)
+	assert.Equal(t, "default", route)
+	assert.Equal(t, 0.9, GetUserGroupRatio(common.GetContextKeyString(ctx, constant.ContextKeyUserGroup), route))
+}
+
+func TestSmartRoutingUsesWeeklyModelMetrics(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["vip"]`))
+	for i, name := range []string{"measured", "cold"} {
+		createChannelSelectAutoGroupsChannel(t, db, 5100+i*2, "default", name)
+		createChannelSelectAutoGroupsChannel(t, db, 5101+i*2, "vip", name)
+	}
+	model.InitChannelCache()
+	now := time.Now().Unix()
+	require.NoError(t, db.Create(&[]model.PerfMetric{
+		{ModelName: "measured", Group: "default", BucketTs: now, RequestCount: 10, SuccessCount: 1, TotalLatencyMs: 1000},
+		{ModelName: "measured", Group: "vip", BucketTs: now, RequestCount: 10, SuccessCount: 10, TotalLatencyMs: 5000},
+		{ModelName: "measured", Group: "vip", BucketTs: now - 8*86400, RequestCount: 200, SuccessCount: 0},
+	}).Error)
+	for _, tc := range []struct{ strategy, name, first string }{
+		{"balanced", "measured", "vip"}, {"stability", "measured", "vip"}, {"speed", "measured", "default"}, {"cost", "measured", "default"},
+		{"balanced", "cold", "default"}, {"stability", "cold", "vip"}, {"speed", "cold", "vip"},
+	} {
+		t.Run(tc.strategy+"/"+tc.name, func(t *testing.T) {
+			ctx := newRequestAutoGroupsContext()
+			common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+			common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
+			common.SetContextKey(ctx, constant.ContextKeyTokenRouting, model.TokenRouting{Strategy: tc.strategy})
+			param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: tc.name}
+			first, group, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.NotNil(t, first)
+			assert.Equal(t, tc.first, group)
+			param.IncreaseRetry()
+			second, next, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.NotNil(t, second)
+			assert.NotEqual(t, group, next)
+		})
+	}
 }

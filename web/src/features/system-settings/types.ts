@@ -149,6 +149,7 @@ export type SiteSettings = {
   Footer: string
   About: string
   HomePageContent: string
+  CatalogPromotion?: string
   ServerAddress: string
   TaskPublicAddress: string
   'general_setting.docs_link': string
@@ -196,7 +197,10 @@ export type AuthSettings = {
   WeChatAccountQRCodeImageURL: string
   TurnstileCheckEnabled: boolean
   TurnstileSiteKey: string
-  TurnstileSecretKey: string
+  BotProtectionProvider: 'none' | 'turnstile' | 'geetest'
+  GeetestCaptchaID: string
+  GeetestSecretConfigured: boolean
+  TurnstileSecretConfigured: boolean
   'passkey.enabled': boolean
   'passkey.rp_display_name': string
   'passkey.rp_id': string
@@ -317,6 +321,11 @@ export type BillingSettings = {
   PayMethods: string
   'payment_setting.amount_options': string
   'payment_setting.amount_discount': string
+  'payment_setting.xunhupay_gateway': string
+  'payment_setting.xunhupay_mode': string
+  'payment_setting.xunhupay_public_url': string
+  'payment_setting.xunhupay_app_secret': string
+  'payment_setting.xunhupay_app_id': string
   'payment_setting.epay_sign_type': string
   'payment_setting.epay_merchant_private_key': string
   'payment_setting.epay_platform_public_key': string
@@ -471,7 +480,8 @@ export type UpstreamConfig = {
 
 export type FetchUpstreamRatiosRequest = {
   include_unchanged?: boolean
-  upstreams: UpstreamConfig[]
+  upstreams?: UpstreamConfig[]
+  channel_ids?: number[]
   timeout: number
 }
 

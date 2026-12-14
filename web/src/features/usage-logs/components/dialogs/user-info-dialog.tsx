@@ -1,3 +1,11 @@
+import { Loader2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Dialog } from '@/components/dialog'
+import { Label } from '@/components/ui/label'
+import { formatQuota, formatCompactNumber } from '@/lib/format'
+import { handleServerError } from '@/lib/handle-server-error'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,14 +24,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-
-import { Dialog } from '@/components/dialog'
-import { Label } from '@/components/ui/label'
-import { formatQuota, formatCompactNumber } from '@/lib/format'
-import { handleServerError } from '@/lib/handle-server-error'
+import { memberGroupLabel } from '@/lib/member-group'
 
 import { getUserInfo } from '../../api'
 import type { UserInfo } from '../../types'
@@ -126,7 +127,10 @@ export function UserInfoDialog({
               value={formatCompactNumber(userInfo.request_count)}
             />
             {userInfo.group && (
-              <InfoItem label={t('User Group')} value={userInfo.group} />
+              <InfoItem
+                label={t('User Group')}
+                value={memberGroupLabel(userInfo.group, t)}
+              />
             )}
           </div>
 

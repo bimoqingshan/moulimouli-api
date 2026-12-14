@@ -2,6 +2,7 @@ package model
 
 import (
 	"maps"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -244,6 +245,23 @@ func validateOptionValue(key string, value string) error {
 	}
 	if err := operation_setting.ValidateQuotaOption(key, value); err != nil {
 		return err
+	}
+	switch key {
+	case "payment_setting.xunhupay_gateway":
+		if !operation_setting.ValidXunHuPayGateway(value) {
+			return common.NewMessage("Invalid parameters")
+		}
+	case "payment_setting.xunhupay_mode":
+		if value != "qr_code" && value != "redirect" {
+			return common.NewMessage("Invalid parameters")
+		}
+	case "payment_setting.xunhupay_public_url":
+		if value != "" {
+			u, err := url.Parse(value)
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+				return common.NewMessage("Enter only a top-level callback domain, for example https://api.example.com, without any path.")
+			}
+		}
 	}
 	if err := operation_setting.ValidateEpaySignOption(key, value); err != nil {
 		return err

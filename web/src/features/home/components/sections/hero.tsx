@@ -17,8 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowUp, BookOpen, KeyRound } from 'lucide-react'
-import { useState } from 'react'
+import {
+  ArrowUp,
+  BookOpen,
+  KeyRound,
+  Tags,
+  CodeXml,
+  Languages,
+  ListChecks,
+} from 'lucide-react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -28,26 +36,58 @@ import {
   PromptInputTextarea,
   type PromptInputMessage,
 } from '@/components/ai-elements/prompt-input'
-import { Button } from '@/components/ui/button'
+import { Suggestion } from '@/components/ai-elements/suggestion'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { setPendingHomePrompt } from '@/features/playground/lib/storage/prompt-handoff'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
-import type { PricingVendor } from '@/features/pricing/types'
 import { useStatus } from '@/hooks/use-status'
 import { getLobeIcon } from '@/lib/lobe-icon'
-import { isSidebarModuleEnabled } from '@/lib/nav-modules'
+import {
+  getModuleAccessFromStatus,
+  isSidebarModuleEnabled,
+} from '@/lib/nav-modules'
+import { cn } from '@/lib/utils'
 
 export function Hero() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { status } = useStatus()
+  const configuredDocsLink = (status?.docs_link as string | undefined)?.trim()
   const docsUrl =
-    (status?.docs_link as string | undefined) || 'https://docs.newapi.pro'
+    configuredDocsLink &&
+    configuredDocsLink !== 'https://docs.newapi.pro' &&
+    configuredDocsLink !== 'http://docs.newapi.pro'
+      ? configuredDocsLink
+      : '/docs'
   const { vendors } = usePricingData()
   const enabled = isSidebarModuleEnabled('chat', 'playground', status)
+  const promptRef = useRef<HTMLTextAreaElement>(null)
+  const examples = [
+    {
+      icon: CodeXml,
+      label: t('Write code'),
+      prompt: t(
+        'Write a Python function that removes duplicates from a list while preserving order. Include a test.'
+      ),
+    },
+    {
+      icon: Languages,
+      label: t('Translate'),
+      prompt: t(
+        'Translate this into French for a work email: Can we move our meeting to Friday?'
+      ),
+    },
+    {
+      icon: ListChecks,
+      label: t('Make a plan'),
+      prompt: t(
+        'Plan a week of learning SQL in 30 minutes a day, with one exercise per day.'
+      ),
+    },
+  ]
   const [text, setText] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const featuredVendors = vendors.slice(0, 4)
 
   async function handleSubmit(message: PromptInputMessage) {
     const prompt = message.text?.trim()
@@ -68,7 +108,6 @@ export function Hero() {
 
   return (
     <section className='home-topology relative isolate flex min-h-svh flex-col overflow-hidden px-4 pt-24 pb-10 sm:px-6 lg:px-8'>
-      <NetworkTopology vendors={featuredVendors} />
       <div className='relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center pb-12 text-center'>
         <h1 className='text-[clamp(2.5rem,4.5vw,4.5rem)] leading-[1.1] font-medium tracking-[-0.04em] text-balance'>
           <span className='block'>{t('Think clearly.')}</span>
@@ -87,6 +126,7 @@ export function Hero() {
             onSubmit={handleSubmit}
           >
             <PromptInputTextarea
+              ref={promptRef}
               aria-label={t('Ask anything')}
               aria-describedby='home-agent-status'
               className='min-h-28 px-5 py-5 break-words sm:px-7 sm:py-6 sm:text-base'
@@ -109,33 +149,64 @@ export function Hero() {
               </span>
               <PromptInputSubmit
                 aria-label={t('Continue in Playground')}
-                className='size-11 rounded-full bg-[#141414] text-white hover:bg-[#1d1d1d]'
+                className='bg-primary text-primary-foreground hover:bg-primary/90 size-11 rounded-full'
                 disabled={!enabled || submitting || !text.trim()}
               >
                 <ArrowUp aria-hidden='true' />
               </PromptInputSubmit>
             </PromptInputFooter>
           </PromptInput>
+          {enabled && !text && (
+            <div className='relative z-10 mt-4 flex flex-wrap justify-center gap-2'>
+              {examples.map((example) => (
+                <Suggestion
+                  key={example.label}
+                  suggestion={example.prompt}
+                  variant='ghost'
+                  className='bg-card/60 text-muted-foreground rounded-full border px-3'
+                  onClick={(prompt) => {
+                    setText(prompt)
+                    setError('')
+                    promptRef.current?.focus()
+                  }}
+                >
+                  <example.icon aria-hidden='true' data-icon='inline-start' />
+                  {example.label}
+                </Suggestion>
+              ))}
+            </div>
+          )}
           {error && (
-            <p role='alert' className='mt-3 text-left text-sm text-rose-300'>
+            <p role='alert' className='text-destructive mt-3 text-left text-sm'>
               {error}
             </p>
           )}
-          <div className='mt-5 flex flex-wrap justify-center gap-3'>
-            <Button size='lg' render={<Link to='/keys' />}>
-              <KeyRound data-icon='inline-start' />
-              {t('Get API Key')}
-            </Button>
-            <Button
-              size='lg'
-              variant='outline'
-              render={
-                <a href={docsUrl} target='_blank' rel='noopener noreferrer' />
-              }
+          <div className='relative z-10 mt-5 flex flex-wrap justify-center gap-3'>
+            {isSidebarModuleEnabled('console', 'token', status) && (
+              <Button size='lg' render={<Link to='/keys' />}>
+                <KeyRound data-icon='inline-start' />
+                {t('Get API Key')}
+              </Button>
+            )}
+            {getModuleAccessFromStatus(status, 'pricing').enabled && (
+              <Button
+                size='lg'
+                variant='outline'
+                render={<Link to='/pricing' />}
+              >
+                <Tags aria-hidden='true' data-icon='inline-start' />
+                {t('View Pricing')}
+              </Button>
+            )}
+            <a
+              className={cn(buttonVariants({ size: 'lg', variant: 'outline' }))}
+              href={docsUrl}
+              target={docsUrl.startsWith('/') ? undefined : '_blank'}
+              rel='noopener noreferrer'
             >
               <BookOpen data-icon='inline-start' />
               {t('Quick Integration')}
-            </Button>
+            </a>
           </div>
         </div>
       </div>
@@ -175,141 +246,5 @@ export function Hero() {
         </div>
       )}
     </section>
-  )
-}
-
-interface NetworkTopologyProps {
-  vendors: PricingVendor[]
-}
-
-interface TopologyPoint {
-  id: number
-  x: number
-  y: number
-  radius: number
-}
-
-function createTopologyPoints(): TopologyPoint[] {
-  let seed = 17031
-  const random = () => {
-    seed = (seed * 48271) % 2147483647
-    return seed / 2147483647
-  }
-
-  return Array.from({ length: 68 }, (_, index) => {
-    const radiusRoll = random()
-    let radius = 1.35
-    if (radiusRoll > 0.87) radius = 3.2
-    else if (radiusRoll > 0.44) radius = 2
-
-    return {
-      x: 24 + random() * 952,
-      y: 24 + random() * 652,
-      radius,
-      id: index,
-    }
-  })
-}
-
-const TOPOLOGY_POINTS = createTopologyPoints()
-
-function NetworkTopology(props: NetworkTopologyProps) {
-  const edges = TOPOLOGY_POINTS.flatMap((point, pointIndex) => {
-    const nearest = TOPOLOGY_POINTS.map((candidate, candidateIndex) => ({
-      candidate,
-      candidateIndex,
-      distance: Math.hypot(point.x - candidate.x, point.y - candidate.y),
-    }))
-      .filter(({ candidateIndex, distance }) => {
-        return candidateIndex > pointIndex && distance < 192
-      })
-      .sort((left, right) => left.distance - right.distance)
-      .slice(0, 2)
-
-    return nearest.map(({ candidate, candidateIndex }) => ({
-      from: point,
-      to: candidate,
-      key: `${pointIndex}-${candidateIndex}`,
-    }))
-  })
-  const labeledPoints = [5, 19, 42, 60]
-
-  return (
-    <div aria-hidden='true' className='home-topology__canvas'>
-      <svg
-        className='home-topology__graph'
-        viewBox='0 0 1000 700'
-        preserveAspectRatio='xMidYMid slice'
-      >
-        <defs>
-          <radialGradient id='topology-fade'>
-            <stop offset='0%' stopColor='white' stopOpacity='.9' />
-            <stop offset='62%' stopColor='white' stopOpacity='.42' />
-            <stop offset='100%' stopColor='black' stopOpacity='0' />
-          </radialGradient>
-          <mask id='topology-mask'>
-            <rect width='1000' height='700' fill='url(#topology-fade)' />
-          </mask>
-        </defs>
-        <g className='home-topology__edges' mask='url(#topology-mask)'>
-          {edges.map((edge) => (
-            <line
-              key={edge.key}
-              x1={edge.from.x}
-              y1={edge.from.y}
-              x2={edge.to.x}
-              y2={edge.to.y}
-            />
-          ))}
-        </g>
-        <g className='home-topology__points' mask='url(#topology-mask)'>
-          {TOPOLOGY_POINTS.map((point, index) => (
-            <circle
-              key={point.id}
-              cx={point.x}
-              cy={point.y}
-              r={point.radius}
-              className={index % 9 === 0 ? 'is-bright' : undefined}
-            />
-          ))}
-        </g>
-        <g className='home-topology__packets' mask='url(#topology-mask)'>
-          {edges
-            .filter((_, index) => index % 19 === 0)
-            .map((edge, index) => (
-              <circle key={edge.key} r='2'>
-                <animateMotion
-                  dur={`${6 + index * 0.8}s`}
-                  begin={`${index * 1.3}s`}
-                  repeatCount='indefinite'
-                  path={`M ${edge.from.x} ${edge.from.y} L ${edge.to.x} ${edge.to.y}`}
-                />
-              </circle>
-            ))}
-        </g>
-      </svg>
-      {props.vendors.map((vendor, index) => {
-        const point = TOPOLOGY_POINTS[labeledPoints[index]]
-        return (
-          <div
-            key={vendor.id}
-            className='home-topology__provider'
-            style={{
-              left: `${(point.x / 1000) * 100}%`,
-              top: `${(point.y / 700) * 100}%`,
-            }}
-          >
-            <span className='home-topology__provider-icon'>
-              {vendor.icon ? (
-                getLobeIcon(vendor.icon, 15)
-              ) : (
-                <span>{vendor.name.slice(0, 1)}</span>
-              )}
-            </span>
-            <span>{vendor.name}</span>
-          </div>
-        )
-      })}
-    </div>
   )
 }

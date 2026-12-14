@@ -16,12 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 
 declare global {
   interface Window {
     turnstile?: {
-      render: (element: HTMLElement, options: Record<string, unknown>) => void
+      render: (element: HTMLElement, options: Record<string, unknown>) => string
+      remove: (id: string) => void
     }
   }
 }
@@ -41,36 +42,42 @@ export function Turnstile({
 }: TurnstileProps) {
   const ref = useRef<HTMLDivElement | null>(null)
 
+  const verified = useEffectEvent(onVerify)
+  const expired = useEffectEvent(() => onExpire?.())
   useEffect(() => {
+    let widgetId: string | undefined
     const render = () => {
       if (!ref.current || !window.turnstile) return
       try {
-        window.turnstile.render(ref.current, {
+        widgetId = window.turnstile.render(ref.current, {
           sitekey: siteKey,
-          callback: (token: string) => onVerify(token),
-          'error-callback': () => onExpire?.(),
-          'expired-callback': () => onExpire?.(),
+          callback: (token: string) => verified(token),
+          'error-callback': () => expired(),
+          'expired-callback': () => expired(),
         })
       } catch {
-        /* empty */
+        expired()
       }
     }
 
-    if (window.turnstile) {
-      render()
-      return
+    let script = document.querySelector<HTMLScriptElement>('#cf-turnstile')
+    if (window.turnstile) render()
+    else {
+      if (!script) {
+        script = document.createElement('script')
+        script.id = 'cf-turnstile'
+        script.src =
+          'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+        script.async = true
+        document.head.appendChild(script)
+      }
+      script.addEventListener('load', render)
     }
-    const scriptId = 'cf-turnstile'
-    if (document.getElementById(scriptId)) return
-    const s = document.createElement('script')
-    s.id = scriptId
-    s.src =
-      'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-    s.async = true
-    s.defer = true
-    s.onload = () => render()
-    document.head.appendChild(s)
-  }, [siteKey, onVerify, onExpire])
+    return () => {
+      script?.removeEventListener('load', render)
+      if (widgetId) window.turnstile?.remove(widgetId)
+    }
+  }, [siteKey])
 
   return <div ref={ref} className={className} />
 }

@@ -79,7 +79,13 @@ export async function createApiKey(
 
 // Update an existing API key
 export async function updateApiKey(
-  data: ApiKeyFormData & { id: number }
+  data:
+    | (Omit<ApiKeyFormData, 'routing'> & { id: number })
+    | {
+        id: number
+        routing: NonNullable<ApiKey['routing']>
+        cross_group_retry: boolean
+      }
 ): Promise<ApiResponse<ApiKey>> {
   const res = await api.put('/api/token/', data)
   return res.data

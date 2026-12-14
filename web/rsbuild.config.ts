@@ -53,6 +53,7 @@ export default defineConfig(({ envMode }) => {
       },
     },
     source: {
+      assetsInclude: /[\\/]features[\\/]docs[\\/]reference[\\/].+\.md$/,
       entry: {
         index: './src/main.tsx',
       },

@@ -13,12 +13,35 @@ const VIDEO_MODELS = {
   "doubao-seedance-2-0-260128": { resolutions: ["480p", "720p", "1080p", "4k"], maxDuration: 15, videoInput: true },
   "doubao-seedance-2-0-fast-260128": { resolutions: ["480p", "720p"], maxDuration: 15, videoInput: true },
   "doubao-seedance-2-0-mini-260615": { resolutions: ["480p", "720p"], maxDuration: 15, videoInput: true },
-  "doubao-seedance-2-5-260628": { resolutions: ["480p", "720p", "1080p"], maxDuration: 30, videoInput: true },
+  "doubao-seedance-2-5-260628": { resolutions: ["480p", "720p", "1080p", "4k"], minDuration: 4, maxDuration: 30, videoInput: true },
+  "doubao-seedance-2-5-flash-261115": { resolutions: ["480p", "720p"], minDuration: 4, maxDuration: 30, videoInput: true },
 };
 // Every Ark resolution tier; an endpoint ID reached through channel mapping
 // without a declared profile keeps them all and the longest Seedance duration.
 const SEEDANCE_RESOLUTIONS = ["480p", "720p", "1080p", "4k"];
 const DEFAULT_VIDEO_PROFILE = { resolutions: SEEDANCE_RESOLUTIONS, maxDuration: 30, videoInput: true };
+const AUDIO_MODEL = "doubao-seed-audio-1-5-261128";
+const AUDIO_USAGE_SCHEMA = {
+  seconds: { type: "number", unit: "second", description: { en: "Audio generation unit price", zh: "音频生成单价" } },
+};
+const AUDIO_MAX_SECONDS = 360;
+const AUDIO_MAX_TRACKS = 6;
+const VIDEO_OPTIONS = [
+  "resolution",
+  "ratio",
+  "generate_audio",
+  "watermark",
+  "output_format",
+  "return_last_frame",
+  "omni_reference_task_type",
+  "draft",
+  "seed",
+  "service_tier",
+  "execution_expires_after",
+  "priority",
+  "safety_identifier",
+  "tools",
+];
 
 // Protocol capabilities from the Ark image generation API reference, not prices.
 // presets: accepted `size` resolution tiers; minPixels/maxPixels bound `WxH` sizes.
@@ -32,9 +55,11 @@ const IMAGE_MODELS = {
   "doubao-seedream-5-5-261028": {
     presets: ["1K", "1.5K", "2K"],
     minPixels: 921600,
-    maxPixels: 4624220,
+    maxPixels: 8294400,
     maxReferenceImages: 10,
     sequential: false,
+    stream: false,
+    rejectGroupedGeneration: true,
     layers: true,
     outputFormat: true,
     background: true,
@@ -165,6 +190,7 @@ const IMAGE_REQUEST_KEYS = [
   "output_format",
   "layer_decomposition",
   "layer_decomposition_options",
+  "safety_identifier",
 ];
 
 const IMAGE_UNIT_LABEL = { en: "image", zh: "张", "zh-TW": "張", fr: "image", ja: "枚", ru: "изображение", vi: "ảnh" };
@@ -287,11 +313,12 @@ function seedanceUsageExamples(profile) {
     label: resolution + " · 5s" + (profile.audio ? " · 有声" : ""),
     resolution: resolution,
     seconds: 5,
+    ratio: "16:9",
   }));
-  if (profile.videoInput) specs.push({ label: "720p · 5s (+4s 输入视频)", resolution: "720p", seconds: 9, video_input: "video" });
-  if (profile.audio) specs.push({ label: "720p · 5s · 无声", resolution: "720p", seconds: 5, generate_audio: false });
+  if (profile.videoInput) specs.push({ label: "720p · 5s (+4s 输入视频)", resolution: "720p", seconds: 9, ratio: "16:9", video_input: "video" });
+  if (profile.audio) specs.push({ label: "720p · 5s · 无声", resolution: "720p", seconds: 5, ratio: "16:9", generate_audio: false });
   return specs.map((spec) => {
-    const facts = { tokens: Math.round(estimateTokens(spec.seconds, spec.resolution)), resolution: spec.resolution };
+    const facts = { tokens: Math.round(estimateTokens(spec.seconds, spec.resolution, spec.ratio)), resolution: spec.resolution };
     if (profile.videoInput) facts.video_input = spec.video_input || "none";
     if (profile.audio) facts.generate_audio = spec.generate_audio !== false;
     return { label: spec.label, facts: facts };
@@ -322,13 +349,13 @@ export const meta = {
   name: "Doubao",
   icon: "Doubao.Color",
   description: {
-    en: "Volcengine Doubao Seedance video generation and Seedream image generation",
-    zh: "火山引擎豆包 Seedance 视频生成与 Seedream 图片生成",
+    en: "Volcengine Doubao Seedance video, Seedream image and SeedAudio audio generation",
+    zh: "火山引擎豆包 Seedance 视频、Seedream 图片和 SeedAudio 音频生成",
   },
-  version: "1.5.0",
+  version: "1.6.0",
   author: { name: "QuantumNous" },
   channelTypes: [54, 45], // VolcEngine-type channels serve Ark video models with the same wire format
-  models: Object.keys(VIDEO_MODELS).concat(Object.keys(IMAGE_MODELS)),
+  models: Object.keys(VIDEO_MODELS).concat(Object.keys(IMAGE_MODELS), [AUDIO_MODEL]),
   fetchMode: "per_task",
   upstreams: ["vendor", "new_api"],
   // Seedream streams its images when asked to (stream: true).
@@ -337,7 +364,8 @@ export const meta = {
   usageSchema: seedanceUsageSchema(DEFAULT_VIDEO_PROFILE),
   usageExamples: seedanceUsageExamples(DEFAULT_VIDEO_PROFILE),
   usageProfiles: capabilityUsageProfiles(VIDEO_MODELS, seedanceUsageSchema, seedanceUsageExamples).concat(
-    capabilityUsageProfiles(IMAGE_MODELS, seedreamUsageSchema, seedreamUsageExamples)
+    capabilityUsageProfiles(IMAGE_MODELS, seedreamUsageSchema, seedreamUsageExamples),
+    [{ models: [AUDIO_MODEL], schema: AUDIO_USAGE_SCHEMA, examples: [{ label: "30 s", facts: { seconds: 30 } }] }]
   ),
   // Ark's own paths; the gateway also serves each under /doubao.
   routes: [
@@ -346,9 +374,27 @@ export const meta = {
     // The vendor image API answers synchronously and has no task to re-query;
     // the complete response is delivered once and never persisted.
     { method: "POST", path: "/api/v3/images/generations", type: "submit", decode: "createImage", render: "imageCreated", retainResult: false },
+    {
+      method: "POST",
+      path: "/v1/audio/generations",
+      type: "submit",
+      models: [AUDIO_MODEL],
+      decode: "createAudio",
+      render: "audioCreated",
+      retainResult: false,
+    },
+    {
+      method: "POST",
+      path: "/api/v3/contents/generations",
+      type: "submit",
+      models: [AUDIO_MODEL],
+      decode: "createAudio",
+      render: "audioCreated",
+      retainResult: false,
+    },
   ],
   protocols: [
-    { name: "openai_responses", supports: ["stream", "sync", "background"] },
+    { name: "openai_responses", models: Object.keys(VIDEO_MODELS).concat(Object.keys(IMAGE_MODELS)), supports: ["stream", "sync", "background"] },
     { name: "openai_video", models: Object.keys(VIDEO_MODELS) },
     { name: "openai_image", models: Object.keys(IMAGE_MODELS) },
   ],
@@ -447,27 +493,40 @@ function videoResolution(ctx) {
   return resolution;
 }
 
-// Max-pixel 16:9 dimensions per resolution tier. Used when ratio is absent or
-// adaptive so the submit-time estimate overestimates rather than underestimates.
-// Official Ark formula: tokens = seconds × width × height × 24 / 1024.
-// Video input duration is omitted; extractUsageOnComplete overlays the real bill.
-function resolutionMaxPixels(resolution) {
-  if (resolution === "480p") return [854, 480];
-  if (resolution === "1080p") return [1920, 1080];
-  if (resolution === "4k") return [3840, 2160];
-  return [1280, 720];
+function videoRatio(ctx) {
+  const req = ctx.requestBody || {};
+  const metadata = req.vendorBody || req.metadata || {};
+  const ratio = trimmed(metadata.ratio).toLowerCase();
+  const allowed = ["adaptive", "auto", "16:9", "4:3", "1:1", "3:4", "9:16", "21:9"];
+  if (ratio && !allowed.includes(ratio)) throw new Error("ratio must be one of " + allowed.join(", "));
+  return ratio === "auto" ? "adaptive" : ratio || "adaptive";
 }
 
-function estimateTokens(seconds, resolution) {
-  const dims = resolutionMaxPixels(resolution);
+// Official Seedance 2.5 dimensions. The estimate uses the largest published
+// pixel area for adaptive framing. Completion uses Ark's reported tokens.
+function resolutionMaxPixels(resolution, ratio) {
+  const dimensions = {
+    "480p": { "16:9": [854, 480], "4:3": [752, 560], "1:1": [640, 640], "3:4": [560, 752], "9:16": [480, 854], "21:9": [992, 432] },
+    "720p": { "16:9": [1280, 720], "4:3": [1112, 834], "1:1": [960, 960], "3:4": [834, 1112], "9:16": [720, 1280], "21:9": [1470, 630] },
+    "1080p": { "16:9": [1920, 1080], "4:3": [1664, 1248], "1:1": [1440, 1440], "3:4": [1248, 1664], "9:16": [1080, 1920], "21:9": [2206, 946] },
+    "4k": { "16:9": [3840, 2160], "4:3": [3326, 2494], "1:1": [2880, 2880], "3:4": [2494, 3326], "9:16": [2160, 3840], "21:9": [4398, 1886] },
+  };
+  const tiers = dimensions[resolution] || dimensions["720p"];
+  if (ratio !== "adaptive") return tiers[ratio || "16:9"];
+  return Object.values(tiers).reduce((largest, current) => (current[0] * current[1] > largest[0] * largest[1] ? current : largest));
+}
+
+function estimateTokens(seconds, resolution, ratio) {
+  const dims = resolutionMaxPixels(resolution, ratio);
   return (seconds * dims[0] * dims[1] * 24) / 1024;
 }
 
 function videoInputRatio(model, resolution, content) {
   const video = hasVideo(content);
-  const res = trimmed(resolution).toLowerCase();
+  const res = normalizeResolution(resolution);
   if (model === "doubao-seedance-2-5-260628") {
-    if (res === "1080p") return video ? 7.0 / 10.7 : 11.7 / 10.7;
+    if (res === "1080p") return video ? 46 / 70 : 77 / 70;
+    if (res === "4k") return video ? 19 / 70 : 31 / 70;
     return video ? 42 / 70 : 1;
   }
   if (model === "doubao-seedance-2-0-260128") {
@@ -477,6 +536,7 @@ function videoInputRatio(model, resolution, content) {
   }
   if (model === "doubao-seedance-2-0-fast-260128") return video ? 22 / 37 : 1;
   if (model === "doubao-seedance-2-0-mini-260615") return video ? 14 / 23 : 1;
+  if (model === "doubao-seedance-2-5-flash-261115") return video ? 28 / 46 : 1;
   return 1;
 }
 
@@ -498,6 +558,106 @@ function imageProfile(ctx) {
 // endpoint IDs that reach the image route without any declared name.
 function imageTask(ctx) {
   return imageModelCandidates(ctx).some((model) => Object.prototype.hasOwnProperty.call(IMAGE_MODELS, model)) || IMAGE_ACTIONS.includes(ctx && ctx.action);
+}
+
+function audioTask(ctx) {
+  return ctx.action === "generate_audio" || ctx.action === "separate_audio" || ctx.action === "dub_video";
+}
+
+function audioAction(content) {
+  if (!Array.isArray(content) || !content.length) throw new Error("content must be a non-empty array");
+  const counts = { text: 0, reference_image: 0, reference_video: 0, reference_audio: 0, separate_audio: 0, dubbing_video: 0 };
+  const roles = { image_url: ["reference_image"], video_url: ["reference_video", "dubbing_video"], audio_url: ["reference_audio", "separate_audio"] };
+  for (const item of content) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("content items must be objects");
+    if (item.type === "text") {
+      if (typeof item.text !== "string" || !trimmed(item.text) || [...item.text].length > 10000)
+        throw new Error("content.text must contain 1 to 10000 characters");
+      counts.text++;
+      continue;
+    }
+    if (!Object.prototype.hasOwnProperty.call(roles, item.type) || !roles[item.type].includes(item.role))
+      throw new Error("unsupported audio generation content type or role");
+    const url = item[item.type] && item[item.type].url;
+    if (typeof url !== "string" || !trimmed(url)) throw new Error(item.type + ".url is required");
+    if (item.role === "separate_audio" && /^(speaker|file):\/\//i.test(url.trim())) throw new Error("audio separation requires an audio file URL or data URL");
+    counts[item.role]++;
+  }
+  const refs = counts.reference_image + counts.reference_audio + counts.reference_video;
+  if (counts.dubbing_video === 1 && content.length === 1) return "dub_video";
+  if (counts.separate_audio === 1 && counts.text === 1 && content.length === 2) return "separate_audio";
+  if (counts.reference_image === 1 && (counts.reference_audio > 0 || counts.reference_video > 0))
+    throw new Error("reference_image cannot be combined with audio or video references");
+  if (
+    content.length === refs + 1 &&
+    counts.text === 1 &&
+    counts.reference_audio <= 6 &&
+    counts.reference_video <= 1 &&
+    (counts.reference_image === 0 || (counts.reference_image === 1 && refs === 1))
+  )
+    return "generate_audio";
+  throw new Error("invalid content combination for audio generation, separation or dubbing");
+}
+
+function audioUsage(body, action) {
+  const duration = body && body.usage && body.usage.duration_ms;
+  const maximum = action === "separate_audio" ? AUDIO_MAX_SECONDS * AUDIO_MAX_TRACKS : AUDIO_MAX_SECONDS;
+  if (!Number.isInteger(duration) || duration <= 0 || duration > maximum * 1000) return {};
+  return { seconds: duration / 1000 };
+}
+
+function videoProtocolIntent(ctx, req) {
+  const metadata = Object.assign({}, objectValue(req.metadata, "metadata"));
+  for (const key of VIDEO_OPTIONS) {
+    if (req[key] === undefined) continue;
+    if ((key === "resolution" || key === "ratio") && metadata[key] !== undefined && metadata[key] !== req[key]) {
+      throw new Error(key + " must match when supplied at both levels");
+    }
+    metadata[key] = req[key];
+  }
+  if (req.resolution !== undefined && !SEEDANCE_RESOLUTIONS.includes(trimmed(req.resolution).toLowerCase()))
+    throw new Error("resolution must be one of " + SEEDANCE_RESOLUTIONS.join(", "));
+  if (req.duration !== undefined && !Number.isInteger(req.duration)) throw new Error("duration must be an integer");
+  if (metadata.ratio === "auto") metadata.ratio = "adaptive";
+  if (req.content !== undefined) {
+    if (!Array.isArray(req.content) || !req.content.length || req.content.some((item) => !item || typeof item !== "object" || Array.isArray(item)))
+      throw new Error("content must be a non-empty array of objects");
+    if (metadata.content !== undefined || req.prompt || req.image || req.input_reference || req.images !== undefined)
+      throw new Error("content cannot be combined with prompt or legacy references");
+    metadata.content = req.content;
+  }
+  if (metadata.callback_url != null || req.callback_url != null) throw new Error("callback_url is not supported; query the task instead");
+  const stated = req.duration ?? req.seconds ?? metadata.duration;
+  let seconds;
+  if (stated !== undefined) {
+    seconds = typeof stated === "number" || (typeof stated === "string" && /^-?\d+$/.test(stated.trim())) ? Number(stated) : NaN;
+    if (!Number.isInteger(seconds) || (seconds !== -1 && (seconds < 1 || seconds > 3600))) {
+      const field = req.duration != null ? "duration" : req.seconds != null ? "seconds" : "metadata.duration";
+      throw new Error(field + " must be -1 or between 1 and 3600 whole seconds");
+    }
+    if (req.duration != null && req.seconds != null && Number(req.seconds) !== seconds)
+      throw new Error("duration and seconds must match when both are provided");
+    if (req.duration != null && metadata.duration != null && Number(metadata.duration) !== seconds)
+      throw new Error("duration must match metadata.duration when both are provided");
+  }
+  const requestBody = Object.assign({}, req, { model: ctx.model, metadata: metadata });
+  delete requestBody.vendorBody;
+  if (seconds !== undefined) requestBody.seconds = seconds;
+  if (req.content !== undefined) {
+    const body = Object.assign({}, metadata, { model: ctx.model });
+    if (seconds !== undefined) body.duration = seconds;
+    if (req.size && !body.resolution) body.resolution = normalizeResolution(req.size);
+    requestBody.vendorBody = body;
+  }
+  const hasReference =
+    req.input_reference ||
+    req.image ||
+    (Array.isArray(req.images) && req.images.length) ||
+    (Array.isArray(metadata.content) && metadata.content.some((item) => item && item.type !== "text"));
+  const intent = { kind: "submit", model: ctx.model, action: hasReference ? "image_to_video" : "text_to_video", requestBody: requestBody };
+  const originTaskIds = draftTaskIds(metadata.content);
+  if (originTaskIds.length) intent.originTaskIds = originTaskIds;
+  return intent;
 }
 
 function imageSizePixels(value) {
@@ -539,8 +699,7 @@ function imageSize(size, profile, layered) {
 
 // Builds the upstream /api/v3/images/generations body. Unknown fields pass
 // through so the native route mirrors the official API; documented fields are
-// type-checked and model capabilities are enforced here, except stream and
-// sequential_image_generation, which Ark checks itself. Live probes (2026-09)
+// type-checked and model capabilities are enforced here. Live probes (2026-09)
 // confirmed Ark rejects wrong-typed seed/guidance_scale, output_format on 4.0,
 // tools on pro, sequential_image_generation on pro, and non-web_search tools,
 // and accepts `optimize_prompt_options: null` as unset.
@@ -558,6 +717,7 @@ function convertImage(ctx) {
   // Seedream 5.0 lite, 4.5 and 4.0 stream each image as it is generated; Ark
   // answers for the other models.
   if (req.stream !== undefined && typeof req.stream !== "boolean") throw new Error("stream must be a boolean");
+  if (req.stream === true && profile.stream === false) throw new Error("stream is not supported by this model");
   if (req.stream === true) body.stream = true;
   for (const key of ["watermark", "optimize_prompt", "layer_decomposition"]) {
     if (body[key] !== undefined && typeof body[key] !== "boolean") throw new Error(key + " must be a boolean");
@@ -590,6 +750,7 @@ function convertImage(ctx) {
   // probe showed lite accepting and ignoring it, so other models forward the
   // value and only the listed models' documented combination rules are enforced locally.
   if (body.background !== undefined) {
+    if (layered && profile.background) throw new Error("background is not supported with layer decomposition");
     if (body.background !== "opaque" && body.background !== "transparent" && !(profile.rgba && body.background === "auto"))
       throw new Error("background must be " + (profile.rgba ? "auto, " : "") + "opaque or transparent");
     if (profile.background && !profile.rgba && body.background === "transparent" && images.length !== 1)
@@ -610,6 +771,7 @@ function convertImage(ctx) {
   }
   const sequential = body.sequential_image_generation;
   if (sequential !== undefined && sequential !== "auto" && sequential !== "disabled") throw new Error("sequential_image_generation must be auto or disabled");
+  if (sequential === "auto" && profile.rejectGroupedGeneration) throw new Error("sequential_image_generation is not supported by this model");
   const options = objectValue(body.sequential_image_generation_options, "sequential_image_generation_options");
   let maxImages = 15;
   if (options.max_images !== undefined) {
@@ -618,6 +780,8 @@ function convertImage(ctx) {
     maxImages = options.max_images;
   }
   const layerOptions = objectValue(body.layer_decomposition_options, "layer_decomposition_options");
+  if (layerOptions.text_recognition !== undefined && typeof layerOptions.text_recognition !== "boolean")
+    throw new Error("layer_decomposition_options.text_recognition must be a boolean");
   let layerImages = profile.layerImages ? DEFAULT_LAYER_IMAGES : MAX_IMAGE_OUTPUTS;
   if (profile.layerImages && layerOptions.max_images !== undefined) {
     if (!Number.isInteger(layerOptions.max_images) || layerOptions.max_images < 2 || layerOptions.max_images > profile.layerImages)
@@ -825,12 +989,44 @@ export const native = {
   imageCreated: function (ctx, task) {
     return task.data && typeof task.data === "object" && !Array.isArray(task.data) ? task.data : {};
   },
+  createAudio: function (ctx) {
+    if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
+    const body = ctx.body.value;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("request body must be an object");
+    if (typeof body.model !== "string" || !trimmed(body.model)) throw new Error("model is required");
+    const model = trimmed(body.model);
+    const action = audioAction(body.content);
+    const dubbing = objectValue(body.dubbing_config, "dubbing_config");
+    if (action === "dub_video") {
+      if (typeof dubbing.target_language !== "string" || !dubbing.target_language.trim()) throw new Error("dubbing_config.target_language is required");
+      if (dubbing.custom_subtitle != null && dubbing.glossaries != null) throw new Error("custom_subtitle and glossaries cannot be combined");
+    } else if (body.dubbing_config != null) {
+      throw new Error("dubbing_config requires dubbing_video input");
+    }
+    if (action === "separate_audio" || action === "dub_video") {
+      for (const key of ["loudness_rate", "pitch_rate", "speech_rate"]) {
+        if (body.audio_config && body.audio_config[key] !== undefined) throw new Error("audio_config." + key + " is not supported for this audio operation");
+      }
+    }
+    return { kind: "submit", model: model, action: action, requestBody: Object.assign({}, body, { model: model }) };
+  },
+  audioCreated: function (ctx, task) {
+    return task.data;
+  },
   error: function (ctx, error) {
     return { error: { code: ERROR_CODES[error.httpStatus] || "InternalServiceError", message: error.message } };
   },
 };
 
 export function buildSubmitRequest(ctx) {
+  if (audioTask(ctx)) {
+    return {
+      url: apiRoot(ctx) + "/api/v3/contents/generations",
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: "Bearer " + ctx.apiKey },
+      body: Object.assign({}, ctx.requestBody, { model: ctx.upstreamModel || ctx.model }),
+    };
+  }
   if (imageTask(ctx)) {
     const converted = convertImage(ctx);
     const streaming = converted.body.stream === true;
@@ -846,9 +1042,35 @@ export function buildSubmitRequest(ctx) {
   }
   const req = ctx.requestBody;
   // Reject output tiers the model does not offer before any quota is reserved.
-  videoResolution(ctx);
+  const resolution = videoResolution(ctx);
+  const profile = videoProfile(ctx);
+  const duration = req.vendorBody ? req.vendorBody.duration : (req.seconds ?? (req.metadata || {}).duration);
+  const ratio = videoRatio({ requestBody: req });
+  if ((typeof duration === "number" || typeof duration === "string") && Number(duration) > 3600) throw new Error("duration must not exceed 3600 seconds");
+  if (
+    profile.minDuration &&
+    duration !== undefined &&
+    duration !== -1 &&
+    (!Number.isInteger(duration) || duration < profile.minDuration || duration > profile.maxDuration)
+  )
+    throw new Error("duration must be -1 or an integer between " + profile.minDuration + " and " + profile.maxDuration + " seconds");
+  const metadata = req.vendorBody || req.metadata || {};
+  if (profile.minDuration) {
+    const taskType = metadata.omni_reference_task_type;
+    if (taskType != null && !["auto", "reference", "edit", "extend"].includes(taskType))
+      throw new Error("omni_reference_task_type must be auto, reference, edit or extend");
+    const content = Array.isArray(metadata.content) ? metadata.content : [];
+    const editOrExtend = taskType === "edit" || taskType === "extend";
+    if (editOrExtend && !content.some((item) => item && item.type === "video_url" && item.role === "reference_video"))
+      throw new Error(taskType + " task requires a reference_video input");
+    if (taskType === "edit" && duration !== undefined && duration !== -1) throw new Error("duration must be -1 for edit tasks");
+    if (ratio !== "adaptive" && (editOrExtend || content.some((item) => item && item.type === "image_url" && item.role === "first_frame")))
+      throw new Error("ratio must be adaptive for first-frame, edit and extend tasks");
+  }
   if (req.vendorBody) {
     const sent = Object.assign({}, req.vendorBody, { model: ctx.upstreamModel || req.vendorBody.model });
+    if (SEEDANCE_RESOLUTIONS.includes(trimmed(sent.resolution).toLowerCase())) sent.resolution = resolution;
+    if (sent.ratio !== undefined) sent.ratio = ratio;
     sent.content = rewriteDraftTaskContent(sent.content, ctx.originTasks);
     return {
       url: apiRoot(ctx) + "/api/v3/contents/generations/tasks",
@@ -860,10 +1082,12 @@ export function buildSubmitRequest(ctx) {
     };
   }
   // The host protocols map the prompt, images and seconds onto Ark's fields.
-  const metadata = req.metadata || {};
-  const body = Object.assign({ model: req.model || "", content: [] }, metadata);
+  const legacyMetadata = req.metadata || {};
+  const body = Object.assign({ model: req.model || "", content: [] }, legacyMetadata);
   const imageContent = [];
   const images = Array.isArray(req.images) ? req.images : [];
+  const singleImage = trimmed(req.input_reference || req.image);
+  if (singleImage && !images.includes(singleImage)) imageContent.push({ type: "image_url", image_url: { url: singleImage }, role: "first_frame" });
   for (const url of images) imageContent.push({ type: "image_url", image_url: { url: url } });
   const metadataContent = Array.isArray(body.content) ? body.content : [];
   body.content = imageContent.concat(metadataContent).filter((item) => item && item.type !== "text");
@@ -873,6 +1097,9 @@ export function buildSubmitRequest(ctx) {
   // -1 lets the model pick the length; extractUsage reserves the longest one.
   const seconds = Number.parseInt(req.seconds || "", 10);
   if (seconds > 0 || seconds === -1) body.duration = seconds;
+  if (req.size && !body.resolution) body.resolution = normalizeResolution(req.size);
+  if (SEEDANCE_RESOLUTIONS.includes(trimmed(body.resolution).toLowerCase())) body.resolution = resolution;
+  if (body.ratio !== undefined) body.ratio = ratio;
   body.model = ctx.upstreamModel || body.model;
   return {
     url: apiRoot(ctx) + "/api/v3/contents/generations/tasks",
@@ -913,6 +1140,15 @@ export function parseSubmitEvent(ctx, event, previousState) {
 }
 
 export function parseSubmitResponse(ctx, resp) {
+  if (audioTask(ctx)) {
+    const body = resp.body;
+    const audios = body && body.content && body.content.audios;
+    if (!Array.isArray(audios) || !audios.some((audio) => audio && typeof audio.url === "string" && trimmed(audio.url)))
+      throw new Error("audio generation returned no audio");
+    const taskId = trimmed(ctx.publicTaskId);
+    if (!taskId) throw new Error("missing gateway task id");
+    return { taskId: taskId, taskData: body, immediate: { status: "SUCCESS", progress: "100%" } };
+  }
   if (imageTask(ctx)) {
     const body = resp.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("invalid image generation response");
@@ -940,6 +1176,7 @@ export function parseSubmitResponse(ctx, resp) {
 }
 
 export function extractUsage(ctx) {
+  if (audioTask(ctx)) return { seconds: ctx.action === "separate_audio" ? AUDIO_MAX_SECONDS * AUDIO_MAX_TRACKS : AUDIO_MAX_SECONDS };
   if (imageTask(ctx)) {
     const facts = convertImage(ctx).facts;
     // Legacy per-call pricing multiplies the price by every ratio returned
@@ -951,22 +1188,26 @@ export function extractUsage(ctx) {
   const req = ctx.requestBody || {};
   const metadata = req.vendorBody || req.metadata || {};
   if (ctx.usagePurpose === "billing_ratios") {
-    const ratio = videoInputRatio(ctx.upstreamModel || ctx.model, metadata.resolution, metadata.content);
+    const model = Object.prototype.hasOwnProperty.call(VIDEO_MODELS, ctx.upstreamModel) ? ctx.upstreamModel : ctx.model;
+    const ratio = videoInputRatio(model, metadata.resolution || req.size, metadata.content);
     return ratio === 1 ? null : { video_input_ratio: ratio };
   }
   const profile = videoProfile(ctx);
   // A missing duration or -1 (the model picks the length; Seedance 2.5
   // defaults to it) reserves the longest duration the model can produce.
-  const stated = req.seconds || req.duration || metadata.duration;
+  const stated = req.vendorBody ? metadata.duration : (req.seconds ?? metadata.duration);
   let seconds = typeof stated === "number" || typeof stated === "string" ? Number(stated) : 0;
-  if (!Number.isFinite(seconds) || seconds <= 0) {
+  if (seconds === -1) {
+    seconds = profile.maxDuration;
+  } else if (!Number.isFinite(seconds) || seconds <= 0) {
     const frames = Number(metadata.frames);
     seconds = Number.isFinite(frames) && frames > 0 ? Math.floor(frames / 24) : profile.maxDuration;
   }
   if (seconds <= 0) seconds = 5;
   seconds = Math.min(seconds, 3600);
   const resolution = videoResolution(ctx);
-  const facts = { tokens: estimateTokens(seconds, resolution), resolution: resolution };
+  const ratio = profile.minDuration ? videoRatio(ctx) : "16:9";
+  const facts = { tokens: estimateTokens(seconds, resolution, ratio), resolution: resolution };
   // Every model reports video_input, including those whose profile omits it:
   // expressions saved when all Seedance models declared the field then keep
   // matching their no-video tier.
@@ -976,6 +1217,7 @@ export function extractUsage(ctx) {
 }
 
 export function extractUsageOnSubmit(ctx, body) {
+  if (audioTask(ctx)) return audioUsage(body, ctx.action);
   // Only legacy per-call pricing calls this hook, and the host multiplies the
   // price by every ratio it returns, so a synchronous image result settles on
   // the delivered output count alone. Task expressions settle the tiered
@@ -1032,7 +1274,7 @@ export function listArtifacts(task) {
   const content = data.content || {};
   const artifacts = [];
   if (trimmed(content.video_url)) artifacts.push({ key: "video", type: "video" });
-  if (trimmed(content.last_frame_url)) artifacts.push({ key: "last_frame", type: "image", mimeType: "image/png" });
+  if (trimmed(content.last_frame_url)) artifacts.push({ key: "last_frame", type: "image" });
   return artifacts;
 }
 
@@ -1055,6 +1297,7 @@ export function buildContentRequest(ctx) {
 }
 
 export function extractUsageOnComplete(task, taskResult, body) {
+  if (audioTask(task)) return audioUsage(body, task.action);
   if (imageTask(task)) return imageUsage(body || {}, imageProfile(task));
   if (!body || body.status !== "succeeded") return {};
   const facts = {};
@@ -1188,8 +1431,8 @@ export const protocols = {
           if (req[key] === undefined) continue;
           try {
             req[key] = JSON.parse(req[key]);
-          } catch (e) {
-            throw new Error(key + " must be a JSON string");
+          } catch (error) {
+            throw new Error(key + " must be a JSON string", { cause: error });
           }
         }
         for (const file of ctx.body.files || []) {
@@ -1225,7 +1468,13 @@ export const protocols = {
       return {
         created: task.created_at,
         data: imageURLEntries(artifactData(task)).map(function (item) {
-          return { url: trimmed(item.url) };
+          const output = { url: trimmed(item.url) };
+          if (item.z_index !== undefined || item.bounding_box !== undefined) {
+            for (const key of ["size", "z_index", "name", "description", "bounding_box", "text_recognition"]) {
+              if (item[key] !== undefined) output[key] = item[key];
+            }
+          }
+          return output;
         }),
       };
     },
@@ -1254,22 +1503,8 @@ protocols.openai_video = {
   decodeRequest: function (ctx) {
     if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
     if (ctx.body.kind === "json") {
-      if (!ctx.body.value || Array.isArray(ctx.body.value)) throw new Error("JSON object required");
-      const req = ctx.body.value;
-      const seconds = req.seconds === undefined ? req.duration : req.seconds;
-      if (seconds !== undefined && Number(seconds) !== -1 && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0 || Number(seconds) > 3600))
-        throw new Error("seconds must be -1 or between 1 and 3600");
-      const requestBody = Object.assign({}, req, { model: ctx.model });
-      // vendorBody carries a native request's own body; clients of this protocol cannot set it.
-      delete requestBody.vendorBody;
-      // buildSubmitRequest reads seconds; duration is accepted as its alias.
-      if (seconds !== undefined) requestBody.seconds = seconds;
-      return {
-        kind: "submit",
-        model: ctx.model,
-        action: req.input_reference || req.image ? "image_to_video" : "text_to_video",
-        requestBody: requestBody,
-      };
+      if (!ctx.body.value || typeof ctx.body.value !== "object" || Array.isArray(ctx.body.value)) throw new Error("JSON object required");
+      return videoProtocolIntent(ctx, ctx.body.value);
     }
     const first = function (name) {
       const values = (ctx.body.fields || {})[name] || [];
@@ -1285,26 +1520,15 @@ protocols.openai_video = {
       let parsed;
       try {
         parsed = JSON.parse(req.metadata);
-      } catch (e) {
-        throw new Error("metadata must be a JSON object string");
+      } catch (error) {
+        throw new Error("metadata must be a JSON object string", { cause: error });
       }
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("metadata must be a JSON object string");
       req.metadata = parsed;
     }
-    if ((ctx.body.files || []).length) throw new Error("Doubao requires image and video references to be URLs inside metadata.content");
-    if (req.seconds !== undefined) req.seconds = Number(req.seconds);
-    else if (req.duration !== undefined) req.seconds = Number(req.duration);
-    const seconds = req.seconds === undefined ? req.duration : req.seconds;
-    if (seconds !== undefined && Number(seconds) !== -1 && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0 || Number(seconds) > 3600))
-      throw new Error("seconds must be -1 or between 1 and 3600");
-    // vendorBody carries a native request's own body; clients of this protocol cannot set it.
-    delete req.vendorBody;
-    return {
-      kind: "submit",
-      model: ctx.model,
-      action: req.input_reference || req.image ? "image_to_video" : "text_to_video",
-      requestBody: Object.assign({}, req, { model: ctx.model }),
-    };
+    if (req.duration !== undefined && /^-?\d+$/.test(req.duration.trim())) req.duration = Number(req.duration);
+    if ((ctx.body.files || []).length) throw new Error("Doubao requires image and video references to be URLs inside content");
+    return videoProtocolIntent(ctx, req);
   },
   render: function (ctx, task) {
     return legacyRenderers.openai_video(task);

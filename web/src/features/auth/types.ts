@@ -24,10 +24,14 @@ import type { LoginResult } from './secure-verification/types'
 // API Payloads
 // ============================================================================
 
-export interface LoginPayload {
+export type BotProof = {
+  turnstile?: string
+  geetest?: import('./geetest').GeetestProof
+}
+
+export interface LoginPayload extends BotProof {
   username: string
   password: string
-  turnstile?: string
   passwordEncryptionEnabled?: boolean
 }
 
@@ -36,13 +40,12 @@ export interface TwoFAPayload {
   flow_token: string
 }
 
-export interface RegisterPayload {
+export interface RegisterPayload extends BotProof {
   username: string
   password: string
   email?: string
   verification_code?: string
   aff_code?: string
-  turnstile?: string
 }
 
 export interface PasswordResetPayload {
@@ -92,6 +95,7 @@ export interface SystemStatus {
   message?: string
   data?: {
     version?: string
+    server_address?: string
     system_name?: string
     logo?: string
     github_oauth?: boolean
@@ -115,6 +119,8 @@ export interface SystemStatus {
     wechat_qr_code_image_url?: string
     wechat_account_qrcode_image_url?: string
     WeChatAccountQRCodeImageURL?: string
+    bot_protection_provider?: 'none' | 'geetest' | 'turnstile'
+    geetest_captcha_id?: string
     turnstile_check?: boolean
     turnstile_site_key?: string
     email_verification?: boolean
@@ -162,6 +168,8 @@ export interface SystemStatus {
   wechat_qr_code_image_url?: string
   wechat_account_qrcode_image_url?: string
   WeChatAccountQRCodeImageURL?: string
+  bot_protection_provider?: 'none' | 'geetest' | 'turnstile'
+  geetest_captcha_id?: string
   turnstile_check?: boolean
   turnstile_site_key?: string
   email_verification?: boolean

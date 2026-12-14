@@ -85,7 +85,22 @@ func GetOptions(c *gin.Context) {
 	var options []*model.Option
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
+	bot := common.BotProtectionLocked()
+	botOptions := map[string]string{
+		"BotProtectionProvider":     bot.Provider,
+		"TurnstileCheckEnabled":     strconv.FormatBool(bot.Provider == "turnstile"),
+		"TurnstileSiteKey":          bot.SiteKey,
+		"TurnstileSecretConfigured": strconv.FormatBool(bot.SecretKey != ""),
+		"GeetestCaptchaID":          bot.CaptchaID,
+		"GeetestSecretConfigured":   strconv.FormatBool(bot.CaptchaKey != ""),
+	}
+	for key, value := range botOptions {
+		options = append(options, &model.Option{Key: key, Value: value})
+	}
 	for k, v := range common.OptionMap {
+		if _, computed := botOptions[k]; computed || k == common.BotProtectionOption {
+			continue
+		}
 		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
 			continue
 		}
@@ -191,6 +206,19 @@ func UpdateOption(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
+	switch option.Key {
+	case common.BotProtectionOption, "BotProtectionProvider", "GeetestCaptchaID", "GeetestCaptchaKey", "GeetestSecretConfigured", "TurnstileSecretConfigured":
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	case "TurnstileCheckEnabled", "TurnstileSiteKey", "TurnstileSecretKey":
+		common.OptionMapRWMutex.RLock()
+		_, migrated := common.OptionMap[common.BotProtectionOption]
+		common.OptionMapRWMutex.RUnlock()
+		if migrated {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+	}
 	switch option.Value.(type) {
 	case bool:
 		option.Value = common.Interface2String(option.Value.(bool))
@@ -202,6 +230,11 @@ func UpdateOption(c *gin.Context) {
 		option.Value = fmt.Sprintf("%v", option.Value)
 	}
 	switch option.Key {
+	case "CatalogPromotion":
+		if _, ok := parseCatalogPromotion(option.Value.(string)); !ok {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
 	case "QuotaForInviter", "QuotaForInvitee":
 		if isPositiveOptionValue(option.Value.(string)) && !operation_setting.IsPaymentComplianceConfirmed() {
 			common.ApiErrorT(c, "Payment, redemption, subscription, and invitation reward features are disabled. The administrator must confirm compliance terms before enabling them.")

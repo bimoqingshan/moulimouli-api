@@ -129,7 +129,7 @@ For commercial licensing, please contact support@quantumnous.com
   --border: #dfe5ed;
   --input: #aeb9c8;
   --ring: #84aa16;
-  --chart-1: #91bf16;
+  --chart-1: var(--secondary);
   --chart-2: #27a884;
   --chart-3: #7d9b31;
   --chart-4: #26a1a8;
@@ -148,16 +148,9 @@ For commercial licensing, please contact support@quantumnous.com
   --skeleton-base: var(--muted);
   --skeleton-highlight: var(--card);
   --table-row: var(--background);
-  --table-header: color-mix(
-    in oklch,
-    var(--foreground) 1.5%,
-    var(--background)
-  );
-  --table-header-hover: color-mix(
-    in oklch,
-    var(--foreground) 3%,
-    var(--background)
-  );
+  --table-row-hover: color-mix(in srgb, var(--primary) 8%, var(--table-row));
+  --table-header: color-mix(in srgb, var(--foreground) 1.5%, var(--background));
+  --table-header-hover: var(--table-row-hover);
   /* Disabled rows: kept subtle so they read as "quiet", not as a colored
      alert state. */
   --table-disabled: color-mix(
@@ -207,9 +200,9 @@ For commercial licensing, please contact support@quantumnous.com
   --neutral-foreground: oklch(0.155 0 0);
   --border: rgba(255, 255, 255, 0.1);
   --input: rgba(255, 255, 255, 0.22);
-  --ring: #c4f542;
-  --chart-1: #c4f542;
-  --chart-2: #91bf16;
+  --ring: var(--primary);
+  --chart-1: var(--primary);
+  --chart-2: var(--secondary);
   --chart-3: #9fcf32;
   --chart-4: #48b99d;
   --chart-5: #77b843;
@@ -227,12 +220,9 @@ For commercial licensing, please contact support@quantumnous.com
   --skeleton-base: var(--muted);
   --skeleton-highlight: #282826;
   --table-row: var(--background);
+  --table-row-hover: color-mix(in srgb, var(--primary) 8%, var(--table-row));
   --table-header: color-mix(in oklch, var(--foreground) 6%, var(--background));
-  --table-header-hover: color-mix(
-    in oklch,
-    var(--foreground) 9%,
-    var(--background)
-  );
+  --table-header-hover: var(--table-row-hover);
   --table-disabled: color-mix(
     in oklch,
     var(--foreground) 7%,

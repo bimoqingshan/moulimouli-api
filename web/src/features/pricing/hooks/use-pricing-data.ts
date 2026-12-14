@@ -49,7 +49,20 @@ export function usePricingData(enabled = true) {
 
     const vendorMap = new Map(data.vendors.map((v) => [v.id, v]))
 
-    return data.data.map((model) => {
+    const catalog = new Map<string, (typeof data.data)[number]>()
+    for (const model of data.data) {
+      const previous = catalog.get(model.model_name)
+      catalog.set(model.model_name, {
+        ...(previous ?? model),
+        enable_groups: [
+          ...new Set([
+            ...(previous?.enable_groups ?? []),
+            ...(model.enable_groups ?? []),
+          ]),
+        ],
+      })
+    }
+    return [...catalog.values()].map((model) => {
       const vendor = model.vendor_id
         ? vendorMap.get(model.vendor_id)
         : undefined

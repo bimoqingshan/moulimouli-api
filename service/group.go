@@ -1,6 +1,8 @@
 package service
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -32,10 +34,15 @@ func GetUserUsableGroups(userGroup string) map[string]string {
 				}
 			}
 		}
-		// 如果userGroup不在UserUsableGroups中，返回UserUsableGroups + userGroup。
-		// 描述是英文源文本，由 web 控制台翻译；管理员配置的描述原样显示。
-		if _, ok := groupsCopy[userGroup]; !ok {
-			groupsCopy[userGroup] = "User group"
+		route := ratio_setting.MemberRouteGroup(userGroup)
+		if _, ok := groupsCopy[route]; !ok {
+			groupsCopy[route] = "User group"
+		}
+	}
+	// Membership price tiers are assigned to accounts, never selected as routes.
+	for group := range groupsCopy {
+		if ratio_setting.MemberRouteGroup(group) != group {
+			delete(groupsCopy, group)
 		}
 	}
 	return groupsCopy
@@ -96,6 +103,30 @@ func FilterUserTokenAutoGroups(userGroup string, groups []string) []string {
 // The absence of the context value means that the token inherits the complete
 // global Auto list; a present (even empty) value is an explicit token snapshot.
 func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
+	routing, _ := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting)
+	if routing.UsesAllGroups() {
+		groups := make([]string, 0)
+		ratios := make(map[string]float64)
+		for group := range GetUserUsableGroups(userGroup) {
+			if group != "" && group != "auto" && ratio_setting.ContainsGroupRatio(group) {
+				groups = append(groups, group)
+				if routing.Strategy == "cost" || routing.Strategy == "balanced" {
+					ratios[group] = GetUserGroupRatio(userGroup, group)
+				}
+			}
+		}
+		slices.Sort(groups)
+		ordered := GetUserAutoGroup(userGroup)
+		for _, group := range groups {
+			if !slices.Contains(ordered, group) {
+				ordered = append(ordered, group)
+			}
+		}
+		if routing.Strategy == "cost" || routing.Strategy == "balanced" {
+			slices.SortStableFunc(ordered, func(a, b string) int { return cmp.Compare(ratios[a], ratios[b]) })
+		}
+		return ordered
+	}
 	value, ok := common.GetContextKey(c, constant.ContextKeyTokenAutoGroups)
 	if !ok {
 		return GetUserAutoGroup(userGroup)
@@ -105,6 +136,33 @@ func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 		return []string{}
 	}
 	return FilterUserTokenAutoGroups(userGroup, groups)
+}
+
+// A model override can only narrow the current pool, including after permission changes.
+func ModelRouteGroups(c *gin.Context, name string, pool []string) []string {
+	groups, _ := modelRoutePool(c, name, pool)
+	return groups
+}
+
+func modelRoutePool(c *gin.Context, name string, pool []string) ([]string, bool) {
+	routing, ok := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting)
+	if !ok {
+		return pool, false
+	}
+	groups, exists := routing.Models[name]
+	if !exists {
+		groups, exists = routing.Models[ratio_setting.RoutingMatchModelName(name)]
+	}
+	if !exists {
+		return pool, false
+	}
+	selected := make([]string, 0, len(groups))
+	for _, g := range groups {
+		if slices.Contains(pool, g) {
+			selected = append(selected, g)
+		}
+	}
+	return selected[:min(len(selected), setting.GetMaxTokenAutoGroups())], true
 }
 
 // GetGroupsEnabledModels 按 groups 顺序获取各分组启用的模型并去重

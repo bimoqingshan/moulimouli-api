@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,6 +34,7 @@ func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
 }
 
 type tokenRequest struct {
+	Routing *model.TokenRouting `json:"routing"`
 	model.Token
 	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
@@ -40,6 +42,7 @@ type tokenRequest struct {
 }
 
 type tokenResponse struct {
+	Routing *model.TokenRouting `json:"routing,omitempty"`
 	*model.Token
 	AutoGroups []string `json:"auto_groups"`
 }
@@ -60,7 +63,8 @@ func buildMaskedTokenResponse(token *model.Token) *tokenResponse {
 	}
 	maskedToken := *token
 	maskedToken.Key = token.GetMaskedKey()
-	autoGroups, err := token.GetAutoGroups()
+	routing, err := token.Routing()
+	autoGroups := routing.Groups
 	if err != nil {
 		common.SysError(common.LogText("failed to parse auto groups for token %d: %v", token.Id, err))
 		autoGroups = nil
@@ -68,7 +72,11 @@ func buildMaskedTokenResponse(token *model.Token) *tokenResponse {
 	if len(autoGroups) == 0 {
 		autoGroups = nil
 	}
-	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups}
+	response := &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups}
+	if routing.Strategy != "" || len(routing.Models) > 0 {
+		response.Routing = &routing
+	}
+	return response
 }
 
 func buildMaskedTokenResponses(tokens []*model.Token) []*tokenResponse {
@@ -333,7 +341,15 @@ func AddToken(c *gin.Context) {
 		common.ApiErrorT(c, "Maximum number of tokens reached ({{max}})", map[string]any{"max": maxTokens})
 		return
 	}
-	if token.Group == "auto" {
+	if request.Routing != nil {
+		if token.Group != "auto" || len(request.AutoGroups.Groups) > 0 {
+			common.ApiErrorT(c, "Invalid routing rules")
+			return
+		}
+		if !applyTokenRouting(c, &token, *request.Routing) {
+			return
+		}
+	} else if token.Group == "auto" {
 		if !setTokenAutoGroups(c, &token, request.AutoGroups.Groups) {
 			return
 		}
@@ -399,6 +415,76 @@ func DeleteToken(c *gin.Context) {
 	})
 }
 
+func applyTokenRouting(c *gin.Context, token *model.Token, routing model.TokenRouting) bool {
+	userGroup, err := getTokenRequestUserGroup(c)
+	if err != nil {
+		common.ApiError(c, err)
+		return false
+	}
+	if !service.GroupInUserUsableGroups(userGroup, "auto") {
+		common.ApiErrorT(c, "Auto group {{group}} is unavailable or unauthorized", map[string]any{"group": "auto"})
+		return false
+	}
+	var pool []string
+	switch {
+	case routing.Strategy == "":
+		if !setTokenAutoGroups(c, token, routing.Groups) {
+			return false
+		}
+		pool = routing.Groups
+		if len(pool) == 0 {
+			pool = service.GetUserAutoGroup(userGroup)
+		}
+	case routing.UsesAllGroups():
+		if len(routing.Groups) > 0 {
+			common.ApiErrorT(c, "Invalid routing rules")
+			return false
+		}
+		common.SetContextKey(c, constant.ContextKeyTokenRouting, routing)
+		pool = service.GetRequestAutoGroups(c, userGroup)
+	default:
+		common.ApiErrorT(c, "Invalid routing rules")
+		return false
+	}
+	if len(pool) == 0 {
+		common.ApiErrorT(c, "Invalid routing rules")
+		return false
+	}
+	if len(routing.Models) == 0 && routing.Strategy == "" {
+		return true
+	}
+	if len(routing.Models) > 0 {
+		available := map[string][]string{}
+		for _, item := range model.GetPricing() {
+			available[item.ModelName] = item.EnableGroup
+		}
+		for name, groups := range routing.Models {
+			enabled, ok := available[name]
+			if !ok || len(groups) == 0 || len(groups) > setting.GetMaxTokenAutoGroups() {
+				common.ApiErrorT(c, "Invalid routing rules")
+				return false
+			}
+			for i, group := range groups {
+				if !slices.Contains(pool, group) || !slices.Contains(enabled, group) || slices.Contains(groups[:i], group) {
+					common.ApiErrorT(c, "Invalid routing rules")
+					return false
+				}
+			}
+		}
+	}
+	data, err := common.Marshal(routing)
+	if err != nil {
+		common.ApiError(c, err)
+		return false
+	}
+	if len(data) > 65535 {
+		common.ApiErrorT(c, "Invalid routing rules")
+		return false
+	}
+	token.AutoGroups = string(data)
+	return true
+}
+
 func UpdateToken(c *gin.Context) {
 	userId := c.GetInt("id")
 	statusOnly := c.Query("status_only")
@@ -447,6 +533,12 @@ func UpdateToken(c *gin.Context) {
 	}
 	if statusOnly != "" {
 		cleanToken.Status = token.Status
+	} else if request.Routing != nil {
+		if !applyTokenRouting(c, cleanToken, *request.Routing) {
+			return
+		}
+		cleanToken.Group = "auto"
+		cleanToken.CrossGroupRetry = token.CrossGroupRetry
 	} else {
 		// If you add more fields, please also update token.Update()
 		cleanToken.Name = token.Name
@@ -465,12 +557,25 @@ func UpdateToken(c *gin.Context) {
 			cleanToken.CrossGroupRetry = false
 			_ = cleanToken.SetAutoGroups(nil)
 		} else if request.AutoGroups.Set {
-			if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
+			saved, parseErr := cleanToken.Routing()
+			if parseErr != nil {
+				common.ApiError(c, parseErr)
+				return
+			}
+			if (len(saved.Models) > 0 || saved.Strategy != "") && !slices.Equal(saved.Groups, request.AutoGroups.Groups) {
+				common.ApiErrorT(c, "Edit routes in Smart Routing")
+				return
+			}
+			if len(saved.Models) == 0 && saved.Strategy == "" && !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
 				return
 			}
 		}
 	}
-	err = cleanToken.Update()
+	if request.Routing != nil && statusOnly == "" {
+		err = cleanToken.UpdateRouting()
+	} else {
+		err = cleanToken.Update()
+	}
 	if err != nil {
 		common.ApiError(c, err)
 		return

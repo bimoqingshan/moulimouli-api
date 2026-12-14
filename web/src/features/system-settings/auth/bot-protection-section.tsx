@@ -16,12 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import * as z from 'zod'
+import { toast } from 'sonner'
 
+import { PasswordInput } from '@/components/password-input'
 import {
   Form,
   FormControl,
@@ -32,131 +32,228 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
-
 import {
-  SettingsForm,
-  SettingsSwitchContent,
-  SettingsSwitchItem,
-} from '../components/settings-form-layout'
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { api } from '@/lib/api'
+import { handleServerError } from '@/lib/handle-server-error'
+import { requireServerSuccess } from '@/lib/server-error-message'
+
+import { SettingsForm } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
-import { useUpdateOption } from '../hooks/use-update-option'
+import type { AuthSettings, UpdateOptionResponse } from '../types'
 
-const botProtectionSchema = z.object({
-  TurnstileCheckEnabled: z.boolean(),
-  TurnstileSiteKey: z.string().optional(),
-  TurnstileSecretKey: z.string().optional(),
-})
-
-type BotProtectionFormValues = z.infer<typeof botProtectionSchema>
-
-type BotProtectionSectionProps = {
-  defaultValues: BotProtectionFormValues
+type BotSettings = {
+  provider: AuthSettings['BotProtectionProvider']
+  siteKey: string
+  captchaId: string
+  hasCaptchaKey: boolean
+  hasSecretKey: boolean
+}
+type Values = Pick<BotSettings, 'provider' | 'siteKey' | 'captchaId'> & {
+  secretKey: string
+  captchaKey: string
 }
 
 export function BotProtectionSection({
   defaultValues,
-}: BotProtectionSectionProps) {
+}: {
+  defaultValues: BotSettings
+}) {
   const { t } = useTranslation()
-  const updateOption = useUpdateOption()
-
-  const form = useForm<BotProtectionFormValues>({
-    resolver: zodResolver(botProtectionSchema),
-    defaultValues,
+  const client = useQueryClient()
+  const form = useForm<Values>({
+    values: {
+      provider: defaultValues.provider,
+      siteKey: defaultValues.siteKey,
+      captchaId: defaultValues.captchaId,
+      secretKey: '',
+      captchaKey: '',
+    },
   })
-
-  useEffect(() => {
-    form.reset(defaultValues)
-  }, [defaultValues, form])
-
-  const onSubmit = async (data: BotProtectionFormValues) => {
-    const updates = Object.entries(data).filter(
-      ([key, value]) =>
-        value !== defaultValues[key as keyof BotProtectionFormValues]
-    )
-    const turnstileEnableUpdate = updates.find(
-      ([key, value]) => key === 'TurnstileCheckEnabled' && value === true
-    )
-    const orderedUpdates = turnstileEnableUpdate
-      ? [
-          ...updates.filter(([key]) => key !== 'TurnstileCheckEnabled'),
-          turnstileEnableUpdate,
-        ]
-      : updates
-
-    for (const [key, value] of orderedUpdates) {
-      await updateOption.mutateAsync({ key, value: value ?? '' })
+  const provider = form.watch('provider')
+  const geetest = provider === 'geetest'
+  const idField = geetest ? 'captchaId' : 'siteKey'
+  const secretField = geetest ? 'captchaKey' : 'secretKey'
+  const configured = geetest
+    ? defaultValues.hasCaptchaKey
+    : defaultValues.hasSecretKey
+  const methods = [
+    { value: 'none', label: t('Off') },
+    { value: 'turnstile', label: t('Cloudflare Turnstile') },
+    { value: 'geetest', label: t('GeeTest v4') },
+  ]
+  const update = useMutation({
+    gcTime: 0,
+    mutationFn: async (request: {
+      provider: Values['provider']
+      id?: string
+      secret?: string
+    }) => {
+      const response = await api.put<UpdateOptionResponse>(
+        '/api/option/bot_protection',
+        request
+      )
+      return requireServerSuccess(response.data)
+    },
+    onSuccess: async () => {
+      form.resetField('captchaKey')
+      form.resetField('secretKey')
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['system-options'] }),
+        client.invalidateQueries({ queryKey: ['status'] }),
+      ])
+      toast.success(t('Setting updated successfully'))
+    },
+    onError: (error) => handleServerError(error, t('Failed to update setting')),
+    onSettled: (): void => {
+      update.reset()
+    },
+  })
+  const save = form.handleSubmit((data) => {
+    if (data.provider === 'none') {
+      update.mutate({ provider: 'none' })
+      return
     }
-  }
-
+    const id = data[idField].trim()
+    const secret = data[secretField].trim()
+    if (!id) {
+      form.setError(idField, { message: t('Required') })
+      return
+    }
+    if (!secret && (!configured || id !== defaultValues[idField])) {
+      form.setError(secretField, {
+        message: t(
+          'Enter the matching secret when setting or changing the ID or site key.'
+        ),
+      })
+      return
+    }
+    update.mutate({ provider: data.provider, id, secret })
+  })
   return (
     <SettingsSection title={t('Bot Protection')}>
       <Form {...form}>
-        <SettingsForm onSubmit={form.handleSubmit(onSubmit)} autoComplete='off'>
-          <SettingsPageFormActions
-            onSave={form.handleSubmit(onSubmit)}
-            isSaving={updateOption.isPending}
-          />
+        <SettingsForm onSubmit={save} autoComplete='off'>
+          <SettingsPageFormActions onSave={save} isSaving={update.isPending} />
           <FormField
             control={form.control}
-            name='TurnstileCheckEnabled'
+            name='provider'
             render={({ field }) => (
-              <SettingsSwitchItem>
-                <SettingsSwitchContent>
-                  <FormLabel>{t('Enable Turnstile')}</FormLabel>
-                  <FormDescription>
-                    {t(
-                      'Protect login and registration with Cloudflare Turnstile'
+              <FormItem>
+                <FormLabel>{t('Verification method')}</FormLabel>
+                <Select
+                  items={methods}
+                  value={field.value}
+                  disabled={update.isPending}
+                  onValueChange={(value) => {
+                    if (value) {
+                      form.clearErrors()
+                      field.onChange(value)
+                    }
+                  }}
+                >
+                  <FormControl>
+                    <SelectTrigger className='w-full'>
+                      <SelectValue />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent alignItemWithTrigger={false}>
+                    <SelectGroup>
+                      {methods.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <FormDescription>
+                  {t(
+                    'Switching methods keeps saved keys. No widget loads when protection is off.'
+                  )}
+                </FormDescription>
+              </FormItem>
+            )}
+          />
+          {provider !== 'none' && (
+            <div
+              key={provider}
+              className='grid grid-cols-1 gap-4 sm:grid-cols-2'
+            >
+              <FormField
+                control={form.control}
+                name={idField}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {geetest
+                        ? t('Verification ID (captcha_id)')
+                        : t('Site Key')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        disabled={update.isPending}
+                        maxLength={256}
+                        placeholder={
+                          geetest ? 'captcha_id' : t('Your Turnstile site key')
+                        }
+                      />
+                    </FormControl>
+                    {geetest && (
+                      <FormDescription>
+                        {t(
+                          'Create a v4 application in the GeeTest console to get this ID.'
+                        )}
+                      </FormDescription>
                     )}
-                  </FormDescription>
-                </SettingsSwitchContent>
-                <FormControl>
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-              </SettingsSwitchItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name='TurnstileSiteKey'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Site Key')}</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder={t('Your Turnstile site key')}
-                    autoComplete='off'
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name='TurnstileSecretKey'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Secret Key')}</FormLabel>
-                <FormControl>
-                  <Input
-                    type='password'
-                    placeholder={t('Your Turnstile secret key')}
-                    autoComplete='new-password'
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name={secretField}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {geetest
+                        ? t('Verification secret (captcha_key)')
+                        : t('Secret Key')}
+                    </FormLabel>
+                    <FormControl>
+                      <PasswordInput
+                        {...field}
+                        disabled={update.isPending}
+                        autoComplete='new-password'
+                        maxLength={512}
+                        placeholder={
+                          configured
+                            ? t('Leave blank to keep the existing key')
+                            : t('Required')
+                        }
+                      />
+                    </FormControl>
+                    {configured && (
+                      <FormDescription>
+                        {t(
+                          'Configured. Leave blank to keep the key. Update it when changing the ID or site key.'
+                        )}
+                      </FormDescription>
+                    )}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+          )}
         </SettingsForm>
       </Form>
     </SettingsSection>

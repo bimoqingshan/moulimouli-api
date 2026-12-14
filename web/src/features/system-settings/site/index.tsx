@@ -33,6 +33,7 @@ const defaultSiteSettings: SiteSettings = {
   Footer: '',
   About: '',
   HomePageContent: '',
+  CatalogPromotion: '',
   ServerAddress: '',
   TaskPublicAddress: '',
   'general_setting.docs_link': '',

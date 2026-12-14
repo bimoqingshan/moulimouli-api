@@ -48,13 +48,29 @@ async function renderGatewayIntro() {
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
-  const multimodalTab = await screen.findByRole('tab', { name: /Multimodal/ })
-  const tablist = multimodalTab.closest('[role="tablist"]')
-  if (!tablist) throw new Error('Conversation mode tab list was not rendered')
-  return within(tablist)
+  return within(await screen.findByRole('tablist'))
 }
 
 describe('homepage multimodal conversation showcase', () => {
+  it('uses themed surfaces for the mode tabs, messages and composer', async () => {
+    await renderGatewayIntro()
+
+    const tablist = screen.getByRole('tablist')
+    expect(tablist).toHaveClass('bg-muted')
+    expect(tablist.closest('.bg-card')).toHaveClass('text-card-foreground')
+    expect(screen.getByText(/Review this launch video/)).toHaveClass(
+      'bg-muted',
+      'text-foreground'
+    )
+    expect(screen.getByText(/The video highlights/)).toHaveClass(
+      'bg-muted',
+      'text-foreground'
+    )
+    expect(
+      screen.getByText('What should we build today?').closest('.bg-muted')
+    ).toHaveClass('text-muted-foreground')
+  })
+
   it('opens with a mixed media conversation', async () => {
     const tabs = await renderGatewayIntro()
 

@@ -25,7 +25,9 @@ import {
   usePlaygroundState,
 } from './hooks'
 
-export function Playground() {
+export function Playground({
+  requestedModel,
+}: { requestedModel?: string } = {}) {
   const {
     config,
     parameterEnabled,
@@ -67,6 +69,7 @@ export function Playground() {
   }
 
   const { isLoadingModels } = usePlaygroundOptions({
+    requestedModel,
     currentGroup: config.group,
     currentModel: config.model,
     setGroups,

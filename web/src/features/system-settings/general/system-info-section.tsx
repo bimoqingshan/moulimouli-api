@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { validPromotion } from '@/features/pricing/lib/promotion'
 
 import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { FormNavigationGuard } from '../components/form-navigation-guard'
@@ -55,6 +56,7 @@ const _systemInfoSchema = z.object({
   LogoLight: z.string().url().optional().or(z.literal('')),
   Footer: z.string().optional(),
   About: z.string().optional(),
+  CatalogPromotion: z.string().optional(),
   HomePageContent: z.string().optional(),
   general_setting: z.object({
     docs_link: z.string(),
@@ -89,6 +91,7 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     LogoLight: normalizeValue(defaultValues.LogoLight),
     Footer: normalizeValue(defaultValues.Footer),
     About: normalizeValue(defaultValues.About),
+    CatalogPromotion: normalizeValue(defaultValues.CatalogPromotion),
     HomePageContent: normalizeValue(defaultValues.HomePageContent),
     general_setting: {
       docs_link: normalizeValue(defaultValues.general_setting?.docs_link),
@@ -115,6 +118,10 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     LogoLight: z.string().url().optional().or(z.literal('')),
     Footer: z.string().optional(),
     About: z.string().optional(),
+    CatalogPromotion: z
+      .string()
+      .optional()
+      .refine(validPromotion, { error: () => t('Invalid parameters') }),
     HomePageContent: z.string().optional(),
     general_setting: z.object({
       docs_link: z.string(),
@@ -353,6 +360,60 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                 />
               </SettingsFormGridItem>
 
+              <SettingsFormGridItem span='full'>
+                <FormField
+                  control={form.control}
+                  name='CatalogPromotion'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t('Campaigns and official prices')}
+                      </FormLabel>
+                      <FormDescription>
+                        {t('Public JSON · USD per 1M tokens')} · audience: all /
+                        guest / member / new · frequency: once / daily / manual
+                      </FormDescription>
+                      <FormControl>
+                        <Textarea
+                          {...field}
+                          rows={10}
+                          className='font-mono text-xs'
+                          placeholder={JSON.stringify(
+                            {
+                              campaigns: [
+                                {
+                                  title: t('New models'),
+                                  body: t('Model updates'),
+                                  cover: 'https://example.com/banner.png',
+                                  action: t('View Pricing'),
+                                  target: '/pricing',
+                                  audience: 'all',
+                                  frequency: 'daily',
+                                  start: '2026-12-14T00:00:00+08:00',
+                                  end: '2026-12-31T23:59:59+08:00',
+                                },
+                              ],
+                              references: [
+                                {
+                                  model: 'example-model',
+                                  input: 1,
+                                  output: 3,
+                                  cache: 0.1,
+                                  source: 'https://example.com/pricing',
+                                  date: '2026-12-14',
+                                },
+                              ],
+                            },
+                            null,
+                            2
+                          )}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </SettingsFormGridItem>
               <FormField
                 control={form.control}
                 name='legal.user_agreement'

@@ -1,3 +1,15 @@
+import {
+  ArrowDown01Icon,
+  ArrowUp01Icon,
+  Cancel01Icon,
+  Drag01Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Reorder, useDragControls } from 'motion/react'
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,18 +28,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import {
-  ArrowDown01Icon,
-  ArrowUp01Icon,
-  Cancel01Icon,
-  Drag01Icon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { Reorder, useDragControls } from 'motion/react'
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
-
-import { Button } from '@/components/ui/button'
+import { memberGroupLabel } from '@/lib/member-group'
 
 type AutoGroupOrderItemProps = {
   group: string
@@ -44,6 +45,7 @@ type AutoGroupOrderItemProps = {
 export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
   const { t } = useTranslation()
   const dragControls = useDragControls()
+  const groupLabel = memberGroupLabel(props.group, t)
 
   const handleDragStart = (event: PointerEvent<HTMLButtonElement>) => {
     dragControls.start(event)
@@ -73,8 +75,8 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
         variant='ghost'
         size='icon-sm'
         className='text-muted-foreground cursor-grab touch-none font-mono active:cursor-grabbing'
-        aria-label={t('Drag {{group}} to reorder', { group: props.group })}
-        title={t('Drag {{group}} to reorder', { group: props.group })}
+        aria-label={t('Drag {{group}} to reorder', { group: groupLabel })}
+        title={t('Drag {{group}} to reorder', { group: groupLabel })}
         onPointerDown={handleDragStart}
         onKeyDown={handleDragKeyDown}
       >
@@ -84,9 +86,9 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
       <div className='flex min-w-0 flex-1 flex-wrap items-center gap-2'>
         <span
           className='min-w-0 truncate text-sm font-medium'
-          title={props.group}
+          title={groupLabel}
         >
-          {props.group}
+          {groupLabel}
         </span>
         {props.children}
       </div>
@@ -96,7 +98,7 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
           variant='ghost'
           size='icon-sm'
           disabled={props.index === 0}
-          aria-label={t('Move {{group}} up', { group: props.group })}
+          aria-label={t('Move {{group}} up', { group: groupLabel })}
           onClick={() => props.onMove(props.index, 'up')}
         >
           <HugeiconsIcon
@@ -110,7 +112,7 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
           variant='ghost'
           size='icon-sm'
           disabled={props.index === props.count - 1}
-          aria-label={t('Move {{group}} down', { group: props.group })}
+          aria-label={t('Move {{group}} down', { group: groupLabel })}
           onClick={() => props.onMove(props.index, 'down')}
         >
           <HugeiconsIcon
@@ -123,7 +125,7 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
           type='button'
           variant='ghost'
           size='icon-sm'
-          aria-label={t('Remove {{group}}', { group: props.group })}
+          aria-label={t('Remove {{group}}', { group: groupLabel })}
           onClick={() => props.onRemove(props.value ?? props.group)}
         >
           <HugeiconsIcon

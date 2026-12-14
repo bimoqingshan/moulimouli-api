@@ -34,6 +34,15 @@ export const apiKeySchema = z.object({
   created_time: z.number(),
   accessed_time: z.number(),
   group: z.string().nullish().default(''),
+  routing: z
+    .object({
+      strategy: z
+        .enum(['all', 'cost', 'balanced', 'stability', 'speed'])
+        .optional(),
+      groups: z.array(z.string()).optional(),
+      models: z.record(z.string(), z.array(z.string())).optional(),
+    })
+    .optional(),
   auto_groups: z.array(z.string()).nullish().default(null),
   cross_group_retry: z
     .preprocess((v) => {
@@ -85,6 +94,7 @@ export interface SearchApiKeysParams {
 }
 
 export interface ApiKeyFormData {
+  routing?: ApiKey['routing']
   name: string
   remain_quota: number
   expired_time: number

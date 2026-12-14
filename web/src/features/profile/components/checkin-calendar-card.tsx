@@ -25,7 +25,7 @@ import {
   ChevronUp,
   Sparkles,
 } from 'lucide-react'
-import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -41,6 +41,7 @@ import {
   TooltipTrigger,
   TooltipProvider,
 } from '@/components/ui/tooltip'
+import { useBotProtection } from '@/features/auth/hooks/use-bot-protection'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -66,6 +67,7 @@ export function CheckinCalendarCard({
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), 1)
   })
+  const bot = useBotProtection()
   const [checkinLoading, setCheckinLoading] = useState(false)
   const [turnstileModalVisible, setTurnstileModalVisible] = useState(false)
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
@@ -131,48 +133,32 @@ export function CheckinCalendarCard({
     setInitialLoaded(true)
   }, [checkinData, checkedToday, initialLoaded, isLoading])
 
-  const shouldTriggerTurnstile = useCallback(
-    (message?: string) => {
-      if (!turnstileEnabled) return false
-      if (typeof message !== 'string') return true
-      return message.includes('Turnstile')
-    },
-    [turnstileEnabled]
-  )
-
-  const doCheckin = useCallback(
-    async (token?: string) => {
-      setCheckinLoading(true)
-      try {
-        const res = await performCheckin(token)
-        if (res.success && res.data) {
-          toast.success(
-            `${t('Check-in successful! Received')} ${formatQuotaWithCurrency(res.data.quota_awarded)}`
-          )
-          refetch()
-          setTurnstileModalVisible(false)
-        } else {
-          if (!token && shouldTriggerTurnstile(res.message)) {
-            if (!turnstileSiteKey) {
-              toast.error(t('Turnstile is enabled but site key is empty.'))
-              return
-            }
-            setTurnstileModalVisible(true)
-            return
-          }
-          if (token && shouldTriggerTurnstile(res.message)) {
-            setTurnstileWidgetKey((v) => v + 1)
-          }
-          handleServerError(res, t('Check-in failed'))
-        }
-      } catch (error) {
-        handleServerError(error, t('Check-in failed'))
-      } finally {
-        setCheckinLoading(false)
+  async function doCheckin(token?: string) {
+    if (turnstileEnabled && !token) {
+      setTurnstileModalVisible(true)
+      return
+    }
+    setCheckinLoading(true)
+    try {
+      const proof = token ? { turnstile: token } : await bot.verify()
+      if (!proof) return
+      const res = await performCheckin(proof)
+      if (res.success && res.data) {
+        toast.success(
+          `${t('Check-in successful! Received')} ${formatQuotaWithCurrency(res.data.quota_awarded)}`
+        )
+        refetch()
+        setTurnstileModalVisible(false)
+      } else {
+        handleServerError(res, t('Check-in failed'))
       }
-    },
-    [refetch, shouldTriggerTurnstile, t, turnstileSiteKey]
-  )
+    } catch (error) {
+      handleServerError(error, t('Check-in failed'))
+    } finally {
+      if (token) setTurnstileWidgetKey((v) => v + 1)
+      setCheckinLoading(false)
+    }
+  }
 
   const handlePrevMonth = () => {
     setCurrentMonth(

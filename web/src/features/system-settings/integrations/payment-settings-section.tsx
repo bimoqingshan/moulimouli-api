@@ -26,6 +26,7 @@ import { toast } from 'sonner'
 import * as z from 'zod'
 
 import { JsonCodeEditor } from '@/components/json-code-editor'
+import { PasswordInput } from '@/components/password-input'
 import { RiskAcknowledgementDialog } from '@/components/risk-acknowledgement-dialog'
 import {
   Alert,
@@ -111,6 +112,17 @@ const paymentSchema = z.object({
     if (!trimmed) return true
     return /^https?:\/\//.test(trimmed)
   }, 'Provide a valid callback URL starting with http:// or https://'),
+  XunHuPayGateway: z.string().trim(),
+  XunHuPayMode: z.string().trim(),
+  XunHuPayPublicURL: z
+    .string()
+    .trim()
+    .refine(
+      isHttpOriginUrl,
+      'Enter only a top-level callback domain, for example https://api.example.com, without any path.'
+    ),
+  XunHuPayAppSecret: z.string().trim(),
+  XunHuPayAppID: z.string().trim(),
   EpayId: z.string(),
   EpayKey: z.string(),
   EpaySignType: z.string(),
@@ -528,6 +540,23 @@ export function PaymentSettingsSection({
 
     const updates: Array<{ key: string; value: string | number | boolean }> = []
 
+    const xunHuPayOptions = {
+      XunHuPayGateway: 'payment_setting.xunhupay_gateway',
+      XunHuPayMode: 'payment_setting.xunhupay_mode',
+      XunHuPayPublicURL: 'payment_setting.xunhupay_public_url',
+      XunHuPayAppSecret: 'payment_setting.xunhupay_app_secret',
+      XunHuPayAppID: 'payment_setting.xunhupay_app_id',
+    } as const
+    for (const field of Object.keys(
+      xunHuPayOptions
+    ) as (keyof typeof xunHuPayOptions)[]) {
+      const value = values[field]
+      if (field === 'XunHuPayAppSecret' && !value) continue
+      if (value !== initialRef.current[field]) {
+        updates.push({ key: xunHuPayOptions[field], value })
+      }
+    }
+
     if (sanitized.PayAddress !== initial.PayAddress) {
       updates.push({ key: 'PayAddress', value: sanitized.PayAddress })
     }
@@ -820,6 +849,25 @@ export function PaymentSettingsSection({
     }
   }
 
+  const xunHuPaySelects = [
+    {
+      name: 'XunHuPayGateway',
+      label: t('Payment Gateway'),
+      items: [
+        'https://api.xunhupay.com',
+        'https://api.dpweixin.com',
+        'https://api.diypc.com.cn',
+      ].map((value) => ({ value, label: value })),
+    },
+    {
+      name: 'XunHuPayMode',
+      label: t('Checkout mode'),
+      items: [
+        { value: 'qr_code', label: t('Scan QR code') },
+        { value: 'redirect', label: t('Redirect to checkout') },
+      ],
+    },
+  ] as const
   const currentFormValues = form.watch()
   const waffoValues: WaffoSettingsValues = {
     WaffoEnabled: currentFormValues.WaffoEnabled,
@@ -925,9 +973,10 @@ export function PaymentSettingsSection({
           />
           <Tabs defaultValue='general' className='min-w-0'>
             <div className='overflow-x-auto pb-1'>
-              <TabsList className='grid min-w-[44rem] grid-cols-6'>
+              <TabsList className='grid min-w-[52rem] grid-cols-7'>
                 <TabsTrigger value='general'>{t('General')}</TabsTrigger>
                 <TabsTrigger value='epay'>Epay</TabsTrigger>
+                <TabsTrigger value='xunhupay'>{t('XunHuPay')}</TabsTrigger>
                 <TabsTrigger value='stripe'>{t('Stripe')}</TabsTrigger>
                 <TabsTrigger value='creem'>Creem</TabsTrigger>
                 <TabsTrigger value='waffo-pancake'>Waffo Pancake</TabsTrigger>
@@ -965,7 +1014,7 @@ export function PaymentSettingsSection({
                         </FormControl>
                         <FormDescription>
                           {t(
-                            'How much to charge for each US dollar of balance (Epay)'
+                            'How much to charge for each US dollar of balance (Epay, XunHuPay)'
                           )}
                         </FormDescription>
                         <FormMessage />
@@ -988,7 +1037,9 @@ export function PaymentSettingsSection({
                           />
                         </FormControl>
                         <FormDescription>
-                          {t('Smallest USD amount users can recharge (Epay)')}
+                          {t(
+                            'Smallest USD amount users can recharge (Epay, XunHuPay)'
+                          )}
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -1385,6 +1436,115 @@ export function PaymentSettingsSection({
                     />
                   </div>
                 )}
+              </div>
+            </TabsContent>
+
+            <TabsContent
+              value='xunhupay'
+              className={paymentTabContentClassName}
+            >
+              <div className='space-y-4'>
+                <div>
+                  <h3 className='text-lg font-medium'>{t('XunHuPay')}</h3>
+                  <p className='text-muted-foreground text-sm'>
+                    {t(
+                      'Set the App ID and secret to enable wallet top-ups. Clear the App ID to disable them.'
+                    )}
+                  </p>
+                </div>
+                <div className='grid gap-6 md:grid-cols-2'>
+                  <FormField
+                    control={form.control}
+                    name='XunHuPayAppID'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('XunHuPay App ID')}</FormLabel>
+                        <FormControl>
+                          <Input {...field} autoComplete='off' />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='XunHuPayAppSecret'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('XunHuPay App Secret')}</FormLabel>
+                        <FormControl>
+                          <PasswordInput
+                            {...field}
+                            placeholder={t('Enter new key to update')}
+                            autoComplete='new-password'
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t('Leave blank unless rotating the secret')}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {xunHuPaySelects.map(({ name, label, items }) => (
+                    <FormField
+                      key={name}
+                      control={form.control}
+                      name={name}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{label}</FormLabel>
+                          <Select
+                            items={[...items]}
+                            value={field.value}
+                            onValueChange={field.onChange}
+                          >
+                            <FormControl>
+                              <SelectTrigger className='w-full'>
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                {items.map((item) => (
+                                  <SelectItem
+                                    key={item.value}
+                                    value={item.value}
+                                  >
+                                    {item.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ))}
+                  <FormField
+                    control={form.control}
+                    name='XunHuPayPublicURL'
+                    render={({ field }) => (
+                      <FormItem className='md:col-span-2'>
+                        <FormLabel>{t('Public site URL')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            placeholder='https://api.example.com'
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Leave blank to use the server address. XunHuPay must be able to reach {{path}}.',
+                            { path: '/api/user/xunhupay/notify' }
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
               </div>
             </TabsContent>
 

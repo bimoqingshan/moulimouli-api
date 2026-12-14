@@ -115,6 +115,11 @@ func main() {
 	// The first plugin sync finishes before the server accepts requests, so no
 	// request runs without the uploaded plugins.
 	controller.SyncTaskPluginsOnce()
+	if err := model.StartCatalogHistory("data/catalog-updates.json"); err != nil {
+		common.SysError(common.LogText("Cannot load model update history: %v", err))
+	} else {
+		model.RefreshPricing()
+	}
 
 	// Every node reloads a topic within seconds of a write to it on any node.
 	// The periodic reloads below stay for writes that do not bump a topic.

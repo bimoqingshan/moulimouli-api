@@ -398,26 +398,20 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		return false
 	}
 
-	// 获取用户和组的倍率信息
-	group := task.Group
-	if group == "" {
-		user, err := model.GetUserById(task.UserId, false)
-		if err == nil {
+	// The shared route alone cannot recover the member price at submission.
+	var finalGroupRatio float64
+	if billing := task.PrivateData.BillingContext; billing != nil {
+		finalGroupRatio = billing.GroupRatio
+	} else {
+		group := task.Group
+		if group == "" {
+			user, err := model.GetUserById(task.UserId, false)
+			if err != nil || user.Group == "" {
+				return false
+			}
 			group = user.Group
 		}
-	}
-	if group == "" {
-		return false
-	}
-
-	groupRatio := ratio_setting.GetGroupRatio(group)
-	userGroupRatio, hasUserGroupRatio := ratio_setting.GetGroupGroupRatio(group, group)
-
-	var finalGroupRatio float64
-	if hasUserGroupRatio {
-		finalGroupRatio = userGroupRatio
-	} else {
-		finalGroupRatio = groupRatio
+		finalGroupRatio = GetUserGroupRatio(group, group)
 	}
 
 	// 计算 OtherRatios 乘积（视频折扣、时长等）

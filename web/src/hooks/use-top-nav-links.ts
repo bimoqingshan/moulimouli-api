@@ -56,7 +56,13 @@ export function useTopNavLinks(): TopNavLink[] {
   }, [status])
 
   // Documentation link (may be external)
-  const docsLink: string | undefined = status?.docs_link as string | undefined
+  const configuredDocsLink = (status?.docs_link as string | undefined)?.trim()
+  const docsLink =
+    configuredDocsLink &&
+    configuredDocsLink !== 'https://docs.newapi.pro' &&
+    configuredDocsLink !== 'http://docs.newapi.pro'
+      ? configuredDocsLink
+      : undefined
 
   const isAuthed = !!auth?.user
 

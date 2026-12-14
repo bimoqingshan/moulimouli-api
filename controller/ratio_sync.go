@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 
 	"github.com/QuantumNous/new-api/model"
@@ -248,11 +249,15 @@ func FetchUpstreamRatios(c *gin.Context) {
 		}
 		for _, ch := range dbChannels {
 			if base := ch.GetBaseURL(); strings.HasPrefix(base, "http") {
+				endpoint := defaultEndpoint
+				if ch.Type == constant.ChannelTypeOpenRouter {
+					endpoint = "openrouter"
+				}
 				upstreams = append(upstreams, dto.UpstreamDTO{
 					ID:       ch.Id,
 					Name:     ch.Name,
 					BaseURL:  strings.TrimRight(base, "/"),
-					Endpoint: "",
+					Endpoint: endpoint,
 				})
 			}
 		}
@@ -451,6 +456,7 @@ func FetchUpstreamRatios(c *gin.Context) {
 
 			// 如果不是 type1，则尝试按 type2 (/api/pricing) 解析
 			var pricingItems []struct {
+				PriceUnset           bool     `json:"price_unset"`
 				ModelName            string   `json:"model_name"`
 				QuotaType            int      `json:"quota_type"`
 				ModelRatio           *float64 `json:"model_ratio"`
@@ -482,7 +488,7 @@ func FetchUpstreamRatios(c *gin.Context) {
 			billingExprMap := make(map[string]string)
 
 			for _, item := range pricingItems {
-				if item.ModelName == "" {
+				if item.ModelName == "" || item.PriceUnset {
 					continue
 				}
 				if item.BillingMode == billing_setting.BillingModeTieredExpr {

@@ -23,9 +23,9 @@ import { assert, expect, test } from 'vitest'
 
 import { GroupRatioVisualEditor } from '../group-ratio-visual-editor'
 
-function PricingFixture() {
+function PricingFixture(props: { prices?: Record<string, number> }) {
   const [settings, setSettings] = useState<Record<string, string>>({
-    GroupRatio: '{"default":1}',
+    GroupRatio: JSON.stringify(props.prices ?? { default: 1 }),
     TopupGroupRatio: '{}',
     UserUsableGroups: '{}',
   })
@@ -59,7 +59,7 @@ test.each([
   async (key, index) => {
     const user = userEvent.setup()
     render(<PricingFixture />)
-    const row = screen.getByDisplayValue('default').closest('tr')
+    const row = screen.getByDisplayValue('Basic member').closest('tr')
     assert(row)
     const input = within(row).getAllByRole('spinbutton')[
       index
@@ -87,3 +87,38 @@ test.each([
     expect(input.validity.rangeUnderflow).toBe(true)
   }
 )
+
+test('editing a membership price preserves all tier IDs and group visibility', () => {
+  const prices = {
+    default: 1,
+    member2: 0.95,
+    member3: 0.9,
+    member4: 0.85,
+    member5: 0.8,
+  }
+  render(<PricingFixture prices={prices} />)
+  const names = screen.getAllByRole<HTMLInputElement>('textbox', {
+    name: 'Group name',
+  })
+  expect(names.map((input) => input.value)).toEqual([
+    'Basic member',
+    'Silver member',
+    'Gold member',
+    'Platinum member',
+    'Diamond member',
+  ])
+  const row = screen.getByDisplayValue('Gold member').closest('tr')
+  assert(row)
+  const selectable = within(row).getByRole('checkbox')
+  fireEvent.click(selectable)
+  expect(selectable).not.toBeChecked()
+  expect(within(row).getByRole('button', { name: 'Delete' })).toBeDisabled()
+  fireEvent.change(within(row).getByRole('spinbutton', { name: 'Ratio' }), {
+    target: { value: '0.88' },
+  })
+  const saved = JSON.parse(
+    screen.getByRole('status', { name: 'Saved ratios' }).textContent ?? '{}'
+  )
+  expect(JSON.parse(saved.GroupRatio)).toEqual({ ...prices, member3: 0.88 })
+  expect(JSON.parse(saved.UserUsableGroups)).toEqual({})
+})

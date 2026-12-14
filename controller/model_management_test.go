@@ -1705,7 +1705,7 @@ func TestBuildModelCapabilities(t *testing.T) {
 		{Ability: model.Ability{Group: "ignored", Model: "unknown-channel", ChannelId: 5}, ChannelType: constant.ChannelTypeUnknown},
 	}
 
-	capabilities := buildModelCapabilities(abilities)
+	capabilities := buildModelCapabilities(abilities, nil)
 	require.Len(t, capabilities, 1)
 	assert.Equal(t, "shared", capabilities[0].ModelName)
 	assert.Equal(t, []string{"a", "z"}, capabilities[0].Groups)
@@ -1721,28 +1721,39 @@ func TestExplainModelRouteCandidate(t *testing.T) {
 	}
 	channel := &model.Channel{Id: 12, Type: constant.ChannelTypeAnthropic, Name: "Anthropic", Status: common.ChannelStatusEnabled}
 
-	candidate := explainModelRouteCandidate(ability, channel, string(constant.EndpointTypeAnthropic))
+	candidate := explainModelRouteCandidate(ability, channel, string(constant.EndpointTypeAnthropic), "")
 	assert.True(t, candidate.Eligible)
 	assert.Empty(t, candidate.Reason)
 	assert.Equal(t, priority, candidate.Priority)
 
-	candidate = explainModelRouteCandidate(ability, channel, string(constant.EndpointTypeOpenAIResponse))
+	candidate = explainModelRouteCandidate(ability, channel, string(constant.EndpointTypeOpenAIResponse), "")
 	assert.False(t, candidate.Eligible)
 	assert.Equal(t, "endpoint_unsupported", candidate.Reason)
 
 	disabledChannel := *channel
 	disabledChannel.Status = common.ChannelStatusManuallyDisabled
-	candidate = explainModelRouteCandidate(ability, &disabledChannel, "")
+	candidate = explainModelRouteCandidate(ability, &disabledChannel, "", "")
 	assert.False(t, candidate.Eligible)
 	assert.Equal(t, "channel_disabled", candidate.Reason)
 
 	disabledAbility := ability
 	disabledAbility.Enabled = false
-	candidate = explainModelRouteCandidate(disabledAbility, channel, "")
+	candidate = explainModelRouteCandidate(disabledAbility, channel, "", "")
 	assert.False(t, candidate.Eligible)
 	assert.Equal(t, "model_binding_disabled", candidate.Reason)
 
-	candidate = explainModelRouteCandidate(ability, nil, "")
+	candidate = explainModelRouteCandidate(ability, nil, "", "")
 	assert.False(t, candidate.Eligible)
 	assert.Equal(t, "channel_unavailable", candidate.Reason)
+
+	customChannel := &model.Channel{Id: 13, Type: constant.ChannelTypeAdvancedCustom, Status: common.ChannelStatusEnabled}
+	customChannel.SetOtherSettings(dto.ChannelOtherSettings{AdvancedCustom: &dto.AdvancedCustomConfig{
+		Routes: []dto.AdvancedCustomRoute{{
+			IncomingPath: "/v1/responses",
+			Models:       []string{ability.Model},
+		}},
+	}})
+	candidate = explainModelRouteCandidate(ability, customChannel, "", "/v1/chat/completions")
+	assert.False(t, candidate.Eligible)
+	assert.Equal(t, "request_path_unsupported", candidate.Reason)
 }

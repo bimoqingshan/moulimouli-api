@@ -173,6 +173,18 @@ func TestPricingAdvancedCustomMissingConfigFallsBackToChannelType(t *testing.T) 
 	assert.Equal(t, []constant.EndpointType{constant.EndpointTypeOpenAI}, byModel["gpt-4o"])
 }
 
+func TestPricingMarksMissingRatioWithoutMaskingBuiltins(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	insertPricingEndpointChannel(t, 201, constant.ChannelTypeOpenAI, dto.ChannelOtherSettings{})
+	insertPricingEndpointAbility(t, 201, "unlisted-quote-fixture")
+	insertPricingEndpointAbility(t, 201, "gpt-image-2")
+	catalog := pricingByModel(GetPricing())
+	require.Contains(t, catalog, "unlisted-quote-fixture")
+	require.Contains(t, catalog, "gpt-image-2")
+	assert.True(t, catalog["unlisted-quote-fixture"].PriceUnset)
+	assert.False(t, catalog["gpt-image-2"].PriceUnset)
+}
+
 func TestPricingNativeChannelEndpointTypesUnchanged(t *testing.T) {
 	resetPricingEndpointTestTables(t)
 

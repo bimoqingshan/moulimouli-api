@@ -77,6 +77,40 @@ function renderCatalog() {
 describe('homepage model catalog', () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it('shows provider cards without a divider, heading or count when loaded', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
+    })
+
+    renderCatalog()
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Models from the providers you use',
+    })
+    const vendor = screen.getByText('Example Vendor', {
+      selector: '#catalog *',
+    })
+    expect(heading).toAppearBefore(vendor)
+    expect(vendor).toBeVisible()
+    expect(vendor.closest('#catalog')).not.toHaveClass('border-t')
+    expect(screen.queryByText('Connected providers')).not.toBeInTheDocument()
+    expect(screen.queryByText(/providers connected/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the page background visible without a full-section overlay', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
+    })
+
+    renderCatalog()
+
+    const catalog = (await screen.findByRole('tabpanel')).closest('section')
+    expect(catalog).toBeInTheDocument()
+    expect(
+      catalog?.querySelector(':scope > [aria-hidden="true"].absolute.inset-0')
+    ).toBeNull()
+  })
+
   it('shows request totals, success rate, and model prices', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (url === '/api/perf-metrics/summary') {
@@ -168,7 +202,9 @@ describe('homepage model catalog', () => {
       .closest('[class*="grid-cols-[minmax"]')
     expect(modelRow).not.toBeNull()
     const status = within(modelRow as HTMLElement).getByText('Status')
-    expect(status.nextElementSibling).toHaveTextContent('100%')
+    await waitFor(() => {
+      expect(status.nextElementSibling).toHaveTextContent('100%')
+    })
     expect(within(modelRow as HTMLElement).getAllByText('100%')).toHaveLength(1)
     expect(
       within(modelRow as HTMLElement).queryByText('Requests:')

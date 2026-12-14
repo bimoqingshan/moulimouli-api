@@ -28,8 +28,8 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { CTA, Hero } from './components'
 import { CatalogOverview } from './components/catalog-overview'
+import { NetworkTopology } from './components/network-topology'
 import { QuickConnect } from './components/quick-connect'
-import { GatewayIntro } from './components/sections/gateway-intro'
 import { useHomePageContent } from './hooks'
 
 export function Home() {
@@ -124,11 +124,13 @@ export function Home() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <Hero />
-      <CatalogOverview />
-      <GatewayIntro />
-      <CTA isAuthenticated={!!auth.user} />
-      <QuickConnect />
+      <main className='relative isolate'>
+        <NetworkTopology />
+        <Hero />
+        <CatalogOverview />
+        <QuickConnect />
+        <CTA isAuthenticated={!!auth.user} />
+      </main>
       <Footer />
     </PublicLayout>
   )

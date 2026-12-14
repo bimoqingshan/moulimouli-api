@@ -1,3 +1,18 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Loader2, AlertCircle } from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+
+import { Dialog } from '@/components/dialog'
+import { MultiSelect } from '@/components/multi-select'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
+import { handleServerError } from '@/lib/handle-server-error'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,21 +31,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, AlertCircle } from 'lucide-react'
-import { useState, useEffect, useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
-
-import { Dialog } from '@/components/dialog'
-import { MultiSelect } from '@/components/multi-select'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
-import { handleServerError } from '@/lib/handle-server-error'
+import { isRouteGroup, memberGroupLabel } from '@/lib/member-group'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import {
@@ -74,12 +75,15 @@ export function TagBatchEditDialog({
   // Transform groups to multi-select options
   const groupOptions = useMemo(() => {
     if (!groupsData?.data) return []
-    const allGroups = new Set([...groupsData.data, ...groups])
+    const allGroups = new Set([
+      ...groupsData.data.filter(isRouteGroup),
+      ...groups,
+    ])
     return [...allGroups].map((group) => ({
       value: group,
-      label: group,
+      label: memberGroupLabel(group, t),
     }))
-  }, [groupsData, groups])
+  }, [groupsData, groups, t])
 
   useEffect(() => {
     if (open && currentTag) {

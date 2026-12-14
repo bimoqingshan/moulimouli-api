@@ -24,11 +24,13 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -108,6 +110,7 @@ func writeChat(w http.ResponseWriter, request capturedRequest) {
 }
 
 type relayHarness struct {
+	engine   *gin.Engine
 	gateway  *httptest.Server
 	upstream *fakeUpstream
 	userID   int
@@ -149,7 +152,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	engine := gin.New()
 	SetRelayRouter(engine)
 	SetTaskPluginProtocolRouter(engine)
-	harness := &relayHarness{upstream: newFakeUpstream(t), userID: user.Id, tokenID: token.Id}
+	harness := &relayHarness{engine: engine, upstream: newFakeUpstream(t), userID: user.Id, tokenID: token.Id}
 	harness.gateway = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		harness.active.Add(1)
 		defer harness.active.Add(-1)
@@ -157,6 +160,59 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	}))
 	t.Cleanup(harness.gateway.Close)
 	return harness
+}
+
+func TestDoubaoAudioGenerationThroughGateway(t *testing.T) {
+	h := newRelayHarness(t)
+	plugin, found := jsplugin.DefaultRegistry.Get("doubao")
+	require.True(t, found)
+	registry := jsplugin.NewRegistry()
+	require.NoError(t, registry.ReplaceOverrides([]*jsplugin.LoadedPlugin{plugin}))
+	builder := newPluginGenerationBuilder(h.engine.Routes(), nil, productionPluginRouteHandlers)
+	require.NoError(t, registry.SetGenerationPreparer(builder.prepare))
+	h.engine.NoRoute((&pluginRouteDispatcher{registry: registry}).dispatch, controller.RelayNotFound)
+
+	const audioModel = "doubao-seed-audio-1-5-261128"
+	channel := h.pluginChannel("doubao", "ark-test-key")
+	channel.Models = audioModel
+	h.install(t, channel)
+	previous := config.GlobalConfig.ExportAllConfigs()[billing_setting.PluginBillingExprOption]
+	settings := config.GlobalConfig.Get("billing_setting")
+	pricing, err := common.Marshal(map[string]string{billing_setting.PluginBillingExprKey("doubao", audioModel): `tier("seconds", u("seconds") * 0.01)`})
+	require.NoError(t, err)
+	require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{"plugin_billing_expr": string(pricing)}))
+	t.Cleanup(func() {
+		require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{"plugin_billing_expr": previous}))
+	})
+
+	const reply = `{"id":"audio-request","model":"` + audioModel + `","content":{"audios":[{"url":"https://cdn.example/audio.wav","type":"speaker"}]},"usage":{"duration_ms":1250,"final_duration_ms":1500}}`
+	h.upstream.respond = func(w http.ResponseWriter, _ int, request capturedRequest) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(request.Body, "Unusable usage") {
+			_, _ = io.WriteString(w, strings.Replace(reply, "1250", "2160001", 1))
+			return
+		}
+		_, _ = io.WriteString(w, reply)
+	}
+	const request = `{"model":"` + audioModel + `","content":[{"type":"text","text":"Separate the speech"},{"type":"audio_url","role":"separate_audio","audio_url":{"url":"https://cdn.example/input.wav"}}],"output_format":"wav","watermark":false}`
+	got := h.post(t, "/v1/audio/generations", request)
+	require.Equal(t, http.StatusOK, got.status, got.body)
+	assert.JSONEq(t, reply, got.body)
+	assert.Equal(t, common.QuotaRound(1.25*0.01*common.QuotaPerUnit), got.quota)
+	recorded := h.upstream.captured()
+	require.Len(t, recorded, 1)
+	assert.Equal(t, "/api/v3/contents/generations", recorded[0].URL)
+	assert.Equal(t, "Bearer ark-test-key", recorded[0].Header.Get("Authorization"))
+	assert.JSONEq(t, request, recorded[0].Body)
+
+	invalid := h.post(t, "/v1/audio/generations", strings.Replace(request, "separate_audio", "dubbing_video", 1))
+	assert.Equal(t, http.StatusBadRequest, invalid.status, invalid.body)
+	assert.Zero(t, invalid.quota)
+	assert.Len(t, h.upstream.captured(), 1)
+
+	outOfRange := h.post(t, "/doubao/api/v3/contents/generations", strings.Replace(request, "Separate the speech", "Unusable usage", 1))
+	require.Equal(t, http.StatusOK, outOfRange.status, outOfRange.body)
+	assert.Equal(t, common.QuotaRound(2160*0.01*common.QuotaPerUnit), outOfRange.quota)
 }
 
 func (h *relayHarness) newChannel(channelType int, key string) *model.Channel {

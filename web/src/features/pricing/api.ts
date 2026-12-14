@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
 
-import type { PricingData } from './types'
+import type { PricingData, PricingModel } from './types'
 
 // ----------------------------------------------------------------------------
 // Pricing APIs
@@ -28,4 +28,27 @@ import type { PricingData } from './types'
 export async function getPricing(): Promise<PricingData> {
   const res = await api.get('/api/pricing')
   return res.data
+}
+
+export type CatalogChange = {
+  id: string
+  published_at: number
+  before?: PricingModel
+  after?: PricingModel
+  price_changed?: boolean
+}
+
+export type CatalogUpdates = {
+  online: number
+  changes: CatalogChange[]
+  group_ratio: Record<string, number>
+}
+
+export async function getCatalogUpdates() {
+  const response = await api.get<{
+    success: boolean
+    message?: string
+    data: CatalogUpdates
+  }>('/api/pricing/updates')
+  return response.data
 }

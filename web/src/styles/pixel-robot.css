@@ -31,8 +31,23 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @layer components {
+  .public-navigation-overlay {
+    background:
+      radial-gradient(
+        ellipse at 18% 80%,
+        color-mix(in srgb, var(--primary) 9%, transparent),
+        transparent 40%
+      ),
+      radial-gradient(
+        ellipse at 85% 10%,
+        color-mix(in srgb, var(--secondary) 8%, transparent),
+        transparent 45%
+      ),
+      rgb(12 12 12 / 97%);
+  }
+
   .home-agent.pixel-grid {
-    --grid-line: #ffe77613;
+    --grid-line: color-mix(in srgb, var(--primary) 7.5%, transparent);
     color-scheme: dark;
     color: #f4f4f2;
     background-color: #0c0c0c;
@@ -44,9 +59,9 @@ For commercial licensing, please contact support@quantumnous.com
     background:
       radial-gradient(
         120% 150% at 9% 52%,
-        #d2ae1a 0%,
-        #bf9f28 22%,
-        rgb(175 155 55 / 0%) 56%
+        var(--secondary) 0%,
+        #85a828 22%,
+        transparent 56%
       ),
       radial-gradient(
         120% 150% at 95% 50%,
@@ -59,7 +74,13 @@ For commercial licensing, please contact support@quantumnous.com
         rgb(150 160 55 / 55%) 0%,
         rgb(150 160 60 / 0%) 42%
       ),
-      linear-gradient(96deg, #c6a119 0%, #b0972a 32%, #7ba184 62%, #509393 100%);
+      linear-gradient(
+        96deg,
+        var(--secondary) 0%,
+        #7e9b2a 32%,
+        #7ba184 62%,
+        #509393 100%
+      );
   }
 
   .home-reasoning-panel::after {
@@ -103,7 +124,7 @@ For commercial licensing, please contact support@quantumnous.com
   .home-demo-audio-wave {
     background: repeating-linear-gradient(
       90deg,
-      #80b8a5 0 2px,
+      currentColor 0 2px,
       transparent 2px 6px
     );
     clip-path: polygon(
@@ -141,88 +162,52 @@ For commercial licensing, please contact support@quantumnous.com
   .home-prompt-glow {
     background: linear-gradient(
       90deg,
-      #ffe776,
-      #ffd000 40%,
+      var(--primary),
+      var(--secondary) 40%,
       #86ca8a 76%,
       #78d0cd
     );
   }
 
   .home-topology__canvas {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-    opacity: 0.58;
+    --node: #536f96;
+    --signal: #008478;
+    --packet: #00645e;
+    mask-image: linear-gradient(90deg, black 12%, #0008 40% 60%, black 88%);
   }
 
-  .home-topology__graph {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+  .dark .home-topology__canvas {
+    --node: #9ba7db;
+    --signal: #70d9ca;
+    --packet: var(--primary);
   }
 
-  .home-topology__edges line {
-    stroke: #9fa8c8;
-    stroke-opacity: 0.22;
-    stroke-width: 0.8;
+  .home-topology {
+    background: radial-gradient(
+      ellipse 48% 42% at 50% 43%,
+      var(--background) 16%,
+      transparent 100%
+    );
   }
 
-  .home-topology__points circle {
-    fill: #9ba7db;
-    fill-opacity: 0.3;
+  .home-topology__cluster {
+    opacity: 0.62;
   }
 
-  .home-topology__points circle.is-bright {
-    fill: #a4d9ef;
-    fill-opacity: 0.6;
-    filter: drop-shadow(0 0 4px #a5d8f0aa);
-  }
-
-  .home-topology__packets circle {
-    fill: #ffe776;
-    filter: drop-shadow(0 0 4px #ffe776aa);
+  .home-topology__packet {
+    opacity: 0;
+    stroke: var(--packet);
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    stroke-dasharray: 0.001 1;
   }
 
   .home-topology__provider {
-    position: absolute;
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    color: #adb4d2;
-    opacity: 0.52;
-    text-shadow: 0 1px 8px #0b0b10;
-    white-space: nowrap;
-  }
-
-  .home-topology__provider {
-    transform: translate(-50%, -50%);
-    font: 500 0.55rem / 1 var(--font-mono);
-    letter-spacing: 0.04em;
-  }
-
-  .home-topology__provider-icon {
-    display: grid;
-    width: 0.8rem;
-    height: 0.8rem;
-    place-items: center;
-    color: #b9c3eb;
-  }
-
-  .home-topology__provider-icon svg {
-    width: 100%;
-    height: 100%;
-  }
-
-  @media (max-width: 767px) {
-    .home-topology__canvas {
-      opacity: 0.4;
-    }
-
-    .home-topology__provider {
-      font-size: 0.48rem;
-    }
+    color: var(--muted-foreground);
+    font-size: 11px;
+    line-height: 15px;
+    font-weight: 500;
+    text-shadow: 0 0 3px var(--background);
   }
 
   .home-agent::before {
@@ -231,7 +216,7 @@ For commercial licensing, please contact support@quantumnous.com
     z-index: -1;
     background: radial-gradient(
       ellipse at 50% 49%,
-      #292516 0%,
+      #222916 0%,
       transparent 64%
     );
     content: '';
@@ -240,12 +225,10 @@ For commercial licensing, please contact support@quantumnous.com
   .home-prompt[data-slot='input-group'] {
     --foreground: #f4f4f2;
     --muted-foreground: #a2a29e;
-    --primary: #ffe776;
-    --primary-foreground: #11100a;
-    --ring: #ffe776;
+    --ring: var(--primary);
     min-height: 7.25rem;
-    border-color: #ffe7763b;
-    background: linear-gradient(145deg, #282413a6, #151513e6);
+    border-color: color-mix(in srgb, var(--primary) 23%, transparent);
+    background: linear-gradient(145deg, #222813a6, #151513e6);
     box-shadow:
       inset 0 1px #f4f4f218,
       0 14px 40px #03050e99;
@@ -253,21 +236,21 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .home-prompt[data-slot='input-group']:focus-within {
-    border-color: #ffe776;
+    border-color: var(--primary);
     box-shadow:
-      0 0 0 3px #ffe77638,
+      0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent),
       0 14px 40px #03050e99;
   }
 
   .home-motion-toggle[data-slot='button'] {
-    color: #e4dfc6;
-    border-color: #ffe7763b;
+    color: #dce4c6;
+    border-color: color-mix(in srgb, var(--primary) 23%, transparent);
     background-color: #1c1c19b3;
     backdrop-filter: blur(8px);
   }
 
   .home-motion-toggle[data-slot='button']:hover {
-    background-color: #29281f;
+    background-color: #26291f;
   }
 
   .pixel-robot-avatar {
@@ -275,17 +258,17 @@ For commercial licensing, please contact support@quantumnous.com
     width: clamp(4rem, 12vw, 5rem);
     aspect-ratio: 1;
     place-items: center;
-    border: 1px solid #ffe7764a;
+    border: 1px solid color-mix(in srgb, var(--primary) 29%, transparent);
     border-radius: 50%;
     background: radial-gradient(
       circle at 35% 24%,
-      #a18e3d,
-      #3a3520 65%,
-      #1b1a14
+      #85a13d,
+      #303a20 65%,
+      #181b14
     );
     box-shadow:
-      inset 0 1px #fff1b850,
-      0 0 1.75rem #ffe77625;
+      inset 0 1px #e3ffb850,
+      0 0 1.75rem color-mix(in srgb, var(--primary) 15%, transparent);
   }
 
   .pixel-robot {
@@ -300,12 +283,12 @@ For commercial licensing, please contact support@quantumnous.com
   .pixel-robot span {
     display: grid;
     place-items: center;
-    color: #f2ebce;
+    color: #e7f2ce;
   }
 
   .pixel-robot [data-pixel='A'] {
-    background: #bca85b;
-    color: #292516;
+    background: #a2bc5b;
+    color: #222916;
   }
 
   .pixel-robot [data-pixel='H'] {
@@ -314,11 +297,11 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .pixel-robot [data-pixel='M'] {
-    background: #71652e;
+    background: #5c712e;
   }
 
   .pixel-robot [data-pixel='V'] {
-    background: #292516;
+    background: #222916;
   }
 
   .pixel-robot [data-pixel='E'] {
@@ -334,17 +317,18 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .pixel-drone {
-    --drone-rgb: 255 231 118;
+    --drone-color: var(--primary);
     position: absolute;
     margin: 0;
     padding: 0.4em 0.8em;
-    color: rgb(var(--drone-rgb));
+    color: var(--drone-color);
     background: radial-gradient(
       ellipse,
-      rgb(var(--drone-rgb) / 18%),
+      color-mix(in srgb, var(--drone-color) 18%, transparent),
       transparent 72%
     );
-    text-shadow: 0 0 0.7em rgb(var(--drone-rgb) / 65%);
+    text-shadow: 0 0 0.7em
+      color-mix(in srgb, var(--drone-color) 65%, transparent);
     font: 600 clamp(0.625rem, 1.4vw, 1.15rem) / 1 var(--font-mono);
     letter-spacing: 0.09em;
     white-space: pre;
@@ -361,7 +345,7 @@ For commercial licensing, please contact support@quantumnous.com
   .pixel-drone-orbit {
     top: 17%;
     right: 12%;
-    --drone-rgb: 120 208 205;
+    --drone-color: #78d0cd;
     --drone-angle: 15deg;
     opacity: 0.5;
   }
@@ -369,7 +353,7 @@ For commercial licensing, please contact support@quantumnous.com
   .pixel-drone-scout {
     bottom: 16%;
     left: 20%;
-    --drone-rgb: 134 202 138;
+    --drone-color: #86ca8a;
     --drone-angle: 10deg;
   }
 
@@ -415,7 +399,51 @@ For commercial licensing, please contact support@quantumnous.com
   }
 }
 
+@keyframes home-cluster-drift {
+  to {
+    transform: translate(var(--drift-x), var(--drift-y));
+  }
+}
+
+@keyframes home-cluster-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  45%,
+  55% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes home-route-travel {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+  12%,
+  40% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .home-topology__cluster {
+    animation:
+      home-cluster-drift var(--travel) ease-in-out var(--phase) infinite
+        alternate,
+      home-cluster-fade var(--fade) ease-in-out var(--phase) infinite;
+  }
+
+  .home-topology__packet {
+    animation: home-route-travel var(--travel) linear var(--phase) infinite;
+  }
+
   .pixel-drone {
     animation: pixel-drone-drift 16s ease-in-out infinite alternate;
   }
@@ -447,21 +475,5 @@ For commercial licensing, please contact support@quantumnous.com
 @keyframes pixel-robot-blink {
   50% {
     opacity: 0.35;
-  }
-}
-
-@layer components {
-  .home-catalog-glow {
-    background:
-      radial-gradient(
-        ellipse 42% 48% at 18% 42%,
-        rgb(204 174 61 / 12%),
-        transparent 75%
-      ),
-      radial-gradient(
-        ellipse 42% 45% at 79% 30%,
-        rgb(73 151 146 / 12%),
-        transparent 72%
-      );
   }
 }

@@ -39,10 +39,7 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 	return filtered
 }
 
-func GetPricing(c *gin.Context) {
-	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-	usableGroup := service.GetUserUsableGroups(userGroup)
-	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+func pricingRatios(userGroup string, usableGroup map[string]string) map[string]float64 {
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
@@ -56,6 +53,28 @@ func GetPricing(c *gin.Context) {
 		}
 	}
 
+	return groupRatio
+}
+
+func GetCatalogUpdates(c *gin.Context) {
+	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	groups := service.GetUserUsableGroups(userGroup)
+	current := filterPricingByUsableGroups(model.GetPricing(), groups)
+	changes := make([]model.CatalogChange, 0)
+	for _, item := range model.CatalogChanges() {
+		change, visible := item.ForGroups(groups)
+		if visible {
+			changes = append(changes, change)
+		}
+	}
+	common.ApiSuccess(c, gin.H{"online": len(current), "changes": changes, "group_ratio": pricingRatios(userGroup, groups)})
+}
+
+func GetPricing(c *gin.Context) {
+	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	usableGroup := service.GetUserUsableGroups(userGroup)
+	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	groupRatio := pricingRatios(userGroup, usableGroup)
 	c.JSON(200, gin.H{
 		"success":            true,
 		"data":               pricing,

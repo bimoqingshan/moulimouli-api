@@ -1,3 +1,20 @@
+import axios from 'axios'
+
+import { api, refreshAuthentication, type RefreshOutcome } from '@/lib/api'
+import { AuthOperationError } from '@/lib/secure-verification'
+import {
+  getServerErrorMessageKey,
+  getServerMessage,
+} from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
+
+import {
+  clearPasswordEncryptionCache,
+  encryptPassword,
+} from './lib/password-encryption'
+import { getAffiliateCode } from './lib/storage'
+import type { TelegramAuthorization } from './lib/telegram-login'
+import type { VerificationOperation } from './secure-verification/types'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,24 +33,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import axios from 'axios'
-
-import { api, refreshAuthentication, type RefreshOutcome } from '@/lib/api'
-import { AuthOperationError } from '@/lib/secure-verification'
-import {
-  getServerErrorMessageKey,
-  getServerMessage,
-} from '@/lib/server-error-message'
-import { useAuthStore } from '@/stores/auth-store'
-
-import {
-  clearPasswordEncryptionCache,
-  encryptPassword,
-} from './lib/password-encryption'
-import { getAffiliateCode } from './lib/storage'
-import type { TelegramAuthorization } from './lib/telegram-login'
-import type { VerificationOperation } from './secure-verification/types'
 import type {
+  BotProof,
   LoginPayload,
   LoginResponse,
   Login2FAResponse,
@@ -50,9 +51,14 @@ import type {
 // Login & Logout
 // ----------------------------------------------------------------------------
 
+export function botHeaders(proof: BotProof): Record<string, string> {
+  if (proof.geetest) return { 'X-Geetest-Proof': JSON.stringify(proof.geetest) }
+  if (proof.turnstile) return { 'X-Turnstile-Token': proof.turnstile }
+  return {}
+}
+
 // User login with username and password
 export async function login(payload: LoginPayload): Promise<LoginResponse> {
-  const turnstile = payload.turnstile ?? ''
   try {
     let passwordFields:
       | { password: string }
@@ -67,12 +73,12 @@ export async function login(payload: LoginPayload): Promise<LoginResponse> {
       passwordFields = { password: payload.password }
     }
     const res = await api.post<LoginResponse>(
-      `/api/user/login?turnstile=${turnstile}`,
+      '/api/user/login',
       {
         username: payload.username,
         ...passwordFields,
       },
-      { skipAuthRefresh: true }
+      { skipAuthRefresh: true, headers: botHeaders(payload) }
     )
     if (payload.passwordEncryptionEnabled && !res.data?.success) {
       clearPasswordEncryptionCache()
@@ -151,10 +157,12 @@ export async function logout(): Promise<ApiResponse> {
 // Send password reset email
 export async function sendPasswordResetEmail(
   email: string,
-  turnstile?: string
+  proof: BotProof = {}
 ): Promise<ApiResponse> {
   const res = await api.get('/api/reset_password', {
-    params: { email, turnstile },
+    params: { email },
+    headers: botHeaders(proof),
+    skipAuthRefresh: true,
   })
   return res.data
 }
@@ -248,8 +256,10 @@ export async function telegramLogin(
 
 // User registration
 export async function register(payload: RegisterPayload): Promise<ApiResponse> {
-  const res = await api.post(`/api/user/register`, payload, {
-    params: { turnstile: payload.turnstile ?? '' },
+  const { geetest, turnstile, ...data } = payload
+  const res = await api.post('/api/user/register', data, {
+    headers: botHeaders({ geetest, turnstile }),
+    skipAuthRefresh: true,
   })
   return res.data
 }
@@ -257,10 +267,12 @@ export async function register(payload: RegisterPayload): Promise<ApiResponse> {
 // Send email verification code
 export async function sendEmailVerification(
   email: string,
-  turnstile?: string
+  proof: BotProof = {}
 ): Promise<ApiResponse> {
   const res = await api.get('/api/verification', {
-    params: { email, turnstile },
+    params: { email },
+    headers: botHeaders(proof),
+    skipAuthRefresh: true,
   })
   return res.data
 }

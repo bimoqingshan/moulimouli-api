@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 
 import type {
+  XunHuPayCheckout,
+  TopupStatus,
   RedemptionRequest,
   PaymentRequest,
   AmountRequest,
@@ -103,6 +105,26 @@ export async function calculateWaffoAmount(
   const res = await api.post('/api/user/waffo/amount', request, {
     skipBusinessError: true,
   } as Record<string, unknown>)
+  return res.data
+}
+
+export async function requestXunHuPay(
+  amount: number
+): Promise<ApiResponse<XunHuPayCheckout>> {
+  const res = await api.post('/api/user/xunhupay/pay', { amount }, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+export async function queryXunHuPay(
+  tradeNo: string
+): Promise<ApiResponse<TopupStatus>> {
+  const res = await api.post(
+    '/api/user/xunhupay/query',
+    { trade_no: tradeNo },
+    { skipBusinessError: true } as Record<string, unknown>
+  )
   return res.data
 }
 

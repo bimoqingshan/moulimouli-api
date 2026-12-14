@@ -1,3 +1,5 @@
+import { useMutation } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -18,12 +20,23 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
+import { Dialog } from '@/components/dialog'
+import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
+import { handleServerError } from '@/lib/handle-server-error'
+import {
+  isSidebarModuleEnabled,
+  getModuleAccessFromStatus,
+} from '@/lib/nav-modules'
 
+import { queryXunHuPay, isApiSuccess } from './api'
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
@@ -31,6 +44,11 @@ import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialo
 import { TransferDialog } from './components/dialogs/transfer-dialog'
 import { RechargeFormCard } from './components/recharge-form-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
+import {
+  SavingsStatement,
+  PurchasingPower,
+  ReferralBenefits,
+} from './components/ValuePanel'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { DEFAULT_DISCOUNT_RATE, PAYMENT_TYPES } from './constants'
 import {
@@ -47,13 +65,7 @@ import {
   getMinTopupAmount,
   dispatchSelectedPayment,
 } from './lib'
-import type {
-  UserWalletData,
-  PaymentMethod,
-  PresetAmount,
-  CreemProduct,
-  WaffoPayMethod,
-} from './types'
+import type { UserWalletData, PaymentMethod, CreemProduct } from './types'
 
 interface WalletProps {
   initialShowHistory?: boolean
@@ -64,7 +76,6 @@ export function Wallet(props: WalletProps) {
   const [user, setUser] = useState<UserWalletData | null>(null)
   const [userLoading, setUserLoading] = useState(true)
   const [topupAmount, setTopupAmount] = useState(0)
-  const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
     useState<PaymentMethod>()
   const [selectedWaffoMethodIndex, setSelectedWaffoMethodIndex] = useState<
@@ -82,7 +93,13 @@ export function Wallet(props: WalletProps) {
 
   const { status } = useStatus()
   const { currency } = useSystemConfig()
-  const { topupInfo, presetAmounts, loading: topupLoading } = useTopupInfo()
+  const [credited, setCredited] = useState(false)
+  const {
+    topupInfo,
+    presetAmounts,
+    loading: topupLoading,
+    refetch: reloadTopup,
+  } = useTopupInfo()
 
   // Calculate effective exchange rate - when display type is USD, use rate of 1
   const effectiveUsdExchangeRate = useMemo(() => {
@@ -93,9 +110,12 @@ export function Wallet(props: WalletProps) {
   const {
     amount: paymentAmount,
     calculating,
+    quoteError,
     processing,
     calculatePaymentAmount,
     processPayment,
+    checkout,
+    setCheckout,
   } = usePayment()
   const {
     affiliateLink,
@@ -114,12 +134,15 @@ export function Wallet(props: WalletProps) {
     try {
       setUserLoading(true)
       const response = await getSelf()
-      if (response.success && response.data) {
-        setUser(response.data as UserWalletData)
+      if (!response.success || !response.data) {
+        setUser(null)
+        handleServerError(response)
+        return
       }
+      setUser(response.data as UserWalletData)
     } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error('Failed to fetch user data:', error)
+      setUser(null)
+      handleServerError(error)
     } finally {
       setUserLoading(false)
     }
@@ -136,6 +159,35 @@ export function Wallet(props: WalletProps) {
     }
   }, [props.initialShowHistory])
 
+  const [qrExpired, setQrExpired] = useState(false)
+  useEffect(() => {
+    if (!checkout) return
+    setQrExpired(false)
+    const timer = window.setTimeout(
+      () => setQrExpired(true),
+      checkout.expires_at * 1000 - Date.now()
+    )
+    return () => window.clearTimeout(timer)
+  }, [checkout])
+
+  const checkPayment = useMutation({
+    mutationFn: queryXunHuPay,
+    onSuccess: (result, tradeNo) => {
+      if (checkout?.trade_no !== tradeNo) return
+      if (!isApiSuccess(result)) {
+        handleServerError(result, t('Payment request failed'))
+        return
+      }
+      if (result.data === 'success') {
+        setCheckout(null)
+        setCredited(true)
+        void fetchUser()
+      } else if (result.data === 'expired') setQrExpired(true)
+      else toast.info(t('Pending'))
+    },
+    onError: (error) => handleServerError(error, t('Payment request failed')),
+  })
+
   // Initialize topup amount when topup info is loaded
   const topupAmountInitializedRef = useRef(false)
   useEffect(() => {
@@ -146,7 +198,9 @@ export function Wallet(props: WalletProps) {
 
       // Calculate initial payment amount with default payment type
       const defaultPaymentType = getDefaultPaymentType(topupInfo)
-      calculatePaymentAmount(minTopup, defaultPaymentType)
+      if (topupInfo.pay_methods.length || topupInfo.waffo_pay_methods?.length) {
+        void calculatePaymentAmount(minTopup, defaultPaymentType)
+      }
     }
   }, [topupInfo, calculatePaymentAmount])
 
@@ -155,36 +209,22 @@ export function Wallet(props: WalletProps) {
     return selectedPaymentMethod?.type || getDefaultPaymentType(topupInfo)
   }, [selectedPaymentMethod, topupInfo])
 
-  // Handle preset selection
-  const handleSelectPreset = (preset: PresetAmount) => {
-    setTopupAmount(preset.value)
-    setSelectedPreset(preset.value)
-    calculatePaymentAmount(preset.value, getCurrentPaymentType())
-  }
-
-  // Handle topup amount change
-  const handleTopupAmountChange = (amount: number) => {
+  const handleAmountChange = (amount: number) => {
     setTopupAmount(amount)
-    setSelectedPreset(null)
-    calculatePaymentAmount(amount, getCurrentPaymentType())
+    const validAmount = amount >= getMinTopupAmount(topupInfo) ? amount : 0
+    void calculatePaymentAmount(validAmount, getCurrentPaymentType())
   }
 
-  // Handle payment method selection
-  const handlePaymentMethodSelect = async (method: PaymentMethod) => {
+  const handlePaymentMethodSelect = async (
+    method: PaymentMethod,
+    waffoIndex: number | null = null
+  ) => {
     setSelectedPaymentMethod(method)
-    setSelectedWaffoMethodIndex(null)
-    setPaymentLoading(method.type)
-
+    setSelectedWaffoMethodIndex(waffoIndex)
+    setPaymentLoading(waffoIndex === null ? method.type : `waffo-${waffoIndex}`)
     try {
-      // Validate minimum topup
-      const minTopup = getMinTopupAmount(topupInfo)
-      if (topupAmount < minTopup) {
-        return
-      }
-
-      // Calculate payment amount and show confirmation dialog
-      await calculatePaymentAmount(topupAmount, method.type)
-      setConfirmDialogOpen(true)
+      const quote = await calculatePaymentAmount(topupAmount, method.type)
+      if (quote !== null) setConfirmDialogOpen(true)
     } finally {
       setPaymentLoading(null)
     }
@@ -213,11 +253,12 @@ export function Wallet(props: WalletProps) {
 
   // Handle redemption
   const handleRedeem = async () => {
-    if (!redemptionCode) return
+    if (!redemptionCode.trim()) return
 
-    const success = await redeemCode(redemptionCode)
+    const success = await redeemCode(redemptionCode.trim())
     if (success) {
       setRedemptionCode('')
+      setCredited(true)
       await fetchUser()
     }
   }
@@ -249,27 +290,6 @@ export function Wallet(props: WalletProps) {
     }
   }
 
-  const handleWaffoMethodSelect = async (
-    method: WaffoPayMethod,
-    index: number
-  ) => {
-    const loadingKey = `waffo-${index}`
-    setSelectedPaymentMethod({
-      name: method.name,
-      type: PAYMENT_TYPES.WAFFO,
-      icon: method.icon,
-    })
-    setSelectedWaffoMethodIndex(index)
-    setPaymentLoading(loadingKey)
-
-    try {
-      await calculatePaymentAmount(topupAmount, PAYMENT_TYPES.WAFFO)
-      setConfirmDialogOpen(true)
-    } finally {
-      setPaymentLoading(null)
-    }
-  }
-
   // Get discount rate for current topup amount
   const getDiscountRate = useCallback(() => {
     return topupInfo?.discount?.[topupAmount] || DEFAULT_DISCOUNT_RATE
@@ -284,11 +304,62 @@ export function Wallet(props: WalletProps) {
 
   return (
     <>
-      <SectionPageLayout>
+      <SectionPageLayout stackActionsOnMobile>
         <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
+        <SectionPageLayout.Actions>
+          {getModuleAccessFromStatus(status, 'pricing').enabled && (
+            <Button size='sm' variant='outline' render={<Link to='/pricing' />}>
+              {t('View Pricing')}
+            </Button>
+          )}
+          <Button
+            size='sm'
+            variant='outline'
+            disabled={userLoading}
+            onClick={() => void fetchUser()}
+          >
+            {t('Refresh balance')}
+          </Button>
+        </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
-            <WalletStatsCard user={user} loading={userLoading} />
+            {credited && (
+              <Alert className='border-primary/30 bg-primary/5'>
+                <AlertDescription className='flex flex-wrap items-center justify-between gap-2'>
+                  <strong className='text-foreground'>
+                    {t('Funds added')}
+                  </strong>
+                  <div className='flex flex-wrap gap-2'>
+                    {isSidebarModuleEnabled('chat', 'playground', status) && (
+                      <Button size='sm' render={<Link to='/playground' />}>
+                        {t('Continue in Playground')}
+                      </Button>
+                    )}
+                    {isSidebarModuleEnabled('console', 'token', status) && (
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        render={<Link to='/keys' />}
+                      >
+                        {t('API Keys')}
+                      </Button>
+                    )}
+                  </div>
+                </AlertDescription>
+              </Alert>
+            )}
+            {userLoading || user ? (
+              <>
+                <WalletStatsCard user={user} loading={userLoading} />
+                <SavingsStatement />
+              </>
+            ) : (
+              <ErrorState
+                className='min-h-0 border'
+                title={t('Could not load your balance')}
+                onRetry={() => void fetchUser()}
+              />
+            )}
 
             <div
               className={
@@ -301,10 +372,12 @@ export function Wallet(props: WalletProps) {
                 <RechargeFormCard
                   topupInfo={topupInfo}
                   presetAmounts={presetAmounts}
-                  selectedPreset={selectedPreset}
-                  onSelectPreset={handleSelectPreset}
+                  selectedPreset={topupAmount}
+                  onSelectPreset={(preset) => handleAmountChange(preset.value)}
                   topupAmount={topupAmount}
-                  onTopupAmountChange={handleTopupAmountChange}
+                  onTopupAmountChange={handleAmountChange}
+                  quoteError={quoteError}
+                  onRetry={() => void reloadTopup()}
                   paymentAmount={paymentAmount}
                   calculating={calculating}
                   onPaymentMethodSelect={handlePaymentMethodSelect}
@@ -324,11 +397,25 @@ export function Wallet(props: WalletProps) {
                   enableWaffoTopup={topupInfo?.enable_waffo_topup}
                   waffoPayMethods={topupInfo?.waffo_pay_methods}
                   waffoMinTopup={topupInfo?.waffo_min_topup}
-                  onWaffoMethodSelect={handleWaffoMethodSelect}
+                  onWaffoMethodSelect={(method, index) =>
+                    handlePaymentMethodSelect(
+                      {
+                        name: method.name,
+                        icon: method.icon,
+                        type: PAYMENT_TYPES.WAFFO,
+                      },
+                      index
+                    )
+                  }
                   enableWaffoPancakeTopup={
                     topupInfo?.enable_waffo_pancake_topup
                   }
                 />
+                {topupInfo && (
+                  <div className='mt-4'>
+                    <PurchasingPower amount={topupAmount} />
+                  </div>
+                )}
               </div>
 
               <SubscriptionPlansCard
@@ -339,6 +426,7 @@ export function Wallet(props: WalletProps) {
               />
             </div>
 
+            {topupInfo?.payment_compliance_confirmed && <ReferralBenefits />}
             <AffiliateRewardsCard
               user={user}
               affiliateLink={affiliateLink}
@@ -352,6 +440,38 @@ export function Wallet(props: WalletProps) {
         </SectionPageLayout.Content>
       </SectionPageLayout>
 
+      {checkout && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setCheckout(null)
+          }}
+          title={t('XunHuPay')}
+          description={
+            qrExpired
+              ? t('Expired')
+              : t('Scan to pay. The QR code is valid for 5 minutes.')
+          }
+          contentClassName='sm:max-w-sm'
+          footer={
+            <Button
+              disabled={checkPayment.isPending}
+              onClick={() => checkPayment.mutate(checkout.trade_no)}
+            >
+              {t('Check payment status')}
+            </Button>
+          }
+        >
+          {!qrExpired && (
+            <img
+              className='mx-auto size-60 object-contain'
+              src={checkout.url}
+              alt={t('Scan QR code')}
+              referrerPolicy='no-referrer'
+            />
+          )}
+        </Dialog>
+      )}
       <PaymentConfirmDialog
         open={confirmDialogOpen}
         onOpenChange={setConfirmDialogOpen}

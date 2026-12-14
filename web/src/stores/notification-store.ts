@@ -20,6 +20,14 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 interface NotificationState {
+  lastCatalogUpdate: Record<string, string>
+  readCatalogUpdate: (account: string, id: string) => void
+  reminders: Record<string, { loginStartedAt?: number; mutedOn?: string }>
+  dismissReminder: (
+    account: string,
+    loginStartedAt?: number,
+    mutedOn?: string
+  ) => void
   // Last read Notice content signature (full trimmed message)
   lastReadNotice: string
   // Array of read announcement keys (id or content hash)
@@ -42,6 +50,23 @@ interface NotificationState {
 export const useNotificationStore = create<NotificationState>()(
   persist(
     (set, get) => ({
+      lastCatalogUpdate: {},
+      readCatalogUpdate: (account, id) =>
+        set((state) => ({
+          lastCatalogUpdate: { ...state.lastCatalogUpdate, [account]: id },
+        })),
+      reminders: {},
+      dismissReminder: (account, loginStartedAt, mutedOn) =>
+        set((state) => ({
+          reminders: {
+            ...state.reminders,
+            [account]: {
+              ...state.reminders[account],
+              loginStartedAt,
+              ...(mutedOn ? { mutedOn } : {}),
+            },
+          },
+        })),
       lastReadNotice: '',
       readAnnouncementKeys: [],
       closedUntilDate: null,
@@ -79,6 +104,8 @@ export const useNotificationStore = create<NotificationState>()(
     {
       name: 'notification-storage',
       partialize: (state) => ({
+        lastCatalogUpdate: state.lastCatalogUpdate,
+        reminders: state.reminders,
         lastReadNotice: state.lastReadNotice,
         readAnnouncementKeys: state.readAnnouncementKeys,
         closedUntilDate: state.closedUntilDate,

@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 )
@@ -23,10 +24,12 @@ type modelCapability struct {
 	Channels  []modelCapabilityChannel `json:"channels"`
 }
 
-func buildModelCapabilities(abilities []model.AbilityWithChannel) []modelCapability {
+func buildModelCapabilities(abilities []model.AbilityWithChannel, channels map[int]*model.Channel) []modelCapability {
 	capabilitiesByModel := make(map[string]*modelCapability)
 	channelSets := make(map[string]map[modelCapabilityChannel]struct{})
 	groupSets := make(map[string]map[string]struct{})
+	endpointSets := make(map[string]map[constant.EndpointType]struct{})
+	enabledChannelModels := make(map[string]bool)
 
 	for _, ability := range abilities {
 		if ability.Model == "" || ability.ChannelType == constant.ChannelTypeUnknown {
@@ -41,13 +44,26 @@ func buildModelCapabilities(abilities []model.AbilityWithChannel) []modelCapabil
 			capabilitiesByModel[ability.Model] = capability
 			channelSets[ability.Model] = make(map[modelCapabilityChannel]struct{})
 			groupSets[ability.Model] = make(map[string]struct{})
+			endpointSets[ability.Model] = make(map[constant.EndpointType]struct{})
 		}
 		channelSets[ability.Model][modelCapabilityChannel{ID: ability.ChannelId, Type: ability.ChannelType}] = struct{}{}
 		groupSets[ability.Model][ability.Group] = struct{}{}
+		if channel := channels[ability.ChannelId]; channel != nil && channel.Status == common.ChannelStatusEnabled {
+			enabledChannelModels[ability.Model] = true
+			for _, endpoint := range model.GetChannelModelEndpointTypes(channel, ability.Model) {
+				endpointSets[ability.Model][endpoint] = struct{}{}
+			}
+		}
 	}
 
 	capabilities := make([]modelCapability, 0, len(capabilitiesByModel))
 	for modelName, capability := range capabilitiesByModel {
+		if enabledChannelModels[modelName] {
+			capability.Endpoints = nil
+		}
+		for endpoint := range endpointSets[modelName] {
+			capability.Endpoints = append(capability.Endpoints, endpoint)
+		}
 		for group := range groupSets[modelName] {
 			capability.Groups = append(capability.Groups, group)
 		}
@@ -83,9 +99,19 @@ func GetModelCapabilities(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	channels := make(map[int]*model.Channel, len(abilities))
+	for _, ability := range abilities {
+		if _, loaded := channels[ability.ChannelId]; loaded {
+			continue
+		}
+		channel, cacheErr := model.CacheGetChannel(ability.ChannelId)
+		if cacheErr == nil {
+			channels[ability.ChannelId] = channel
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    buildModelCapabilities(abilities),
+		"data":    buildModelCapabilities(abilities, channels),
 	})
 }
 
@@ -93,6 +119,7 @@ type modelRouteExplainRequest struct {
 	Model    string `form:"model"`
 	Group    string `form:"group"`
 	Endpoint string `form:"endpoint"`
+	Path     string `form:"path"`
 }
 
 type modelRouteCandidate struct {
@@ -107,7 +134,7 @@ type modelRouteCandidate struct {
 	Endpoints   []constant.EndpointType `json:"endpoints"`
 }
 
-func explainModelRouteCandidate(ability model.AbilityWithChannel, channel *model.Channel, endpoint string) modelRouteCandidate {
+func explainModelRouteCandidate(ability model.AbilityWithChannel, channel *model.Channel, endpoint, requestPath string) modelRouteCandidate {
 	candidate := modelRouteCandidate{
 		ChannelID: ability.ChannelId, ChannelType: ability.ChannelType,
 		Group: ability.Group, Weight: ability.Weight,
@@ -131,6 +158,15 @@ func explainModelRouteCandidate(ability model.AbilityWithChannel, channel *model
 		candidate.Reason = "channel_disabled"
 		return candidate
 	}
+	if requestPath != "" {
+		if eligible, _ := model.ChannelSatisfiesFilters(channel, ability.Model, []dto.ChannelFilter{{
+			Kind:        dto.FilterRequestPath,
+			RequestPath: common.NormalizeRelayPath(requestPath),
+		}}); !eligible {
+			candidate.Reason = "request_path_unsupported"
+			return candidate
+		}
+	}
 	if endpoint != "" && !slices.Contains(candidate.Endpoints, constant.EndpointType(endpoint)) {
 		candidate.Reason = "endpoint_unsupported"
 		return candidate
@@ -144,6 +180,7 @@ func GetModelRouteExplanation(c *gin.Context) {
 		Model:    strings.TrimSpace(c.Query("model")),
 		Group:    strings.TrimSpace(c.Query("group")),
 		Endpoint: strings.TrimSpace(c.Query("endpoint")),
+		Path:     strings.TrimSpace(c.Query("path")),
 	}
 	if request.Model == "" {
 		common.ApiErrorMsg(c, "model is required")
@@ -164,7 +201,7 @@ func GetModelRouteExplanation(c *gin.Context) {
 		if err != nil {
 			channel = nil
 		}
-		candidates = append(candidates, explainModelRouteCandidate(ability, channel, request.Endpoint))
+		candidates = append(candidates, explainModelRouteCandidate(ability, channel, request.Endpoint, request.Path))
 	}
 	slices.SortFunc(candidates, func(a, b modelRouteCandidate) int {
 		if a.Priority != b.Priority {
@@ -182,7 +219,8 @@ func GetModelRouteExplanation(c *gin.Context) {
 		return a.ChannelID - b.ChannelID
 	})
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
-		"model": request.Model, "group": request.Group, "endpoint": request.Endpoint,
+		"model": request.Model, "group": request.Group, "endpoint": request.Endpoint, "path": request.Path,
+		"scope":      "endpoint_and_request_path",
 		"candidates": candidates,
 	}})
 }

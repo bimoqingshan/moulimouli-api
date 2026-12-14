@@ -31,6 +31,7 @@ var channelCacheReloadLock sync.Mutex
 func InitChannelCache() {
 	channelCacheReloadLock.Lock()
 	defer channelCacheReloadLock.Unlock()
+	defer refreshCatalogAfterChannelChange()
 	if !common.MemoryCacheEnabled {
 		InvalidatePricingCache()
 		rebuildTaskAliasView()

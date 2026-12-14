@@ -97,7 +97,7 @@ func TestPricingSyncCompleteSourcesAndArrayFormats(t *testing.T) {
 				{"model_name": "sync-already", "model_ratio": 5, "completion_ratio": 3},
 				{"model_name": "sync-expression", "model_ratio": 2, "model_price": 1},
 				{"model_name": "sync-array-expression", "billing_mode": "tiered_expr", "billing_expr": expression, "quota_type": 1, "model_price": 0},
-				{"model_name": "sync-unpriced"},
+				{"model_name": "sync-unpriced", "price_unset": true, "model_ratio": 37.5},
 				{"model_name": "sync-invalid-expression", "billing_mode": "tiered_expr", "billing_expr": "", "model_ratio": 0},
 				{"model_name": "sync-free", "model_ratio": 0, "completion_ratio": 0},
 			}

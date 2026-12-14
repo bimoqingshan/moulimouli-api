@@ -36,6 +36,36 @@ type Token struct {
 	CacheMAC            string `json:"-" gorm:"-"`
 }
 
+// The original array representation remains valid for keys without routing rules.
+type TokenRouting struct {
+	Groups   []string            `json:"groups,omitempty"`
+	Strategy string              `json:"strategy,omitempty"`
+	Models   map[string][]string `json:"models,omitempty"`
+}
+
+func (routing TokenRouting) UsesAllGroups() bool {
+	switch routing.Strategy {
+	case "all", "cost", "balanced", "stability", "speed":
+		return true
+	}
+	return false
+}
+
+func (token *Token) Routing() (TokenRouting, error) {
+	var routing TokenRouting
+	if strings.HasPrefix(strings.TrimSpace(token.AutoGroups), "{") {
+		if err := common.UnmarshalJsonStr(token.AutoGroups, &routing); err != nil {
+			return TokenRouting{}, err
+		}
+		if !routing.UsesAllGroups() && (routing.Strategy != "" || len(routing.Models) == 0) {
+			return TokenRouting{}, errors.New("invalid token routing")
+		}
+		return routing, nil
+	}
+	groups, err := token.GetAutoGroups()
+	return TokenRouting{Groups: groups}, err
+}
+
 func (token *Token) GetAutoGroups() ([]string, error) {
 	if token.AutoGroups == "" {
 		return nil, nil
@@ -319,6 +349,14 @@ func (token *Token) Update() (err error) {
 	return DB.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
 		"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups",
 		"allow_user_quota_query").Updates(token).Error
+}
+
+// Only update routing fields so an in-flight request cannot have its quota overwritten.
+func (token *Token) UpdateRouting() error {
+	if err := invalidateTokenCacheForMutation(token.Key); err != nil {
+		return err
+	}
+	return DB.Model(token).Where("user_id = ?", token.UserId).Select("group", "cross_group_retry", "auto_groups").Updates(token).Error
 }
 
 func (token *Token) SelectUpdate() (err error) {

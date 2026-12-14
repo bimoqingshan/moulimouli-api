@@ -232,3 +232,60 @@ func TestGetTokenAutoGroupsReturnsFullFilteredGlobalOrderAndLimit(t *testing.T) 
 	assert.Equal(t, []string{"vip", "default"}, data.Groups)
 	assert.Equal(t, 1, data.MaxCount)
 }
+
+func TestSmartRoutingUpdatesOnlyOwnedTokenRouting(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "2", `["default"]`)
+	user := setupTokenAutoGroupsControllerTest(t)
+	token := seedToken(t, model.DB, user.Id, "routing", "route-test-key")
+	request := map[string]any{"id": token.Id, "cross_group_retry": true, "routing": map[string]string{"strategy": "cost"}}
+	ctx, rec := newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/token/", request, user.Id)
+	UpdateToken(ctx)
+	require.False(t, decodeAPIResponse(t, rec).Success)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"auto":"Auto","default":"Default","vip":"VIP"}`))
+	ctx, rec = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/token/", request, user.Id+1)
+	UpdateToken(ctx)
+	require.False(t, decodeAPIResponse(t, rec).Success)
+	for _, strategy := range []string{"cost", "balanced", "speed", "stability"} {
+		request["routing"] = map[string]string{"strategy": strategy}
+		ctx, rec = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/token/", request, user.Id)
+		UpdateToken(ctx)
+		response := decodeAPIResponse(t, rec)
+		require.True(t, response.Success)
+		var stored model.Token
+		require.NoError(t, model.DB.First(&stored, token.Id).Error)
+		assert.Equal(t, token.Name, stored.Name)
+		assert.Equal(t, token.RemainQuota, stored.RemainQuota)
+		assert.Equal(t, "auto", stored.Group)
+		assert.True(t, stored.CrossGroupRetry)
+		rules, err := stored.Routing()
+		require.NoError(t, err)
+		assert.Equal(t, strategy, rules.Strategy)
+	}
+}
+
+func TestSmartRoutingCreationAndLegacyEdit(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "2", `["default"]`)
+	user := setupTokenAutoGroupsControllerTest(t)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"auto":"Auto","default":"Default","vip":"VIP"}`))
+	payload := baseAutoTokenRequest("all-models")
+	payload["routing"] = map[string]string{"strategy": "all"}
+	ctx, rec := newTokenAutoGroupsAuthenticatedContext(t, http.MethodPost, "/api/token/", payload, user.Id)
+	AddToken(ctx)
+	require.True(t, decodeAPIResponse(t, rec).Success)
+	var stored model.Token
+	require.NoError(t, model.DB.Where("name = ?", "all-models").First(&stored).Error)
+	assert.JSONEq(t, `{"strategy":"all"}`, stored.AutoGroups)
+	delete(payload, "routing")
+	payload["id"] = stored.Id
+	payload["auto_groups"] = []string{}
+	payload["name"] = "renamed"
+	ctx, rec = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/token/", payload, user.Id)
+	UpdateToken(ctx)
+	require.True(t, decodeAPIResponse(t, rec).Success)
+	require.NoError(t, model.DB.First(&stored, stored.Id).Error)
+	assert.Equal(t, "renamed", stored.Name)
+	assert.JSONEq(t, `{"strategy":"all"}`, stored.AutoGroups)
+	var version string
+	require.NoError(t, model.DB.Raw("SELECT sqlite_version()").Scan(&version).Error)
+	t.Logf("SQLite %s", version)
+}

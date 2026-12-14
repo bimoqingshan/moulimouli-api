@@ -34,15 +34,15 @@ import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 
 import { SettingsPageProvider } from '../../components/settings-page-context'
-import type { UpdateOptionRequest } from '../../types'
 import { BotProtectionSection } from '../bot-protection-section'
 
 const defaults = {
-  TurnstileCheckEnabled: false,
-  TurnstileSiteKey: '',
-  TurnstileSecretKey: '',
+  provider: 'none' as const,
+  siteKey: '',
+  captchaId: 'saved-id',
+  hasCaptchaKey: true,
+  hasSecretKey: false,
 }
-
 let testI18n: i18n
 
 function Fixture() {
@@ -85,35 +85,50 @@ beforeEach(async () => {
 })
 
 describe('Bot Protection settings saves', () => {
-  it('saves both keys before enabling Turnstile in one save', async () => {
-    const savedOptions: Record<string, string | number | boolean> = {}
-    const put = vi.spyOn(api, 'put').mockImplementation(async (_url, body) => {
-      const request = body as UpdateOptionRequest
-      savedOptions[request.key] = request.value
-      return { data: { success: true, message: '' } } as never
-    })
+  it('saves both keys and the Turnstile method in one request', async () => {
     const user = userEvent.setup()
     await renderSettings()
-    await user.type(
-      screen.getByRole('textbox', { name: 'Site Key' }),
-      'site-key'
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await user.click(screen.getByRole('combobox'))
+    await user.click(
+      await screen.findByRole('option', { name: 'Cloudflare Turnstile' })
     )
+    await user.type(screen.getByLabelText('Site Key'), 'site-key')
     await user.type(screen.getByLabelText('Secret Key'), 'secret-key')
-    await user.click(screen.getByRole('switch', { name: 'Enable Turnstile' }))
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
-
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(3))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/api/option/bot_protection', {
+        provider: 'turnstile',
+        id: 'site-key',
+        secret: 'secret-key',
+      })
+    )
+  })
+  it('keeps a saved GeeTest secret when switching back with an empty field', async () => {
+    const user = userEvent.setup()
+    await renderSettings()
+    await user.click(screen.getByRole('combobox'))
+    await user.click(await screen.findByRole('option', { name: 'GeeTest v4' }))
     expect(
-      put.mock.calls.map(([, body]) => (body as UpdateOptionRequest).key)
-    ).toEqual([
-      'TurnstileSiteKey',
-      'TurnstileSecretKey',
-      'TurnstileCheckEnabled',
-    ])
-    expect(savedOptions).toEqual({
-      TurnstileSiteKey: 'site-key',
-      TurnstileSecretKey: 'secret-key',
-      TurnstileCheckEnabled: true,
-    })
+      screen.getByLabelText('Verification secret (captcha_key)')
+    ).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/api/option/bot_protection', {
+        provider: 'geetest',
+        id: 'saved-id',
+        secret: '',
+      })
+    )
+  })
+  it('requires a matching secret when the GeeTest ID changes', async () => {
+    const user = userEvent.setup()
+    await renderSettings()
+    await user.click(screen.getByRole('combobox'))
+    await user.click(await screen.findByRole('option', { name: 'GeeTest v4' }))
+    await user.type(screen.getByLabelText('Verification ID (captcha_id)'), '2')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    expect(await screen.findByText(/Enter the matching secret/)).toBeVisible()
+    expect(api.put).not.toHaveBeenCalled()
   })
 })

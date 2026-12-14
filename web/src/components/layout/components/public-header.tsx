@@ -22,11 +22,11 @@ import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { LanguageSwitcher } from '@/components/language-switcher'
-import { NotificationPopover } from '@/components/notification-popover'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CatalogNotifications } from '@/features/pricing/components/CatalogNotifications'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
@@ -281,16 +281,19 @@ export function PublicHeader(props: PublicHeaderProps) {
                 )
               })}
 
-              {(showLanguageSwitcher ||
-                showThemeSwitch ||
-                showNotifications) && (
-                <div className='bg-border/40 mx-2 h-4 w-px' />
+            </div>
+
+            <div className='flex shrink-0 items-center gap-1 sm:gap-2'>
+              {(showLanguageSwitcher || showThemeSwitch || showNotifications) && (
+                <div className='bg-border/40 mx-2 hidden h-4 w-px lg:block' />
               )}
 
-              {showLanguageSwitcher && <LanguageSwitcher />}
+              {showLanguageSwitcher && (
+                <div className='hidden lg:block'><LanguageSwitcher /></div>
+              )}
               {showThemeSwitch && <ThemeSwitch />}
               {showNotifications && (
-                <NotificationPopover
+                <CatalogNotifications
                   open={notifications.popoverOpen}
                   onOpenChange={notifications.setPopoverOpen}
                   unreadCount={notifications.unreadCount}
@@ -304,10 +307,10 @@ export function PublicHeader(props: PublicHeaderProps) {
 
               {showAuthButtons && (
                 <>
-                  <div className='bg-border/70 mx-2 h-5 w-px' />
+                  <div className='bg-border/70 mx-2 hidden h-5 w-px lg:block' />
                   <div
                     className={cn(
-                      'flex shrink-0 items-center',
+                      'hidden shrink-0 items-center lg:flex',
                       !isAuthenticated &&
                         '[&_button]:h-9 [&_button]:rounded-full [&_button]:px-5 [&_button]:text-sm'
                     )}
@@ -316,19 +319,14 @@ export function PublicHeader(props: PublicHeaderProps) {
                   </div>
                 </>
               )}
-            </div>
-
-            {/* Mobile: compact actions + hamburger */}
-            <div className='flex shrink-0 items-center gap-2 lg:hidden'>
-              {showThemeSwitch && <ThemeSwitch />}
               {showAuthButtons && !loading && isAuthenticated && (
-                <ProfileDropdown />
+                <div className='lg:hidden'><ProfileDropdown /></div>
               )}
               <Button
                 type='button'
                 variant='ghost'
                 size='icon'
-                className='size-9'
+                className='size-9 lg:hidden'
                 onClick={() => setMobileOpen((v) => !v)}
                 aria-label={t('Toggle navigation menu')}
                 aria-expanded={mobileOpen}
@@ -364,7 +362,7 @@ export function PublicHeader(props: PublicHeaderProps) {
       <div
         id='public-navigation-overlay'
         className={cn(
-          'fixed inset-0 z-40 bg-[radial-gradient(ellipse_at_18%_80%,rgba(255,215,0,0.09),transparent_40%),radial-gradient(ellipse_at_85%_10%,rgba(120,208,205,0.08),transparent_45%),rgba(12,12,12,0.97)] backdrop-blur-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] lg:pointer-events-none lg:hidden',
+          'public-navigation-overlay fixed inset-0 z-40 backdrop-blur-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] lg:pointer-events-none lg:hidden',
           mobileOpen
             ? 'pointer-events-auto opacity-100'
             : 'pointer-events-none opacity-0'
@@ -375,7 +373,7 @@ export function PublicHeader(props: PublicHeaderProps) {
             {links.map((link, i) => {
               const isActive = pathname === link.href
               const linkClassName = cn(
-                'relative w-fit py-3 text-[clamp(2rem,9vw,3.4rem)] font-medium tracking-tight transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] after:absolute after:right-0 after:bottom-2 after:left-0 after:h-px after:origin-left after:scale-x-0 after:bg-gradient-to-r after:from-[#ffe776] after:to-[#78d0cd] after:transition-transform hover:after:scale-x-100',
+                'relative w-fit py-3 text-[clamp(2rem,9vw,3.4rem)] font-medium tracking-tight transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] after:absolute after:right-0 after:bottom-2 after:left-0 after:h-px after:origin-left after:scale-x-0 after:bg-gradient-to-r after:from-primary after:to-secondary after:transition-transform hover:after:scale-x-100',
                 mobileOpen
                   ? 'translate-y-0 opacity-100'
                   : 'translate-y-4 opacity-0',

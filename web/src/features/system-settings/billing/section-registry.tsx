@@ -135,6 +135,11 @@ const BILLING_SECTIONS = [
       <PaymentSettingsSection
         defaultValues={{
           PayAddress: settings.PayAddress,
+          XunHuPayGateway: settings['payment_setting.xunhupay_gateway'],
+          XunHuPayMode: settings['payment_setting.xunhupay_mode'],
+          XunHuPayPublicURL: settings['payment_setting.xunhupay_public_url'],
+          XunHuPayAppSecret: settings['payment_setting.xunhupay_app_secret'],
+          XunHuPayAppID: settings['payment_setting.xunhupay_app_id'],
           EpayId: settings.EpayId,
           EpayKey: settings.EpayKey,
           EpaySignType: settings['payment_setting.epay_sign_type'],

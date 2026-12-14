@@ -67,6 +67,7 @@ func TestGetAndValidOpenAIImageRequestMultipartStream(t *testing.T) {
 		require.NoError(t, writer.WriteField("model", "gpt-image-1"))
 		require.NoError(t, writer.WriteField("prompt", "edit this image"))
 		require.NoError(t, writer.WriteField("stream", streamValue))
+		require.NoError(t, writer.WriteField("resolution", "4K"))
 		if withImage {
 			part, err := writer.CreateFormFile("image", "input.png")
 			require.NoError(t, err)
@@ -104,6 +105,9 @@ func TestGetAndValidOpenAIImageRequestMultipartStream(t *testing.T) {
 		require.Equal(t, 1, *billing.ImageCount)
 		require.NotContains(t, string(billing.Body), "fake image")
 		require.NotContains(t, string(billing.Body), "edit this image")
+		cost, _, err := billingexpr.RunExprWithRequest(`(param("resolution") == "4K" ? tier("4k", fixed(0.2)) : tier("base", fixed(0.1))) * image_count`, billingexpr.TokenParams{}, billing)
+		require.NoError(t, err)
+		assert.Equal(t, 200000.0, cost)
 	})
 
 	t.Run("invalid stream value is rejected", func(t *testing.T) {
@@ -113,6 +117,29 @@ func TestGetAndValidOpenAIImageRequestMultipartStream(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid stream value")
 	})
+}
+
+func TestImageResolutionBilling(t *testing.T) {
+	for _, tc := range []struct {
+		resolution string
+		cost       float64
+	}{
+		{`"1k"`, 200000},
+		{`"4k"`, 400000},
+		{`4`, 400000},
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		body := `{"model":"image-model","prompt":"a cat","n":2,"resolution":` + tc.resolution + `}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		req, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
+		require.NoError(t, err)
+		input, err := ResolveImageBillingRequestInput(c, &relaycommon.RelayInfo{Request: req}, billingexpr.RequestInput{})
+		require.NoError(t, err)
+		cost, _, err := billingexpr.RunExprWithRequest(`(param("resolution") == "4k" || param("resolution") == 4 ? tier("large", fixed(0.2)) : tier("base", fixed(0.1))) * image_count`, billingexpr.TokenParams{}, input)
+		require.NoError(t, err)
+		assert.Equal(t, tc.cost, cost, tc.resolution)
+	}
 }
 
 // Provider `parameters.n` is still bounded at ingress so a malformed multiplier

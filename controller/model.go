@@ -219,7 +219,7 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 		}, nil
 	}
 
-	group := userGroup
+	group := ratio_setting.MemberRouteGroup(userGroup)
 	if tokenGroup != "" {
 		group = tokenGroup
 	}
@@ -263,7 +263,21 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	models := service.GetGroupsEnabledModels(ownerGroups)
+	var models []string
+	if routing, ok := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting); ok && groups.tokenGroup == "auto" && len(routing.Models) > 0 {
+		models = nil
+		seen := map[string]bool{}
+		for _, group := range ownerGroups {
+			for _, name := range model.GetGroupEnabledModels(group) {
+				if !seen[name] && slices.Contains(service.ModelRouteGroups(c, name, ownerGroups), group) {
+					seen[name] = true
+					models = append(models, name)
+				}
+			}
+		}
+	} else {
+		models = service.GetGroupsEnabledModels(ownerGroups)
+	}
 	for _, modelName := range models {
 		if modelLimitEnable {
 			matchingName := ratio_setting.RoutingMatchModelName(modelName)

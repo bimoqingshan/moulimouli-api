@@ -17,10 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
+import {
+  createServerError,
+  getServerErrorMessage,
+} from '@/lib/server-error-message'
 
 import {
   calculateAmount,
@@ -29,15 +33,17 @@ import {
   calculateWaffoPancakeAmount,
   requestPayment,
   requestStripePayment,
+  requestXunHuPay,
   isApiSuccess,
 } from '../api'
+import { PAYMENT_TYPES } from '../constants'
 import {
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
   submitPaymentForm,
 } from '../lib'
-import type { AmountRequest, AmountResponse } from '../types'
+import type { AmountRequest, AmountResponse, XunHuPayCheckout } from '../types'
 
 // ============================================================================
 // Payment Hook
@@ -74,34 +80,59 @@ export async function requestPaymentAmount(
   }
 
   const response = await calculator({ amount: topupAmount })
-  if (!isApiSuccess(response) || !response.data) {
-    return 0
+  if (!isApiSuccess(response)) {
+    if (
+      response.message === 'error' &&
+      response.data &&
+      !('message_key' in response)
+    ) {
+      throw createServerError(response.data)
+    }
+    throw createServerError(response, i18next.t('Payment request failed'))
   }
-
-  return Number.parseFloat(response.data)
+  const amount = Number(response.data)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error(i18next.t('Payment request failed'))
+  }
+  return amount
 }
 
 export function usePayment() {
   const [amount, setAmount] = useState<number>(0)
   const [calculating, setCalculating] = useState(false)
+  const [checkout, setCheckout] = useState<XunHuPayCheckout | null>(null)
   const [processing, setProcessing] = useState(false)
 
-  // Calculate payment amount
+  const latestQuote = useRef(0)
+  const [quoteError, setQuoteError] = useState('')
+
   const calculatePaymentAmount = useCallback(
     async (topupAmount: number, paymentType: string) => {
+      const request = ++latestQuote.current
+      setQuoteError('')
+      setAmount(0)
+      if (!Number.isSafeInteger(topupAmount) || topupAmount <= 0) {
+        setCalculating(false)
+        return null
+      }
       try {
         setCalculating(true)
         const calculatedAmount = await requestPaymentAmount(
           topupAmount,
           paymentType
         )
+        if (request !== latestQuote.current) return null
         setAmount(calculatedAmount)
         return calculatedAmount
-      } catch {
-        setAmount(0)
-        return 0
+      } catch (error) {
+        if (request === latestQuote.current) {
+          setQuoteError(
+            getServerErrorMessage(error, i18next.t('Payment request failed'))
+          )
+        }
+        return null
       } finally {
-        setCalculating(false)
+        if (request === latestQuote.current) setCalculating(false)
       }
     },
     []
@@ -115,6 +146,20 @@ export function usePayment() {
 
         const isStripe = isStripePayment(paymentType)
         const amount = Math.floor(topupAmount)
+
+        if (paymentType === PAYMENT_TYPES.XUNHUPAY) {
+          const response = await requestXunHuPay(amount)
+          if (!isApiSuccess(response) || !response.data) {
+            handleServerError(response, i18next.t('Payment request failed'))
+            return false
+          }
+          if (response.data.mode === 'redirect') {
+            window.location.assign(response.data.url)
+          } else {
+            setCheckout(response.data)
+          }
+          return true
+        }
 
         const response = isStripe
           ? await requestStripePayment({
@@ -162,7 +207,10 @@ export function usePayment() {
   return {
     amount,
     calculating,
+    quoteError,
     processing,
+    checkout,
+    setCheckout,
     calculatePaymentAmount,
     processPayment,
     setAmount,

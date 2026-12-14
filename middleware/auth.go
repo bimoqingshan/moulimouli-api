@@ -702,7 +702,11 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 	common.SetContextKey(c, constant.ContextKeyTokenGroup, token.Group)
 	common.SetContextKey(c, constant.ContextKeyTokenCrossGroupRetry, token.CrossGroupRetry)
 	if token.AutoGroups != "" {
-		autoGroups, err := token.GetAutoGroups()
+		routing, err := token.Routing()
+		autoGroups := routing.Groups
+		if err == nil && (routing.Strategy != "" || len(routing.Models) > 0) {
+			common.SetContextKey(c, constant.ContextKeyTokenRouting, routing)
+		}
 		if err != nil {
 			common.SysError(common.LogText("failed to parse auto groups for token %d: %v", token.Id, err))
 			autoGroups = []string{}

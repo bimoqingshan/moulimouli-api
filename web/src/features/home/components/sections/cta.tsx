@@ -36,7 +36,7 @@ export function CTA(props: CTAProps) {
   }
 
   return (
-    <section className='pixel-grid relative z-10 px-6 py-20 md:py-26'>
+    <section className='relative z-10 px-6 py-20 md:py-26'>
       <AnimateInView
         className='mx-auto max-w-2xl text-center'
         animation='scale-in'

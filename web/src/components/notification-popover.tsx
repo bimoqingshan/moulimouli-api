@@ -20,6 +20,7 @@ import type { TFunction } from 'i18next'
 import { Bell, Megaphone } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { RichContent } from '@/components/rich-content'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -40,6 +41,8 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { CampaignCards } from '@/features/pricing/components/Campaigns'
+import type { Campaign } from '@/features/pricing/lib/promotion'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -52,7 +55,8 @@ interface AnnouncementItem {
   publishDate?: string | Date
 }
 
-interface NotificationPopoverProps {
+export interface NotificationPopoverProps {
+  campaigns?: Campaign[]
   open: boolean
   onOpenChange: (open: boolean) => void
   unreadCount: number
@@ -213,14 +217,16 @@ function NoticeContent({
 /**
  * Announcements tab content
  */
-function AnnouncementsContent({
+export function AnnouncementsContent({
   announcements,
   loading,
   t,
+  inline = false,
 }: {
   announcements: AnnouncementItem[]
   loading: boolean
   t: TFunction
+  inline?: boolean
 }) {
   if (loading) {
     return (
@@ -238,52 +244,102 @@ function AnnouncementsContent({
     )
   }
 
-  return (
-    <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
-      <div className='flex flex-col'>
-        {announcements.map((item, idx) => {
-          const announcementKey = getAnnouncementRenderKey(item)
-          const publishDate = item.publishDate
-            ? new Date(item.publishDate)
-            : null
-          const relativeTime = publishDate
-            ? getRelativeTime(publishDate, t)
-            : ''
-          const absoluteTime = publishDate
-            ? formatDateTimeObject(publishDate)
-            : ''
+  const list = (
+    <div className={cn('flex flex-col', inline && 'gap-3')}>
+      {announcements.map((item, idx) => {
+        const announcementKey = getAnnouncementRenderKey(item)
+        const publishDate = item.publishDate ? new Date(item.publishDate) : null
+        const relativeTime = publishDate ? getRelativeTime(publishDate, t) : ''
+        const absoluteTime = publishDate
+          ? formatDateTimeObject(publishDate)
+          : ''
 
-          return (
-            <div key={announcementKey}>
-              <div className='py-3'>
-                <div className='flex items-start gap-3'>
-                  <AnnouncementDot type={item.type} />
-                  <div className='flex min-w-0 flex-1 flex-col gap-2'>
-                    <div className='text-sm'>
-                      <RichContent breaks content={item.content || ''} />
-                    </div>
-
-                    {item.extra ? (
-                      <div className='text-muted-foreground text-xs'>
-                        <RichContent breaks content={item.extra} />
-                      </div>
-                    ) : null}
-
-                    {absoluteTime ? (
-                      <div className='text-muted-foreground text-xs'>
-                        {relativeTime ? `${relativeTime} • ` : null}
-                        {absoluteTime}
-                      </div>
-                    ) : null}
+        return (
+          <article
+            key={announcementKey}
+            className={cn(inline && 'bg-card min-w-0 rounded-xl border px-4')}
+          >
+            <div className='py-3'>
+              {inline && (
+                <div className='mb-2 flex min-h-7 flex-wrap items-center justify-between gap-2'>
+                  {idx === 0 ? (
+                    <Badge
+                      variant='secondary'
+                      className='bg-primary/10 text-primary'
+                    >
+                      {t('Latest announcement')}
+                    </Badge>
+                  ) : (
+                    <Badge variant='outline'>{t('Announcements')}</Badge>
+                  )}
+                  <CopyButton
+                    value={[item.content, item.extra]
+                      .filter(Boolean)
+                      .join('\n\n')}
+                    aria-label={t('Copy announcement')}
+                    className='size-7'
+                  />
+                </div>
+              )}
+              <div className='flex items-start gap-3'>
+                <AnnouncementDot type={item.type} />
+                <div className='flex min-w-0 flex-1 flex-col gap-2'>
+                  <div className='text-sm wrap-anywhere'>
+                    <RichContent breaks content={item.content || ''} />
                   </div>
+
+                  {item.extra ? (
+                    <div className='text-muted-foreground text-xs'>
+                      <RichContent breaks content={item.extra} />
+                    </div>
+                  ) : null}
+
+                  {absoluteTime ? (
+                    <div className='text-muted-foreground text-xs'>
+                      {relativeTime ? `${relativeTime} • ` : null}
+                      {absoluteTime}
+                    </div>
+                  ) : null}
                 </div>
               </div>
-              {idx < announcements.length - 1 ? <Separator /> : null}
             </div>
-          )
-        })}
-      </div>
-    </ScrollArea>
+            {!inline && idx < announcements.length - 1 ? <Separator /> : null}
+          </article>
+        )
+      })}
+    </div>
+  )
+  return inline ? (
+    list
+  ) : (
+    <ScrollArea className='h-[min(52vh,28rem)] pr-3'>{list}</ScrollArea>
+  )
+}
+
+export function NotificationBell({
+  unreadCount,
+  className,
+  ...buttonProps
+}: React.ComponentProps<typeof Button> & { unreadCount: number }) {
+  const { t } = useTranslation()
+  return (
+    <Button
+      variant='ghost'
+      size='icon'
+      className={cn('relative size-9', className)}
+      aria-label={t('Notifications')}
+      {...buttonProps}
+    >
+      <Bell className='size-[1.2rem]' />
+      {unreadCount > 0 ? (
+        <Badge
+          variant='destructive'
+          className='absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center px-1 text-[10px] font-semibold tabular-nums'
+        >
+          {unreadCount > 99 ? '99+' : unreadCount}
+        </Badge>
+      ) : null}
+    </Button>
   )
 }
 
@@ -291,6 +347,7 @@ function AnnouncementsContent({
  * Notification popover with Notice and Announcements tabs
  */
 export function NotificationPopover({
+  campaigns,
   open,
   onOpenChange,
   unreadCount,
@@ -306,24 +363,9 @@ export function NotificationPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         render={
-          <Button
-            variant='ghost'
-            size='icon'
-            className={cn('relative size-9', className)}
-            aria-label={t('Notifications')}
-          />
+          <NotificationBell unreadCount={unreadCount} className={className} />
         }
-      >
-        <Bell className='size-[1.2rem]' />
-        {unreadCount > 0 ? (
-          <Badge
-            variant='destructive'
-            className='absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center px-1 text-[10px] font-semibold tabular-nums'
-          >
-            {unreadCount > 99 ? '99+' : unreadCount}
-          </Badge>
-        ) : null}
-      </PopoverTrigger>
+      />
 
       <PopoverContent
         align='end'
@@ -353,6 +395,10 @@ export function NotificationPopover({
           </TabsList>
 
           <TabsContent value='notice' className='mt-2'>
+            <CampaignCards
+              items={campaigns ?? []}
+              onClose={() => onOpenChange(false)}
+            />
             <NoticeContent notice={notice} loading={loading} t={t} />
           </TabsContent>
 

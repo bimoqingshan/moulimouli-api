@@ -9,6 +9,12 @@ import (
 )
 
 type PaymentSetting struct {
+	XunHuPayAppID     string `json:"xunhupay_app_id"`
+	XunHuPayAppSecret string `json:"xunhupay_app_secret"`
+	XunHuPayGateway   string `json:"xunhupay_gateway"`
+	XunHuPayMode      string `json:"xunhupay_mode"`
+	XunHuPayPublicURL string `json:"xunhupay_public_url"`
+
 	AmountOptions  []int           `json:"amount_options"`
 	AmountDiscount map[int]float64 `json:"amount_discount"` // 充值金额对应的折扣，例如 100 元 0.9 表示 100 元充值享受 9 折优惠
 
@@ -37,8 +43,10 @@ const (
 
 // 默认配置
 var paymentSetting = PaymentSetting{
-	AmountOptions:  []int{10, 20, 50, 100, 200, 500},
-	AmountDiscount: map[int]float64{},
+	XunHuPayGateway: "https://api.xunhupay.com",
+	XunHuPayMode:    "qr_code",
+	AmountOptions:   []int{10, 20, 50, 100, 200, 500},
+	AmountDiscount:  map[int]float64{},
 	// 没有保存过签名方式的站点按 MD5 运行，升级后行为不变。
 	EpaySignType: EpaySignTypeMD5,
 }
@@ -93,4 +101,12 @@ func ValidateEpaySignOption(key, value string) error {
 		}
 	}
 	return nil
+}
+
+func ValidXunHuPayGateway(gateway string) bool {
+	switch gateway {
+	case "https://api.xunhupay.com", "https://api.dpweixin.com", "https://api.diypc.com.cn":
+		return true
+	}
+	return false
 }
