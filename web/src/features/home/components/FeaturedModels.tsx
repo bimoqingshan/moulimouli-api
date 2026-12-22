@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import {
@@ -35,6 +36,8 @@ import type { PricingModel } from '@/features/pricing/types'
 import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, formatQuota } from '@/lib/format'
+import { getLobeIcon } from '@/lib/lobe-icon'
+import { resolveModelProvider } from '@/lib/model-provider'
 import {
   getModuleAccessFromStatus,
   isSidebarModuleEnabled,
@@ -42,14 +45,12 @@ import {
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-export function FeaturedModels({
-  models,
-  performance,
-  vendors,
-}: {
+export function FeaturedModels(props: {
   models: PricingModel[]
   performance?: PerfSummaryAllData['data']
   vendors: number
+  priceRate?: number
+  usdExchangeRate?: number
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -57,15 +58,16 @@ export function FeaturedModels({
   const user = useAuthStore((s) => s.auth.user)
   const access = getModuleAccessFromStatus(status, 'pricing')
   const enabled =
-    access.enabled && (!access.requireAuth || !!user) && models.length > 0
+    access.enabled && (!access.requireAuth || !!user) && props.models.length > 0
+
   const changes = useQuery({
     queryKey: ['catalog-updates', `${user?.id}:${user?.group ?? ''}`],
     enabled: enabled && !!user,
     queryFn: async () => requireServerSuccess(await getCatalogUpdates()).data,
     staleTime: 30000,
   })
-  const metrics = performance?.models ?? []
-  const hot = discoveryModels(models, 'hot', metrics, [], [])
+  const metrics = props.performance?.models ?? []
+  const hot = discoveryModels(props.models, 'hot', metrics, [], [])
   const text = hot.find((m) => getModelCategory(m) === 'Text')?.model_name
   const recent = useQuery({
     queryKey: ['featured-ttft', text],
@@ -75,19 +77,20 @@ export function FeaturedModels({
       requireServerSuccess(await getPerfMetrics(text ?? '', 24)).data,
   })
   if (!enabled) return null
+
   const group = recent.data?.groups?.find((g) => g.avg_ttft_ms > 0)
-  const summary = performance?.summary
+  const summary = props.performance?.summary
   const seen = new Set<string>()
   const cards = [
     { label: t('Popular · 24h'), items: hot },
     {
       label: t('Lowest chat cost'),
-      items: discoveryModels(models, 'value', [], [], []),
+      items: discoveryModels(props.models, 'value', [], [], []),
     },
     {
       label: t('New models'),
       items: discoveryModels(
-        models,
+        props.models,
         'new',
         [],
         changes.data?.changes ?? [],
@@ -97,7 +100,7 @@ export function FeaturedModels({
     {
       label: t('Price drops · 7d'),
       items: discoveryModels(
-        models,
+        props.models,
         'drops',
         [],
         changes.data?.changes ?? [],
@@ -106,7 +109,7 @@ export function FeaturedModels({
     },
     {
       label: t('Low latency'),
-      items: discoveryModels(models, 'fast', metrics, [], []),
+      items: discoveryModels(props.models, 'fast', metrics, [], []),
     },
   ]
     .flatMap(({ label, items }) => {
@@ -116,29 +119,57 @@ export function FeaturedModels({
       return [{ model, label }]
     })
     .slice(0, 3)
+
+  const priceOptions =
+    props.priceRate && props.usdExchangeRate
+      ? {
+          tokenUnit: 'M' as const,
+          priceRate: props.priceRate,
+          usdExchangeRate: props.usdExchangeRate,
+        }
+      : undefined
+
   return (
-    <div className='mb-6 space-y-4'>
-      <div className='bg-card flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border px-5 py-4 text-sm tabular-nums'>
-        <span>
-          {t('Online models')} · {formatNumber(models.length, locale)}
-        </span>
-        <span>
-          {t('Providers')} · {formatNumber(vendors, locale)}
-        </span>
-        <span>
-          {t('24h success rate')} ·{' '}
-          {summary ? formatUptimePct(summary.success_rate) : '—'}
-        </span>
-        <span>
-          {t('Latency')} ·{' '}
-          {summary ? formatLatency(summary.avg_latency_ms) : '—'}
-        </span>
-        {group && (
-          <span>
-            {text} · {group.group} · TTFT (24h){' '}
-            {formatLatency(group.avg_ttft_ms)}
+    <div className='mb-5 space-y-4 border-b pb-5'>
+      <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs tabular-nums'>
+        <div className='flex flex-wrap items-center gap-x-5 gap-y-1.5'>
+          <span className='inline-flex items-center gap-1.5'>
+            <span>{t('Online models')}</span>
+            <strong className='text-foreground font-semibold'>
+              {formatNumber(props.models.length, locale)}
+            </strong>
           </span>
-        )}
+          <span className='bg-border hidden h-3 w-px sm:inline-block' />
+          <span className='inline-flex items-center gap-1.5'>
+            <span>{t('Providers')}</span>
+            <strong className='text-foreground font-semibold'>
+              {formatNumber(props.vendors, locale)}
+            </strong>
+          </span>
+          <span className='bg-border hidden h-3 w-px sm:inline-block' />
+          <span className='inline-flex items-center gap-1.5'>
+            <span>{t('24h success rate')}</span>
+            <strong className='text-foreground font-semibold'>
+              {summary ? formatUptimePct(summary.success_rate) : '—'}
+            </strong>
+          </span>
+          <span className='bg-border hidden h-3 w-px sm:inline-block' />
+          <span className='inline-flex items-center gap-1.5'>
+            <span>{t('Latency')}</span>
+            <strong className='text-foreground font-semibold'>
+              {summary ? formatLatency(summary.avg_latency_ms) : '—'}
+            </strong>
+          </span>
+          {group && (
+            <>
+              <span className='bg-border hidden h-3 w-px sm:inline-block' />
+              <span>
+                {text} · {group.group} · TTFT (24h){' '}
+                {formatLatency(group.avg_ttft_ms)}
+              </span>
+            </>
+          )}
+        </div>
         {!user &&
           status?.register_enabled &&
           Number(status.signup_bonus) > 0 && (
@@ -147,52 +178,95 @@ export function FeaturedModels({
             </Button>
           )}
       </div>
+
       {cards.length > 0 && (
-        <div className='grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]'>
-          {cards.map(({ label, model }) => (
-            <article
-              key={model.model_name}
-              className='from-primary/10 to-card flex min-w-0 flex-col gap-3 rounded-2xl border bg-linear-to-br p-5'
-            >
-              <span className='text-muted-foreground text-xs font-medium'>
-                {label}
-              </span>
-              <h3 className='font-semibold wrap-anywhere'>
-                {model.model_name}
-              </h3>
-              <ModelPriceCell model={model} showExpression={false} />
-              {label === t('Lowest chat cost') && (
-                <p className='text-muted-foreground text-xs'>
-                  {t('Per chat: 1,000 input + 500 output tokens')}
-                </p>
-              )}
-              <div className='mt-auto flex flex-wrap gap-2'>
-                <Button
-                  size='sm'
-                  variant='outline'
-                  render={
-                    <Link to='/pricing' search={{ search: model.model_name }} />
-                  }
-                >
-                  {t('View Pricing')}
-                </Button>
-                {getModelCategory(model) === 'Text' &&
-                  isSidebarModuleEnabled('chat', 'playground', status) && (
+        <div className='grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]'>
+          {cards.map(({ label, model }) => {
+            const inferred = resolveModelProvider(model.model_name)
+            const iconKey = model.icon || model.vendor_icon || inferred?.icon
+            const vendorLabel = model.vendor_name || inferred?.name
+            return (
+              <article
+                key={model.model_name}
+                className='bg-muted/35 hover:bg-muted/55 border-border/60 flex min-w-0 flex-col gap-2.5 rounded-xl border p-4 transition-colors'
+              >
+                <div className='flex items-start justify-between gap-2'>
+                  <div className='flex min-w-0 items-center gap-2.5'>
+                    <div className='bg-background/90 border-border/60 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border'>
+                      {iconKey ? (
+                        getLobeIcon(iconKey, 18)
+                      ) : (
+                        <span className='text-xs font-semibold'>
+                          {model.model_name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className='min-w-0'>
+                      <h3 className='truncate text-sm font-semibold'>
+                        {model.model_name}
+                      </h3>
+                      {vendorLabel && (
+                        <p className='text-muted-foreground truncate text-[11px]'>
+                          {vendorLabel}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <Badge variant='secondary' className='shrink-0 text-[11px]'>
+                    {label}
+                  </Badge>
+                </div>
+
+                <div className='text-xs'>
+                  <ModelPriceCell
+                    model={model}
+                    options={priceOptions}
+                    showExpression={false}
+                  />
+                </div>
+
+                <div className='mt-auto flex flex-wrap items-center justify-between gap-2 pt-1'>
+                  {label === t('Lowest chat cost') ? (
+                    <p className='text-muted-foreground text-[11px]'>
+                      {t('Per chat: 1,000 input + 500 output tokens')}
+                    </p>
+                  ) : (
+                    <span />
+                  )}
+                  <div className='flex items-center gap-1.5'>
                     <Button
                       size='sm'
+                      variant='outline'
+                      className='h-7 px-2.5 text-xs'
                       render={
                         <Link
-                          to='/playground'
-                          search={{ model: model.model_name }}
+                          to='/pricing'
+                          search={{ search: model.model_name }}
                         />
                       }
                     >
-                      {t('Try now')}
+                      {t('View Pricing')}
                     </Button>
-                  )}
-              </div>
-            </article>
-          ))}
+                    {getModelCategory(model) === 'Text' &&
+                      isSidebarModuleEnabled('chat', 'playground', status) && (
+                        <Button
+                          size='sm'
+                          className='h-7 px-2.5 text-xs'
+                          render={
+                            <Link
+                              to='/playground'
+                              search={{ model: model.model_name }}
+                            />
+                          }
+                        >
+                          {t('Try now')}
+                        </Button>
+                      )}
+                  </div>
+                </div>
+              </article>
+            )
+          })}
         </div>
       )}
     </div>

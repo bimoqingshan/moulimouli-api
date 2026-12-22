@@ -35,7 +35,12 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
+import {
+  getLocalizedProductName,
+  useProductsConfig,
+} from '@/features/products/api'
 import { HeaderLogo } from './header-logo'
+import { ProductsNavDropdown } from './products-nav-dropdown'
 
 const AUTH_PROMPT_SECONDS = 5
 
@@ -73,7 +78,12 @@ export function PublicHeader(props: PublicHeaderProps) {
     showNotifications = true,
   } = props
 
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const productsQuery = useProductsConfig()
+  const navLang = i18n.resolvedLanguage || i18n.language
+  const mobileProducts = (productsQuery.data?.products ?? [])
+    .filter((item) => item.enabled)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
   const navigate = useNavigate()
   const [scrolled, setScrolled] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -239,29 +249,26 @@ export function PublicHeader(props: PublicHeaderProps) {
 
             {/* Desktop nav */}
             <div className='hidden min-w-0 shrink-0 items-center gap-1 lg:flex'>
-              {links.map((link) => {
+              {links.map((link, index) => {
                 const isActive = pathname === link.href
-                if (link.external) {
-                  return (
-                    <a
-                      key={`${link.title}:${link.href}`}
-                      href={link.href}
-                      title={t(link.title)}
-                      target='_blank'
-                      rel='noopener noreferrer'
-                      aria-disabled={link.disabled}
-                      tabIndex={link.disabled ? -1 : undefined}
-                      onClick={(event) => handleNavLinkClick(event, link)}
-                      className={cn(
-                        'text-muted-foreground hover:text-foreground shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-sm font-normal transition-colors duration-200',
-                        link.disabled && 'pointer-events-none opacity-50'
-                      )}
-                    >
-                      {t(link.title)}
-                    </a>
-                  )
-                }
-                return (
+                const item = link.external ? (
+                  <a
+                    key={`${link.title}:${link.href}`}
+                    href={link.href}
+                    title={t(link.title)}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    aria-disabled={link.disabled}
+                    tabIndex={link.disabled ? -1 : undefined}
+                    onClick={(event) => handleNavLinkClick(event, link)}
+                    className={cn(
+                      'text-muted-foreground hover:text-foreground shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-sm font-normal transition-colors duration-200',
+                      link.disabled && 'pointer-events-none opacity-50'
+                    )}
+                  >
+                    {t(link.title)}
+                  </a>
+                ) : (
                   <Link
                     key={`${link.title}:${link.href}`}
                     to={link.href}
@@ -279,7 +286,17 @@ export function PublicHeader(props: PublicHeaderProps) {
                     {t(link.title)}
                   </Link>
                 )
+                if (index === 0) {
+                  return (
+                    <div key={`${link.title}:${link.href}`} className='flex items-center gap-1'>
+                      {item}
+                      <ProductsNavDropdown pathname={pathname} />
+                    </div>
+                  )
+                }
+                return item
               })}
+              {links.length === 0 && <ProductsNavDropdown pathname={pathname} />}
 
             </div>
 
@@ -415,6 +432,48 @@ export function PublicHeader(props: PublicHeaderProps) {
                 </Link>
               )
             })}
+            <div className='mt-6 border-t border-border/50 pt-4'>
+              <p className='text-muted-foreground mb-2 text-xs font-medium tracking-wider uppercase'>
+                {t('Products')}
+              </p>
+              <div className='flex flex-col gap-2'>
+                {mobileProducts.map((product) => {
+                  const route = product.route?.trim()
+                  if (route) {
+                    return (
+                      <Link
+                        key={product.id}
+                        to={route as '/'}
+                        onClick={() => setMobileOpen(false)}
+                        className='text-foreground/90 hover:text-foreground text-lg font-medium'
+                      >
+                        {getLocalizedProductName(product, navLang)}
+                      </Link>
+                    )
+                  }
+                  if (!product.externalUrl) return null
+                  return (
+                    <a
+                      key={product.id}
+                      href={product.externalUrl}
+                      target='_blank'
+                      rel='noopener noreferrer'
+                      onClick={() => setMobileOpen(false)}
+                      className='text-foreground/90 hover:text-foreground text-lg font-medium'
+                    >
+                      {getLocalizedProductName(product, navLang)}
+                    </a>
+                  )
+                })}
+                <Link
+                  to={'/products' as '/'}
+                  onClick={() => setMobileOpen(false)}
+                  className='text-muted-foreground hover:text-foreground text-sm font-medium'
+                >
+                  {t('View all products')}
+                </Link>
+              </div>
+            </div>
           </nav>
 
           <div

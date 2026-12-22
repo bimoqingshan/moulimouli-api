@@ -74,6 +74,7 @@ const MODEL_PROVIDER_RULES: readonly ModelProviderRule[] = [
       'openai/',
       'openai.',
       'gpt-',
+      'gpt-image',
       'chatgpt-',
       'codex-',
       'dall-e-',
@@ -89,6 +90,7 @@ const MODEL_PROVIDER_RULES: readonly ModelProviderRule[] = [
       'babbage-',
       'computer-use-preview',
       'sora',
+      'yingce-image',
     ],
     pattern: /(?:^|[/.:])(?:o(?:1|3|4)(?=$|[-.:])|tts-)/,
   },
@@ -125,7 +127,7 @@ const MODEL_PROVIDER_RULES: readonly ModelProviderRule[] = [
     keywords: ['qwen', 'qwq-', 'qvq-', 'tongyi', 'gte-'],
     pattern: /(?:^|[/.:])(?:text-embedding-v\d+|gui-plus|z-image)(?:$|[-_.:])/,
   },
-  { name: 'Wan', icon: 'Wan', pattern: /(?:^|[/.:])wan(?:x?\d|[-_])/ },
+  { name: 'Wan', icon: 'Wan', pattern: /(?:^|[/.:])(?:wan(?:x?\d|[-_])|happywan)/ },
   { name: 'Moonshot', icon: 'Moonshot.Color', keywords: ['moonshot', 'kimi-'] },
   {
     name: 'MiniMax',
@@ -136,7 +138,15 @@ const MODEL_PROVIDER_RULES: readonly ModelProviderRule[] = [
   {
     name: 'Doubao',
     icon: 'Doubao.Color',
-    keywords: ['doubao', 'volcengine', 'seedance', 'seedream', 'seed-1-'],
+    keywords: [
+      'doubao',
+      'volcengine',
+      'seedance',
+      'seedream',
+      'seed-1-',
+      'seed-audio',
+      'enhance-video',
+    ],
   },
   {
     name: 'Zhipu',
@@ -202,8 +212,8 @@ const MODEL_PROVIDER_RULES: readonly ModelProviderRule[] = [
   { name: 'BAAI', icon: 'BAAI', keywords: ['baai/', 'bge-'] },
   {
     name: 'Black Forest Labs',
-    icon: 'Bfl',
-    keywords: ['black-forest-labs', 'flux.'],
+    icon: 'Flux',
+    keywords: ['black-forest-labs', 'flux.', 'flux-'],
   },
   {
     name: 'Microsoft',

@@ -38,6 +38,7 @@ import {
 
 import { queryXunHuPay, isApiSuccess } from './api'
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
+import { ProductQuotaTransferCard } from './components/product-quota-transfer-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
@@ -427,6 +428,7 @@ export function Wallet(props: WalletProps) {
             </div>
 
             {topupInfo?.payment_compliance_confirmed && <ReferralBenefits />}
+            <ProductQuotaTransferCard onTransferComplete={fetchUser} />
             <AffiliateRewardsCard
               user={user}
               affiliateLink={affiliateLink}

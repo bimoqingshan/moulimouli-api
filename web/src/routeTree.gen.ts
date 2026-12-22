@@ -30,14 +30,21 @@ import { Route as AuthenticatedChat2linkRouteImport } from './routes/_authentica
 import { Route as AuthenticatedSmartRoutingRouteImport } from './routes/_authenticated/smart-routing'
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
 import { Route as AboutIndexRouteImport } from './routes/about/index'
+import { Route as AuthDeepLinkRouteImport } from './routes/auth/deep-link'
+import { Route as AuthHandoffRouteImport } from './routes/auth/handoff'
+import { Route as AuthOidcRouteImport } from './routes/auth/oidc'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
 import { Route as PricingIndexRouteImport } from './routes/pricing/index'
+import { Route as ProductsIndexRouteImport } from './routes/products/index'
+import { Route as ProductsAigcRouteImport } from './routes/products/aigc'
+import { Route as ProductsDesktopRouteImport } from './routes/products/desktop'
 import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
 import { Route as authUserResetRouteImport } from './routes/(auth)/user/reset'
 import { Route as AuthenticatedChannelsIndexRouteImport } from './routes/_authenticated/channels/index'
 import { Route as AuthenticatedChatChatIdRouteImport } from './routes/_authenticated/chat/$chatId'
+import { Route as AuthenticatedClientManagementIndexRouteImport } from './routes/_authenticated/client-management/index'
 import { Route as AuthenticatedDashboardIndexRouteImport } from './routes/_authenticated/dashboard/index'
 import { Route as AuthenticatedDashboardSectionRouteImport } from './routes/_authenticated/dashboard/$section'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
@@ -182,6 +189,21 @@ const AboutIndexRoute = AboutIndexRouteImport.update({
   path: '/about/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthDeepLinkRoute = AuthDeepLinkRouteImport.update({
+  id: '/auth/deep-link',
+  path: '/auth/deep-link',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthHandoffRoute = AuthHandoffRouteImport.update({
+  id: '/auth/handoff',
+  path: '/auth/handoff',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthOidcRoute = AuthOidcRouteImport.update({
+  id: '/auth/oidc',
+  path: '/auth/oidc',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsIndexRoute = DocsIndexRouteImport.update({
   id: '/docs/',
   path: '/docs/',
@@ -195,6 +217,21 @@ const OauthProviderRoute = OauthProviderRouteImport.update({
 const PricingIndexRoute = PricingIndexRouteImport.update({
   id: '/pricing/',
   path: '/pricing/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProductsIndexRoute = ProductsIndexRouteImport.update({
+  id: '/products/',
+  path: '/products/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProductsAigcRoute = ProductsAigcRouteImport.update({
+  id: '/products/aigc',
+  path: '/products/aigc',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProductsDesktopRoute = ProductsDesktopRouteImport.update({
+  id: '/products/desktop',
+  path: '/products/desktop',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RankingsIndexRoute = RankingsIndexRouteImport.update({
@@ -223,6 +260,12 @@ const AuthenticatedChatChatIdRoute = AuthenticatedChatChatIdRouteImport.update({
   path: '/chat/$chatId',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedClientManagementIndexRoute =
+  AuthenticatedClientManagementIndexRouteImport.update({
+    id: '/client-management/',
+    path: '/client-management/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedDashboardIndexRoute =
   AuthenticatedDashboardIndexRouteImport.update({
     id: '/dashboard/',
@@ -468,10 +511,16 @@ export interface FileRoutesByFullPath {
   '/503': typeof errors503Route
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/smart-routing': typeof AuthenticatedSmartRoutingRoute
+  '/auth/deep-link': typeof AuthDeepLinkRoute
+  '/auth/handoff': typeof AuthHandoffRoute
+  '/auth/oidc': typeof AuthOidcRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/products/aigc': typeof ProductsAigcRoute
+  '/products/desktop': typeof ProductsDesktopRoute
   '/about/': typeof AboutIndexRoute
   '/docs/': typeof DocsIndexRoute
   '/pricing/': typeof PricingIndexRoute
+  '/products/': typeof ProductsIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
   '/user/reset': typeof authUserResetRoute
@@ -482,6 +531,7 @@ export interface FileRoutesByFullPath {
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
+  '/client-management/': typeof AuthenticatedClientManagementIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/keys/': typeof AuthenticatedKeysIndexRoute
   '/models/': typeof AuthenticatedModelsIndexRoute
@@ -534,10 +584,16 @@ export interface FileRoutesByTo {
   '/503': typeof errors503Route
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/smart-routing': typeof AuthenticatedSmartRoutingRoute
+  '/auth/deep-link': typeof AuthDeepLinkRoute
+  '/auth/handoff': typeof AuthHandoffRoute
+  '/auth/oidc': typeof AuthOidcRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/products/aigc': typeof ProductsAigcRoute
+  '/products/desktop': typeof ProductsDesktopRoute
   '/about': typeof AboutIndexRoute
   '/docs': typeof DocsIndexRoute
   '/pricing': typeof PricingIndexRoute
+  '/products': typeof ProductsIndexRoute
   '/rankings': typeof RankingsIndexRoute
   '/setup': typeof SetupIndexRoute
   '/user/reset': typeof authUserResetRoute
@@ -548,6 +604,7 @@ export interface FileRoutesByTo {
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
+  '/client-management': typeof AuthenticatedClientManagementIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
   '/keys': typeof AuthenticatedKeysIndexRoute
   '/models': typeof AuthenticatedModelsIndexRoute
@@ -604,10 +661,16 @@ export interface FileRoutesById {
   '/(errors)/503': typeof errors503Route
   '/_authenticated/chat2link': typeof AuthenticatedChat2linkRoute
   '/_authenticated/smart-routing': typeof AuthenticatedSmartRoutingRoute
+  '/auth/deep-link': typeof AuthDeepLinkRoute
+  '/auth/handoff': typeof AuthHandoffRoute
+  '/auth/oidc': typeof AuthOidcRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/products/aigc': typeof ProductsAigcRoute
+  '/products/desktop': typeof ProductsDesktopRoute
   '/about/': typeof AboutIndexRoute
   '/docs/': typeof DocsIndexRoute
   '/pricing/': typeof PricingIndexRoute
+  '/products/': typeof ProductsIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/setup/': typeof SetupIndexRoute
   '/(auth)/user/reset': typeof authUserResetRoute
@@ -618,6 +681,7 @@ export interface FileRoutesById {
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
+  '/_authenticated/client-management/': typeof AuthenticatedClientManagementIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/_authenticated/keys/': typeof AuthenticatedKeysIndexRoute
   '/_authenticated/models/': typeof AuthenticatedModelsIndexRoute
@@ -673,10 +737,16 @@ export interface FileRouteTypes {
     | '/503'
     | '/chat2link'
     | '/smart-routing'
+    | '/auth/deep-link'
+    | '/auth/handoff'
+    | '/auth/oidc'
     | '/oauth/$provider'
+    | '/products/aigc'
+    | '/products/desktop'
     | '/about/'
     | '/docs/'
     | '/pricing/'
+    | '/products/'
     | '/rankings/'
     | '/setup/'
     | '/user/reset'
@@ -687,6 +757,7 @@ export interface FileRouteTypes {
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/channels/'
+    | '/client-management/'
     | '/dashboard/'
     | '/keys/'
     | '/models/'
@@ -739,10 +810,16 @@ export interface FileRouteTypes {
     | '/503'
     | '/chat2link'
     | '/smart-routing'
+    | '/auth/deep-link'
+    | '/auth/handoff'
+    | '/auth/oidc'
     | '/oauth/$provider'
+    | '/products/aigc'
+    | '/products/desktop'
     | '/about'
     | '/docs'
     | '/pricing'
+    | '/products'
     | '/rankings'
     | '/setup'
     | '/user/reset'
@@ -753,6 +830,7 @@ export interface FileRouteTypes {
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/channels'
+    | '/client-management'
     | '/dashboard'
     | '/keys'
     | '/models'
@@ -808,10 +886,16 @@ export interface FileRouteTypes {
     | '/(errors)/503'
     | '/_authenticated/chat2link'
     | '/_authenticated/smart-routing'
+    | '/auth/deep-link'
+    | '/auth/handoff'
+    | '/auth/oidc'
     | '/oauth/$provider'
+    | '/products/aigc'
+    | '/products/desktop'
     | '/about/'
     | '/docs/'
     | '/pricing/'
+    | '/products/'
     | '/rankings/'
     | '/setup/'
     | '/(auth)/user/reset'
@@ -822,6 +906,7 @@ export interface FileRouteTypes {
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
     | '/_authenticated/channels/'
+    | '/_authenticated/client-management/'
     | '/_authenticated/dashboard/'
     | '/_authenticated/keys/'
     | '/_authenticated/models/'
@@ -868,10 +953,16 @@ export interface RootRouteChildren {
   errors404Route: typeof errors404Route
   errors500Route: typeof errors500Route
   errors503Route: typeof errors503Route
+  AuthDeepLinkRoute: typeof AuthDeepLinkRoute
+  AuthHandoffRoute: typeof AuthHandoffRoute
+  AuthOidcRoute: typeof AuthOidcRoute
   OauthProviderRoute: typeof OauthProviderRoute
+  ProductsAigcRoute: typeof ProductsAigcRoute
+  ProductsDesktopRoute: typeof ProductsDesktopRoute
   AboutIndexRoute: typeof AboutIndexRoute
   DocsIndexRoute: typeof DocsIndexRoute
   PricingIndexRoute: typeof PricingIndexRoute
+  ProductsIndexRoute: typeof ProductsIndexRoute
   RankingsIndexRoute: typeof RankingsIndexRoute
   SetupIndexRoute: typeof SetupIndexRoute
   PricingModelIdIndexRoute: typeof PricingModelIdIndexRoute
@@ -1026,6 +1117,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AboutIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth/deep-link': {
+      id: '/auth/deep-link'
+      path: '/auth/deep-link'
+      fullPath: '/auth/deep-link'
+      preLoaderRoute: typeof AuthDeepLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/handoff': {
+      id: '/auth/handoff'
+      path: '/auth/handoff'
+      fullPath: '/auth/handoff'
+      preLoaderRoute: typeof AuthHandoffRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/oidc': {
+      id: '/auth/oidc'
+      path: '/auth/oidc'
+      fullPath: '/auth/oidc'
+      preLoaderRoute: typeof AuthOidcRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs/': {
       id: '/docs/'
       path: '/docs'
@@ -1045,6 +1157,27 @@ declare module '@tanstack/react-router' {
       path: '/pricing'
       fullPath: '/pricing/'
       preLoaderRoute: typeof PricingIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/products/': {
+      id: '/products/'
+      path: '/products'
+      fullPath: '/products/'
+      preLoaderRoute: typeof ProductsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/products/aigc': {
+      id: '/products/aigc'
+      path: '/products/aigc'
+      fullPath: '/products/aigc'
+      preLoaderRoute: typeof ProductsAigcRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/products/desktop': {
+      id: '/products/desktop'
+      path: '/products/desktop'
+      fullPath: '/products/desktop'
+      preLoaderRoute: typeof ProductsDesktopRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/rankings/': {
@@ -1080,6 +1213,13 @@ declare module '@tanstack/react-router' {
       path: '/chat/$chatId'
       fullPath: '/chat/$chatId'
       preLoaderRoute: typeof AuthenticatedChatChatIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/client-management/': {
+      id: '/_authenticated/client-management/'
+      path: '/client-management'
+      fullPath: '/client-management/'
+      preLoaderRoute: typeof AuthenticatedClientManagementIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/dashboard/': {
@@ -1451,6 +1591,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
   AuthenticatedUsageLogsAuditRoute: typeof AuthenticatedUsageLogsAuditRoute
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
+  AuthenticatedClientManagementIndexRoute: typeof AuthenticatedClientManagementIndexRoute
   AuthenticatedDashboardIndexRoute: typeof AuthenticatedDashboardIndexRoute
   AuthenticatedKeysIndexRoute: typeof AuthenticatedKeysIndexRoute
   AuthenticatedModelsIndexRoute: typeof AuthenticatedModelsIndexRoute
@@ -1480,6 +1621,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedUsageLogsSectionRoute: AuthenticatedUsageLogsSectionRoute,
   AuthenticatedUsageLogsAuditRoute: AuthenticatedUsageLogsAuditRoute,
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,
+  AuthenticatedClientManagementIndexRoute:
+    AuthenticatedClientManagementIndexRoute,
   AuthenticatedDashboardIndexRoute: AuthenticatedDashboardIndexRoute,
   AuthenticatedKeysIndexRoute: AuthenticatedKeysIndexRoute,
   AuthenticatedModelsIndexRoute: AuthenticatedModelsIndexRoute,
@@ -1514,10 +1657,16 @@ const rootRouteChildren: RootRouteChildren = {
   errors404Route: errors404Route,
   errors500Route: errors500Route,
   errors503Route: errors503Route,
+  AuthDeepLinkRoute: AuthDeepLinkRoute,
+  AuthHandoffRoute: AuthHandoffRoute,
+  AuthOidcRoute: AuthOidcRoute,
   OauthProviderRoute: OauthProviderRoute,
+  ProductsAigcRoute: ProductsAigcRoute,
+  ProductsDesktopRoute: ProductsDesktopRoute,
   AboutIndexRoute: AboutIndexRoute,
   DocsIndexRoute: DocsIndexRoute,
   PricingIndexRoute: PricingIndexRoute,
+  ProductsIndexRoute: ProductsIndexRoute,
   RankingsIndexRoute: RankingsIndexRoute,
   SetupIndexRoute: SetupIndexRoute,
   PricingModelIdIndexRoute: PricingModelIdIndexRoute,

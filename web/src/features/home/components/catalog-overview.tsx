@@ -42,11 +42,12 @@ import type { PricingModel } from '@/features/pricing/types'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { resolveModelProvider } from '@/lib/model-provider'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { FeaturedModels } from './FeaturedModels'
 
-const FEATURED_VENDOR_COUNT = 8
+const FEATURED_VENDOR_COUNT = 12
 const TOP_MODEL_COUNT = 5
 const STATUS_SAMPLE_LIMIT = 24
 const RECENT_MODEL_BATCH_SIZE = 50
@@ -160,11 +161,6 @@ export function CatalogOverview() {
   return (
     <section id='model-overview' className='relative overflow-hidden'>
       <div className='relative mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 md:py-20 lg:px-8'>
-        <FeaturedModels
-          models={models}
-          performance={performanceQuery.data}
-          vendors={vendors.length}
-        />
         <div className='mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end'>
           <div>
             <h2 className='text-2xl font-semibold tracking-tight sm:text-3xl'>
@@ -186,6 +182,13 @@ export function CatalogOverview() {
           </Button>
         </div>
         <div className='pixel-glass relative overflow-hidden rounded-2xl border p-5 shadow-xl sm:p-7'>
+          <FeaturedModels
+            models={models}
+            performance={performanceQuery.data}
+            vendors={vendors.length}
+            priceRate={priceRate}
+            usdExchangeRate={usdExchangeRate}
+          />
           <div className='mb-5 flex items-center justify-between border-b pb-4'>
             <div>
               <p className='text-xs font-semibold tracking-wide'>
@@ -250,7 +253,18 @@ export function CatalogOverview() {
                           Number.isFinite(modelSuccessRate) &&
                           modelSuccessRate >= 0 &&
                           modelSuccessRate <= 100
-                        const iconKey = model.icon || model.vendor_icon
+                        const inferredProvider =
+                          !model.icon || !model.vendor_name
+                            ? resolveModelProvider(model.model_name)
+                            : null
+                        const iconKey =
+                          model.icon ||
+                          model.vendor_icon ||
+                          inferredProvider?.icon
+                        const providerLabel =
+                          model.vendor_name ||
+                          inferredProvider?.name ||
+                          t('Connected provider')
                         return (
                           <div
                             key={model.model_name}
@@ -262,7 +276,7 @@ export function CatalogOverview() {
                                   getLobeIcon(iconKey, 20)
                                 ) : (
                                   <span className='text-sm font-semibold'>
-                                    {model.model_name.slice(0, 1)}
+                                    {model.model_name.slice(0, 1).toUpperCase()}
                                   </span>
                                 )}
                               </div>
@@ -271,7 +285,7 @@ export function CatalogOverview() {
                                   {model.model_name}
                                 </p>
                                 <p className='text-muted-foreground mt-0.5 truncate text-xs'>
-                                  {model.vendor_name || t('Connected provider')}
+                                  {providerLabel}
                                 </p>
                               </div>
                             </div>
@@ -373,8 +387,8 @@ export function CatalogOverview() {
             <span>{t('No data shown as —')}</span>
           </div>
         </div>
-        <div id='catalog' className='mt-10'>
-          <div className='grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8'>
+        <div id='catalog' className='mt-8'>
+          <div className='grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6'>
             {vendors.slice(0, FEATURED_VENDOR_COUNT).map((vendor) => {
               const icon = vendor.icon ? getLobeIcon(vendor.icon, 24) : null
               return (

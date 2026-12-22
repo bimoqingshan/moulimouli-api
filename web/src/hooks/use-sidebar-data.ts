@@ -27,6 +27,7 @@ import {
   LayoutDashboard,
   ListTodo,
   MessageSquare,
+  MonitorSmartphone,
   PlugZap,
   Radio,
   Route,
@@ -163,6 +164,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Subscriptions'),
             url: '/subscriptions',
             icon: CreditCard,
+          },
+          {
+            title: t('Client Management'),
+            url: '/client-management',
+            icon: MonitorSmartphone,
           },
           {
             title: t('System Info'),

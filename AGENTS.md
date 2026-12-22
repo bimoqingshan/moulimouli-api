@@ -6,6 +6,15 @@ Keep replies to what the task needs; leave out unrequested asides and suggestion
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.
 
+## MouliMouli Fork Conventions
+
+This fork (`moulimouli-api`) serves as MouliMouli's unified commercial backend, web portal, and AI gateway (`MouliMouli` / `MouliMouli Desktop` / `MouliMouli Cloud`, default provider key `moulimouli-cloud`).
+
+- Keep all client-product integration isolated inside `client_v1_*` files (minimal 1-line registrations in `model/main.go` and `router/main.go`, plus SSE hooks in `model/subscription.go`) to preserve clean upstream New API merges.
+- Keep user-facing product/desktop pages and the admin `/client-management` UI branded as `MouliMouli` (never introduce `Astravia` or `MaoMao` in visible UI copy), while preserving `astravia://oauth/callback` in the OAuth redirect allowlist for desktop protocol compatibility.
+- Sync every new frontend i18n key across all seven locale files (`en`, `zh`, `zh-TW`, `fr`, `ru`, `ja`, `vi`).
+- Consult `docs/moulimouli-workspace-map.md` for full dual-repo paths, brand boundaries, isolated file list, endpoints, and cross-repo verification commands.
+
 ## Tech Stack
 
 - **Backend**: Go 1.26 for the root module and `tokenkit/`, Go 1.25.1 for `relaykit/` and `pluginkit/` (see each module’s `go.mod`), Gin web framework, GORM v2 ORM

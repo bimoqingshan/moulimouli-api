@@ -652,6 +652,7 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 	if upgradeGroup != "" && logUserId > 0 {
 		refreshSubscriptionUserGroupCache(logUserId, common.LogText("subscription payment completion"))
 	}
+	NotifyClientV1SubscriptionChanged(logUserId)
 	if logUserId > 0 {
 		RecordLog(logUserId, LogTypeTopup, common.NewMessage("Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}", map[string]any{
 			"plan":   logPlanTitle,
@@ -750,8 +751,10 @@ func AdminBindSubscription(userId int, planId int, sourceNote string) (*common.M
 	}
 	if groupChanged {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription creation"))
+		NotifyClientV1SubscriptionChanged(userId)
 		return common.NewMessage("User group will be upgraded to {{group}}", map[string]any{"group": plan.UpgradeGroup}), nil
 	}
+	NotifyClientV1SubscriptionChanged(userId)
 	return nil, nil
 }
 
@@ -855,6 +858,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 	if upgradeGroup != "" {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("subscription balance purchase"))
 	}
+	NotifyClientV1SubscriptionChanged(userId)
 	RecordLog(userId, LogTypeTopup, common.NewMessage("Subscription purchased with balance, plan: {{plan}}, payment amount: {{amount}}, quota deducted: {{quota}}", map[string]any{
 		"plan":   logPlanTitle,
 		"amount": fmt.Sprintf("%.2f", logMoney),
@@ -981,6 +985,7 @@ func AdminInvalidateUserSubscription(userSubscriptionId int) (*common.Message, e
 	if cacheGroup != "" && userId > 0 {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription update"))
 	}
+	NotifyClientV1SubscriptionChanged(userId)
 	if downgradeGroup != "" {
 		return common.NewMessage("User group will be reverted to {{group}}", map[string]any{"group": downgradeGroup}), nil
 	}
@@ -1022,6 +1027,7 @@ func AdminDeleteUserSubscription(userSubscriptionId int) (*common.Message, error
 	if cacheGroup != "" && userId > 0 {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription deletion"))
 	}
+	NotifyClientV1SubscriptionChanged(userId)
 	if downgradeGroup != "" {
 		return common.NewMessage("User group will be reverted to {{group}}", map[string]any{"group": downgradeGroup}), nil
 	}
@@ -1124,6 +1130,7 @@ func AdminResetUserSubscriptionsByPlan(userId int, planId int, advanceResetTime 
 	if err != nil {
 		return nil, err
 	}
+	NotifyClientV1SubscriptionChanged(userId)
 	return result, nil
 }
 

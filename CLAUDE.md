@@ -4,3 +4,4 @@ At the start of every session and every new task, before planning, coding, revie
 
 - If the task touches `web/`, also Read `web/AGENTS.md` before editing frontend files.
 - If the task touches billing as defined under **Billing rules (mandatory read gate)** in `AGENTS.md`, also Read `.agents/rules/billing.md` in full before planning or editing. Tasks outside that definition may skip it.
+- For MouliMouli Desktop integration, `/api/v1/*` client protocol, `/llm/v1/*` relay bridge, and dual-repo paths, see `docs/moulimouli-workspace-map.md`.
