@@ -62,7 +62,7 @@ export function DataTableView<TData>(props: DataTableViewProps<TData>) {
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-lg border',
+        'border-border/50 bg-card/35 overflow-hidden rounded-2xl border',
         props.containerClassName
       )}
       {...props.containerProps}

@@ -17,8 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
+import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { MouliBrandLogo } from '@/components/brand'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSystemConfig } from '@/hooks/use-system-config'
 
@@ -31,31 +34,50 @@ export function AuthLayout({ children }: AuthLayoutProps) {
   const { systemName, logo, loading } = useSystemConfig()
 
   return (
-    <div className='relative grid h-svh max-w-none'>
+    <div className='orbis-dot-grid relative grid min-h-svh max-w-none'>
+      <div
+        aria-hidden='true'
+        className='pointer-events-none fixed inset-0 bg-black/[0.04] backdrop-blur-sm dark:bg-black/55'
+      />
       <Link
         to='/'
-        className='absolute top-4 left-4 z-10 flex items-center gap-2 transition-opacity hover:opacity-80 sm:top-8 sm:left-8'
+        className='absolute top-5 left-5 z-10 flex items-center gap-2.5 transition-opacity hover:opacity-80 sm:top-8 sm:left-8'
       >
-        <div className='relative h-8 w-8'>
+        <div className='relative flex size-8 items-center justify-center'>
           {loading ? (
-            <Skeleton className='absolute inset-0 rounded-full' />
+            <Skeleton className='absolute inset-0 rounded-lg' />
           ) : (
-            <img
+            <MouliBrandLogo
               src={logo}
-              alt={t('Logo')}
-              className='h-8 w-8 rounded-full object-cover'
+              alt={systemName || t('Logo')}
+              className='size-full rounded-lg object-contain'
             />
           )}
         </div>
         {loading ? (
-          <Skeleton className='h-6 w-24' />
+          <Skeleton className='h-5 w-24' />
         ) : (
-          <h1 className='text-xl font-medium'>{systemName}</h1>
+          <span className='text-foreground text-lg font-semibold tracking-tight'>
+            {systemName}
+          </span>
         )}
       </Link>
-      <div className='container flex items-center pt-16 sm:pt-0'>
-        <div className='pixel-glass mx-auto flex w-full flex-col justify-center space-y-2 rounded-xl border px-4 py-8 sm:w-[480px] sm:p-8'>
-          {children}
+      <div className='relative z-10 container flex items-center justify-center px-4 py-20'>
+        <div className='border-border/80 bg-card/95 relative mx-auto flex w-full max-w-[440px] flex-col justify-center overflow-hidden rounded-[22px] border px-6 py-7 shadow-[0_24px_80px_-16px_rgba(0,0,0,0.4)] ring-1 ring-black/5 backdrop-blur-2xl sm:p-8 dark:bg-[#111114]/95 dark:shadow-[0_28px_90px_-12px_rgba(0,0,0,0.85)] dark:ring-white/10'>
+          <div
+            aria-hidden='true'
+            className='pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(ellipse_70%_100%_at_50%_0%,var(--brand-accent-wash),transparent_72%)]'
+          />
+          <Button
+            variant='ghost'
+            size='icon-sm'
+            aria-label={t('Close')}
+            className='text-muted-foreground hover:text-foreground absolute top-3.5 right-3.5 z-10 rounded-full'
+            render={<Link to='/' />}
+          >
+            <X className='size-4' />
+          </Button>
+          <div className='relative w-full'>{children}</div>
         </div>
       </div>
     </div>

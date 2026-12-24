@@ -293,7 +293,12 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   let resetButton: ReactNode = null
   if (hasSearch) {
     resetButton = (
-      <Button variant='outline' onClick={handleReset} disabled={!isFiltered}>
+      <Button
+        variant='outline'
+        className='rounded-full px-4'
+        onClick={handleReset}
+        disabled={!isFiltered}
+      >
         {t('Reset')}
       </Button>
     )
@@ -302,7 +307,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
       <Button
         variant='ghost'
         onClick={handleReset}
-        className='text-muted-foreground hover:text-foreground gap-1 px-2'
+        className='text-muted-foreground hover:text-foreground gap-1 rounded-full px-3'
       >
         {t('Reset')}
         <Cross2Icon />
@@ -311,7 +316,11 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   }
 
   const searchButton = hasSearch ? (
-    <Button onClick={props.onSearch} disabled={props.searchLoading}>
+    <Button
+      className='rounded-full px-4'
+      onClick={props.onSearch}
+      disabled={props.searchLoading}
+    >
       {props.searchLoading && <Loader2 className='animate-spin' />}
       {t('Search')}
     </Button>
@@ -376,7 +385,12 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
 
   if (hasLeftActions) {
     return (
-      <div className={cn('flex flex-col gap-2', props.className)}>
+      <div
+        className={cn(
+          'border-border/60 bg-card/60 flex flex-col gap-2.5 rounded-2xl border p-3',
+          props.className
+        )}
+      >
         <div className='flex flex-wrap items-center gap-2 sm:gap-3'>
           {props.customSearch !== undefined ? props.customSearch : searchInput}
           {props.additionalSearch}
@@ -409,7 +423,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2 sm:gap-3',
+        'border-border/60 bg-card/60 flex flex-wrap items-center gap-2 rounded-2xl border p-3 sm:gap-3',
         props.className
       )}
     >

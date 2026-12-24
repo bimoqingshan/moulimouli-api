@@ -270,3 +270,92 @@ func TestGetAndValidOpenAIImageRequestNBounds(t *testing.T) {
 		require.Contains(t, err.Error(), boundErr)
 	})
 }
+
+func TestOpenAIImageLayerDecompositionValidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("json preserves layer_decomposition and options on marshal", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(`{
+			"model":"gpt-image-2",
+			"image":"https://cdn.example/poster.png",
+			"size":"auto",
+			"layer_decomposition":true,
+			"layer_decomposition_options":{"max_images":12,"text_recognition":true}
+		}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+
+		req, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
+		require.NoError(t, err)
+		require.NotNil(t, req.LayerDecomposition)
+		assert.True(t, *req.LayerDecomposition)
+
+		encoded, err := common.Marshal(*req)
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, common.Unmarshal(encoded, &decoded))
+		assert.Equal(t, true, decoded["layer_decomposition"])
+		assert.Equal(t, map[string]any{"max_images": float64(12), "text_recognition": true}, decoded["layer_decomposition_options"])
+	})
+
+	t.Run("multipart parses layer_decomposition fields", func(t *testing.T) {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		require.NoError(t, writer.WriteField("model", "gpt-image-2"))
+		require.NoError(t, writer.WriteField("layer_decomposition", "true"))
+		require.NoError(t, writer.WriteField("layer_decomposition_options", `{"max_images":8,"text_recognition":false}`))
+		require.NoError(t, writer.Close())
+
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", &body)
+		c.Request.Header.Set("Content-Type", writer.FormDataContentType())
+
+		req, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesEdits)
+		require.NoError(t, err)
+		require.NotNil(t, req.LayerDecomposition)
+		assert.True(t, *req.LayerDecomposition)
+		assert.NotEmpty(t, req.LayerDecompositionOptions)
+	})
+
+	invalidCases := []struct {
+		name    string
+		body    string
+		wantErr string
+	}{
+		{
+			name:    "max_images below 2",
+			body:    `{"model":"gpt-image-2","layer_decomposition":true,"layer_decomposition_options":{"max_images":1}}`,
+			wantErr: "layer_decomposition_options.max_images must be an integer between 2 and 128",
+		},
+		{
+			name:    "max_images above 128",
+			body:    `{"model":"gpt-image-2","layer_decomposition":true,"layer_decomposition_options":{"max_images":129}}`,
+			wantErr: "layer_decomposition_options.max_images must be an integer between 2 and 128",
+		},
+		{
+			name:    "non-object layer_decomposition_options",
+			body:    `{"model":"gpt-image-2","layer_decomposition":true,"layer_decomposition_options":[]}`,
+			wantErr: "layer_decomposition_options must be an object",
+		},
+		{
+			name:    "non-boolean text_recognition",
+			body:    `{"model":"gpt-image-2","layer_decomposition":true,"layer_decomposition_options":{"text_recognition":"yes"}}`,
+			wantErr: "invalid layer_decomposition_options",
+		},
+		{
+			name:    "non-boolean layer_decomposition",
+			body:    `{"model":"gpt-image-2","layer_decomposition":"yes"}`,
+			wantErr: "layer_decomposition",
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(tc.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			_, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}

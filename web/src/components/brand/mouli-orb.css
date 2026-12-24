@@ -1,0 +1,265 @@
+/* MouliMouli brand orb & logo mark animations (adapted from moulimouli-canvas). */
+.mouli-logo-mark__eyes {
+  transform-origin: 50px 79.94px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mouli-logo-mark--animated:hover .mouli-logo-mark__eyes {
+    animation: mouli-orb-blink 360ms ease-in-out 1;
+  }
+}
+
+.mouli-orb {
+  --mouli-orb-bg-top: #ffffff;
+  --mouli-orb-bg-bottom: #eceef4;
+  --mouli-orb-border: rgba(20, 20, 24, 0.14);
+  --mouli-orb-inner-sheen: rgba(255, 255, 255, 0.85);
+  --mouli-orb-mascot: #141418;
+  --mouli-orb-ambient: 0.28;
+  display: inline-block;
+  flex: 0 0 auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.dark .mouli-orb {
+  --mouli-orb-bg-top: #23242c;
+  --mouli-orb-bg-bottom: #111217;
+  --mouli-orb-border: rgba(255, 255, 255, 0.14);
+  --mouli-orb-inner-sheen: rgba(255, 255, 255, 0.14);
+  --mouli-orb-mascot: #f4f4f5;
+  --mouli-orb-ambient: 0.36;
+}
+
+.mouli-orb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.mouli-orb-shell {
+  stroke: var(--mouli-orb-border);
+  stroke-width: 1.1;
+}
+
+.mouli-orb-sheen {
+  fill: none;
+  stroke: var(--mouli-orb-inner-sheen);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+
+.mouli-orb-ambient-ring {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: var(--mouli-orb-ambient);
+  transform-origin: 32px 32px;
+}
+
+.mouli-orb-work-ring {
+  fill: none;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-dasharray: 46 36 22 78;
+  opacity: 0;
+  transform-origin: 32px 32px;
+  transition: opacity 220ms ease;
+}
+
+.mouli-orb-done-ring {
+  fill: none;
+  stroke-width: 2.2;
+  opacity: 0;
+  transform-origin: 32px 32px;
+  transition: opacity 220ms ease;
+}
+
+.mouli-orb-mascot {
+  color: var(--mouli-orb-mascot);
+  transform-origin: 32px 33px;
+}
+
+.mouli-orb-eyes {
+  transform-origin: 50px 79.94px;
+}
+
+.mouli-orb-play {
+  opacity: 0;
+  transform-origin: 50px 79.9px;
+}
+
+.mouli-orb-smile {
+  opacity: 0;
+  transform-origin: 50px 79.9px;
+}
+
+.mouli-orb-spark {
+  opacity: 0;
+  transform-origin: 51px 14px;
+}
+
+.mouli-orb.is-work .mouli-orb-ambient-ring {
+  opacity: 0.12;
+}
+
+.mouli-orb.is-work .mouli-orb-work-ring {
+  opacity: 1;
+}
+
+.mouli-orb.is-work .mouli-orb-eyes {
+  opacity: 0;
+}
+
+.mouli-orb.is-work .mouli-orb-play {
+  opacity: 1;
+}
+
+.mouli-orb.is-done .mouli-orb-done-ring {
+  opacity: 0.92;
+}
+
+.mouli-orb.is-done .mouli-orb-eyes {
+  opacity: 0;
+}
+
+.mouli-orb.is-done .mouli-orb-smile {
+  opacity: 1;
+}
+
+.mouli-orb.is-done .mouli-orb-spark {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mouli-orb.is-idle .mouli-orb-mascot {
+    animation: mouli-orb-breathe 3.6s ease-in-out infinite;
+  }
+
+  .mouli-orb.is-idle .mouli-orb-ambient-ring {
+    animation: mouli-orb-spin 16s linear infinite;
+  }
+
+  .mouli-orb.is-idle .mouli-orb-eyes {
+    animation: mouli-orb-blink 4.4s ease-in-out infinite;
+  }
+
+  .mouli-orb.is-work .mouli-orb-work-ring {
+    animation: mouli-orb-spin 2.2s linear infinite;
+  }
+
+  .mouli-orb.is-work .mouli-orb-mascot {
+    animation: mouli-orb-work-bob 1.25s ease-in-out infinite;
+  }
+
+  .mouli-orb.is-work .mouli-orb-play {
+    animation: mouli-orb-play-pulse 1.25s ease-in-out infinite;
+  }
+
+  .mouli-orb.is-done .mouli-orb-mascot {
+    animation: mouli-orb-done-hop 0.72s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+
+  .mouli-orb.is-done .mouli-orb-done-ring {
+    animation: mouli-orb-done-pulse 1.8s ease-in-out infinite;
+  }
+
+  .mouli-orb.is-done .mouli-orb-spark {
+    animation: mouli-orb-sparkle 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes mouli-orb-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1.2px) scale(1.03);
+  }
+}
+
+@keyframes mouli-orb-blink {
+  0%,
+  84%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  89% {
+    transform: scaleY(0.14);
+  }
+}
+
+@keyframes mouli-orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mouli-orb-work-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  25% {
+    transform: translateY(-1.6px) rotate(-3deg) scale(1.03, 0.98);
+  }
+  50% {
+    transform: translateY(0.4px) rotate(0deg) scale(0.98, 1.02);
+  }
+  75% {
+    transform: translateY(-1.4px) rotate(3deg) scale(1.03, 0.98);
+  }
+}
+
+@keyframes mouli-orb-play-pulse {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes mouli-orb-done-hop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  38% {
+    transform: translateY(-3.2px) scale(0.96, 1.06);
+  }
+  72% {
+    transform: translateY(0.6px) scale(1.04, 0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mouli-orb-done-pulse {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.58;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes mouli-orb-sparkle {
+  0%,
+  100% {
+    opacity: 0.95;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.76) rotate(20deg);
+  }
+}

@@ -58,10 +58,17 @@ import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
+type SignUpFormProps = React.HTMLAttributes<HTMLFormElement> & {
+  onSuccess?: () => void
+  onSwitchToSignIn?: () => void
+}
+
 export function SignUpForm({
   className,
+  onSuccess,
+  onSwitchToSignIn,
   ...props
-}: React.HTMLAttributes<HTMLFormElement>) {
+}: SignUpFormProps) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
@@ -168,8 +175,14 @@ export function SignUpForm({
       })
 
       if (res?.success) {
+        form.setValue('password', '')
+        form.setValue('confirmPassword', '')
         toast.success(t('Account created! Please sign in'))
-        redirectToLogin()
+        if (onSwitchToSignIn) {
+          onSwitchToSignIn()
+        } else {
+          redirectToLogin()
+        }
       } else {
         handleServerError(createServerError(res, t('Failed to create account')))
       }
@@ -217,6 +230,7 @@ export function SignUpForm({
         if (await handleLoginResult(res.data)) {
           toast.success(t('Signed in via WeChat'))
         }
+        onSuccess?.()
       } else {
         handleServerError(createServerError(res, t('Login failed')))
       }
@@ -253,7 +267,17 @@ export function SignUpForm({
             <FormItem>
               <FormLabel>{t('Username')}</FormLabel>
               <FormControl>
-                <Input placeholder={t('Enter your username')} {...field} />
+                <Input
+                  autoComplete='username'
+                  autoCapitalize='none'
+                  autoCorrect='off'
+                  spellCheck={false}
+                  enterKeyHint='next'
+                  required
+                  className='h-10 rounded-xl'
+                  placeholder={t('Enter your username')}
+                  {...field}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -271,6 +295,9 @@ export function SignUpForm({
                 <PasswordInput
                   placeholder={t('Enter password (8–128 characters)')}
                   autoComplete='new-password'
+                  enterKeyHint='next'
+                  required
+                  className='[&_input]:h-10 [&_input]:rounded-xl'
                   {...field}
                 />
               </FormControl>
@@ -294,6 +321,9 @@ export function SignUpForm({
                 <PasswordInput
                   placeholder={t('Confirm password')}
                   autoComplete='new-password'
+                  enterKeyHint='done'
+                  required
+                  className='[&_input]:h-10 [&_input]:rounded-xl'
                   {...field}
                 />
               </FormControl>
@@ -324,6 +354,11 @@ export function SignUpForm({
                     <Input
                       placeholder={t('name@example.com')}
                       type='email'
+                      autoComplete='email'
+                      spellCheck={false}
+                      enterKeyHint='next'
+                      required
+                      className='h-10 rounded-xl'
                       {...field}
                     />
                   </FormControl>
@@ -371,7 +406,7 @@ export function SignUpForm({
         {/* Submit Button */}
         <Button
           type='submit'
-          className='mt-2 w-full justify-center gap-2'
+          className='mt-1 h-10 w-full justify-center gap-2 rounded-full font-medium'
           disabled={
             isLoading || (requiresLegalConsent && !agreedToLegal) || !bot.ready
           }

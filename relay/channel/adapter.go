@@ -101,6 +101,10 @@ type OpenAIVideoConverter interface {
 	ConvertToOpenAIVideo(originTask *model.Task) ([]byte, error)
 }
 
+type OpenAIMusicConverter interface {
+	ConvertToOpenAIMusic(originTask *model.Task) ([]byte, error)
+}
+
 type TaskArtifact = hosttypes.TaskArtifact
 
 type TaskArtifactClientRequest struct {

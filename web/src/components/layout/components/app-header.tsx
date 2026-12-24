@@ -16,17 +16,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link, useLocation } from '@tanstack/react-router'
+import { ChevronRight } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+
 import { ConfigDrawer } from '@/components/config-drawer'
+import { CustomerServiceButton } from '@/components/customer-service-button'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { CatalogNotifications } from '@/features/pricing/components/CatalogNotifications'
 import { SystemUpdateAction } from '@/features/system-update/system-update-action'
 import { useNotifications } from '@/hooks/use-notifications'
+import { useSidebarView } from '@/hooks/use-sidebar-view'
+import { useStatus } from '@/hooks/use-status'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
+import { getModuleAccessFromStatus } from '@/lib/nav-modules'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
-import type { TopNavLink } from '../types'
+import { checkIsActive } from '../lib/url-utils'
+import type { NavGroup, TopNavLink } from '../types'
 import { Header } from './header'
 import { SystemBrand } from './system-brand'
 import { TopNav } from './top-nav'
@@ -83,6 +92,11 @@ type AppHeaderProps = {
    */
   showNotifications?: boolean
   /**
+   * Whether to show contact support button
+   * @default true
+   */
+  showCustomerService?: boolean
+  /**
    * Whether to show config drawer
    * @default true
    */
@@ -94,6 +108,26 @@ type AppHeaderProps = {
   showProfileDropdown?: boolean
 }
 
+function findActiveBreadcrumb(
+  groups: NavGroup[],
+  href: string
+): { group: string; page: string } | null {
+  for (const group of groups) {
+    for (const item of group.items) {
+      if (item.items) {
+        for (const sub of item.items) {
+          if (checkIsActive(href, sub)) {
+            return { group: group.title, page: sub.title }
+          }
+        }
+      } else if (checkIsActive(href, item)) {
+        return { group: group.title, page: item.title }
+      }
+    }
+  }
+  return null
+}
+
 export function AppHeader({
   navLinks = defaultTopNavLinks,
   showTopNav = true,
@@ -101,9 +135,17 @@ export function AppHeader({
   showSearch = true,
   rightContent,
   showNotifications = true,
+  showCustomerService = true,
   showConfigDrawer = true,
   showProfileDropdown = true,
 }: AppHeaderProps) {
+  const { t } = useTranslation()
+  const { status } = useStatus()
+  const canViewPricing = getModuleAccessFromStatus(status, 'pricing').enabled
+  const { navGroups } = useSidebarView()
+  const href = useLocation({ select: (location) => location.href })
+  const breadcrumb = findActiveBreadcrumb(navGroups, href)
+
   // Prioritize dynamically generated links from backend
   const dynamicLinks = useTopNavLinks()
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
@@ -113,8 +155,31 @@ export function AppHeader({
 
   return (
     <Header>
-      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1'>
-        <SystemBrand variant='inline' />
+      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-2'>
+        <div className='md:hidden'>
+          <SystemBrand variant='inline' />
+        </div>
+        {breadcrumb ? (
+          <nav
+            aria-label={t('Breadcrumb')}
+            className='hidden min-w-0 items-center gap-1.5 text-sm md:flex'
+          >
+            <span className='text-muted-foreground truncate'>
+              {breadcrumb.group}
+            </span>
+            <ChevronRight
+              className='text-muted-foreground/50 size-3.5 shrink-0'
+              aria-hidden='true'
+            />
+            <span className='text-foreground truncate font-medium'>
+              {breadcrumb.page}
+            </span>
+          </nav>
+        ) : (
+          <div className='hidden md:block'>
+            <SystemBrand variant='inline' />
+          </div>
+        )}
         <SystemUpdateAction presentation='version' />
       </div>
 
@@ -144,9 +209,25 @@ export function AppHeader({
               loading={notifications.loading}
             />
           )}
+          {showCustomerService && <CustomerServiceButton />}
           <LanguageSwitcher />
           {showConfigDrawer && <ConfigDrawer />}
-          {showProfileDropdown && <ProfileDropdown />}
+          {canViewPricing && showProfileDropdown ? (
+            <div className='border-border/80 bg-secondary/75 hidden items-center gap-2 rounded-full border py-1 pr-1.5 pl-3 sm:flex'>
+              <Link
+                to='/pricing'
+                className='text-foreground hover:text-foreground/80 text-xs font-medium transition-colors'
+              >
+                {t('Model Square')}
+              </Link>
+              <ProfileDropdown />
+            </div>
+          ) : null}
+          {showProfileDropdown && (
+            <div className={canViewPricing ? 'sm:hidden' : undefined}>
+              <ProfileDropdown />
+            </div>
+          )}
         </div>
       )}
     </Header>

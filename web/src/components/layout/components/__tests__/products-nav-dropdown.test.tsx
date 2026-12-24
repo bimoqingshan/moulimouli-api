@@ -124,7 +124,7 @@ describe('ProductsNavDropdown', () => {
     renderDropdown()
     await user.click(screen.getByRole('button', { name: /Products/i }))
 
-    expect(await screen.findByText('MouliMouli Desktop')).toBeInTheDocument()
+    expect(await screen.findByText('MouliMouli Agent')).toBeInTheDocument()
     expect(screen.getByText('MouliMouli AIGC')).toBeInTheDocument()
     expect(screen.getByText('Coming Soon')).toBeInTheDocument()
     expect(screen.queryByText('API Gateway')).not.toBeInTheDocument()

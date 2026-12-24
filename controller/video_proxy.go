@@ -132,6 +132,80 @@ func VideoProxy(c *gin.Context) {
 	}
 }
 
+func MusicProxy(c *gin.Context) {
+	taskID := c.Param("task_id")
+	if taskID == "" {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "task_id is required")
+		return
+	}
+	index := 0
+	if rawIndex := strings.TrimSpace(c.Query("index")); rawIndex != "" {
+		parsed, err := strconv.Atoi(rawIndex)
+		if err != nil || parsed < 0 {
+			videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "index must be a non-negative integer")
+			return
+		}
+		index = parsed
+	}
+	task, exists, err := getTaskForArtifactRequest(c, taskID)
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("Failed to query task %s: %s", taskID, err.Error()))
+		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to query task")
+		return
+	}
+	if !exists || task == nil {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
+		return
+	}
+	if task.Status != model.TaskStatusSuccess {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error",
+			fmt.Sprintf("Task is not completed yet, current status: %s", task.Status))
+		return
+	}
+	if !taskHasPluginExecution(task) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Music artifact not found")
+		return
+	}
+	artifacts, projectionErr := projectTaskArtifacts(task)
+	if projectionErr != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to project plugin music for task %s", taskID))
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Music artifact not found")
+		return
+	}
+	audioArtifacts := make([]relaychannel.TaskArtifact, 0, len(artifacts))
+	for _, artifact := range artifacts {
+		if artifact.Type == "audio" {
+			audioArtifacts = append(audioArtifacts, artifact)
+		}
+	}
+	if index >= len(audioArtifacts) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Music artifact index not found")
+		return
+	}
+	adaptor, adaptorErr := initTaskArtifactAdaptor(task)
+	if adaptorErr != nil {
+		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to load music plugin")
+		return
+	}
+	provider, ok := adaptor.(relaychannel.TaskContentRequestProvider)
+	if !ok {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Music artifact content provider unavailable")
+		return
+	}
+	descriptor, err := provider.BuildContentRequest(c.Request.Context(), task, audioArtifacts[index].Key, relaychannel.TaskArtifactClientRequest{
+		Method:  c.Request.Method,
+		Headers: taskArtifactClientHeaders(c.Request.Header),
+	})
+	if err != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to resolve plugin music content for task %s: %v", taskID, err))
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Music artifact content unavailable")
+		return
+	}
+	if err := proxyTaskMedia(c, task, descriptor); err != nil {
+		writeTaskMediaProxyError(c, err)
+	}
+}
+
 func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.TaskContentRequest) error {
 	if descriptor == nil {
 		return &taskMediaProxyError{

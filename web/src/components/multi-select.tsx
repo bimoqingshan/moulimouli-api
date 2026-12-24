@@ -52,6 +52,11 @@ export type Option = {
    * Decorative only: it never changes the accessible name.
    */
   icon?: React.ReactNode
+  /**
+   * Optional category used to show filter pills at the top of the dropdown
+   * when multiple categories exist.
+   */
+  category?: string
 }
 
 interface MultiSelectProps {
@@ -61,6 +66,8 @@ interface MultiSelectProps {
   placeholder?: string
   className?: string
   allowCreate?: boolean
+  /** Preferred display ordering for category filter pills. */
+  categoryOrder?: readonly string[]
   /**
    * Label shown for the "create" item in the dropdown.
    * Supports the `{{value}}` placeholder which is replaced with the typed input.
@@ -134,6 +141,7 @@ export function MultiSelect(props: MultiSelectProps) {
   const [inputValue, setInputValue] = React.useState('')
   const [open, setOpen] = React.useState(false)
   const [expanded, setExpanded] = React.useState(false)
+  const [activeCategory, setActiveCategory] = React.useState('all')
 
   const selectedSet = React.useMemo(
     () => new Set(props.selected),
@@ -180,19 +188,59 @@ export function MultiSelect(props: MultiSelectProps) {
     trimmedInput.length > 0 &&
     !inputMatchesExisting
 
-  // We expose all known option values + every currently selected value to Base
-  // UI's items list. This way Base UI filters them by the search query and the
-  // user can still see the chip labels mapped correctly.
+  const availableCategories = React.useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const option of props.options) {
+      if (!option.category) continue
+      counts.set(option.category, (counts.get(option.category) ?? 0) + 1)
+    }
+    const order = props.categoryOrder ?? []
+    const orderedKeys = [...counts.keys()].sort((a, b) => {
+      const ia = order.indexOf(a)
+      const ib = order.indexOf(b)
+      if (ia !== -1 && ib !== -1) return ia - ib
+      if (ia !== -1) return -1
+      if (ib !== -1) return 1
+      return a.localeCompare(b)
+    })
+    return orderedKeys.map((category) => ({
+      category,
+      count: counts.get(category) ?? 0,
+    }))
+  }, [props.categoryOrder, props.options])
+
+  // We expose filtered option values + every currently selected value to Base
+  // UI's items list. When a category tab is active, keep selected values so
+  // chips continue to resolve labels properly.
   const items = React.useMemo(() => {
-    const set = new Set<string>(props.options.map((option) => option.value))
-    for (const value of props.selected) {
-      set.add(value)
+    const set = new Set<string>()
+    for (const option of props.options) {
+      if (
+        availableCategories.length > 1 &&
+        activeCategory !== 'all' &&
+        option.category !== activeCategory
+      ) {
+        continue
+      }
+      set.add(option.value)
     }
     if (canCreate) {
       set.add(trimmedInput)
     }
+    if (activeCategory === 'all' || availableCategories.length <= 1) {
+      for (const value of props.selected) {
+        set.add(value)
+      }
+    }
     return [...set]
-  }, [props.options, props.selected, canCreate, trimmedInput])
+  }, [
+    activeCategory,
+    availableCategories.length,
+    canCreate,
+    props.options,
+    props.selected,
+    trimmedInput,
+  ])
 
   const addValues = React.useCallback(
     (values: string[]) => {
@@ -417,6 +465,39 @@ export function MultiSelect(props: MultiSelectProps) {
       </ComboboxChips>
 
       <ComboboxContent anchor={chipsAnchorRef}>
+        {availableCategories.length > 1 && (
+          <div className='border-border/50 hover-scrollbar flex gap-1 overflow-x-auto border-b px-2 py-1.5'>
+            <button
+              type='button'
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => setActiveCategory('all')}
+              className={cn(
+                'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                activeCategory === 'all'
+                  ? 'bg-secondary text-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t('All')} · {props.options.length}
+            </button>
+            {availableCategories.map(({ category, count }) => (
+              <button
+                key={category}
+                type='button'
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => setActiveCategory(category)}
+                className={cn(
+                  'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                  activeCategory === category
+                    ? 'bg-secondary text-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {t(category)} · {count}
+              </button>
+            ))}
+          </div>
+        )}
         <ComboboxList>
           <ComboboxCollection>
             {(item: string) => {

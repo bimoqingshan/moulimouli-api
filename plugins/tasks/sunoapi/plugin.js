@@ -30,7 +30,7 @@ export const meta = {
       description: { en: "Generate songs or lyrics", zh: "生成歌曲或歌词" },
     },
   },
-  protocols: [{ name: "openai_responses", supports: ["stream", "sync", "background"] }],
+  protocols: [{ name: "openai_responses", supports: ["stream", "sync", "background"] }, "openai_music"],
   routes: [
     { method: "POST", path: "/suno/submit/:action", type: "submit", decode: "decodeSubmit", render: "renderSubmit" },
     { method: "POST", path: "/suno/fetch", type: "dynamic", decode: "decodeBatch", render: "renderTasks" },
@@ -315,6 +315,56 @@ export const protocols = {
     },
     renderFinal: function (ctx, task) {
       return { output: [{ type: "message", status: "completed", role: "assistant", content: responseContent(ctx, task) }], metadata: { vendor: "sunoapi" } };
+    },
+  },
+  openai_music: {
+    decodeRequest: function (ctx) {
+      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
+      const req = ctx.body.value;
+      if (!req || typeof req !== "object" || Array.isArray(req)) throw new Error("request body must be an object");
+      const declared = trimmed(ctx.upstreamModel || ctx.model).toLowerCase();
+      if (declared !== "suno_music" && declared !== "suno_lyrics") throw new Error("model must be suno_music or suno_lyrics");
+      const requestBody = Object.assign({}, req.metadata && typeof req.metadata === "object" && !Array.isArray(req.metadata) ? req.metadata : {});
+      if (declared === "suno_lyrics") {
+        requestBody.prompt = trimmed(req.prompt || req.lyrics || requestBody.prompt);
+        if (!requestBody.prompt) throw new Error("prompt is required");
+        return { kind: "submit", model: ctx.model, action: "LYRICS", requestBody: requestBody };
+      }
+      if (typeof req.instrumental === "boolean") requestBody.make_instrumental = req.instrumental;
+      const lyrics = trimmed(req.lyrics);
+      const style = trimmed(req.style);
+      const title = trimmed(req.title);
+      const prompt = trimmed(req.prompt);
+      if (lyrics) {
+        requestBody.prompt = lyrics;
+        if (style) requestBody.tags = style;
+        if (title) requestBody.title = title;
+      } else {
+        requestBody.gpt_description_prompt = prompt || requestBody.gpt_description_prompt;
+        if (style && !requestBody.tags) requestBody.tags = style;
+        if (title && !requestBody.title) requestBody.title = title;
+      }
+      if (!trimmed(requestBody.gpt_description_prompt) && !trimmed(requestBody.prompt)) throw new Error("prompt or lyrics is required");
+      return { kind: "submit", model: ctx.model, action: "MUSIC", requestBody: requestBody };
+    },
+    render: function (ctx, task) {
+      const songs = artifactData(task);
+      const output = {};
+      if (task.status === "SUCCESS") {
+        output.data = songs.map(function (song, index) {
+          const item = { index: index, audio_url: "/v1/music/" + encodeURIComponent(task.task_id) + "/content?index=" + index };
+          if (trimmed(song && (song.clip_id || song.id))) item.id = trimmed(song.clip_id || song.id);
+          if (trimmed(song && song.title)) item.title = trimmed(song.title);
+          if (trimmed(song && song.image_url)) item.image_url = trimmed(song.image_url);
+          if (song && typeof song.duration === "number" && Number.isFinite(song.duration)) item.duration = song.duration;
+          if (trimmed(song && (song.prompt || song.text))) item.lyrics = trimmed(song.prompt || song.text);
+          return item;
+        });
+      }
+      if (task.status === "FAILURE") {
+        output.error = { code: "music_generation_failed", message: task.fail_reason || "music generation failed" };
+      }
+      return output;
     },
   },
 };

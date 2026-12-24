@@ -16,10 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { MouliBrandLogo } from '@/components/brand'
+import { CustomerServiceButton } from '@/components/customer-service-button'
 import { Dialog } from '@/components/dialog'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ProfileDropdown } from '@/components/profile-dropdown'
@@ -28,9 +30,11 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CatalogNotifications } from '@/features/pricing/components/CatalogNotifications'
 import { useNotifications } from '@/hooks/use-notifications'
+import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { cn } from '@/lib/utils'
+import { useAuthModalStore } from '@/stores/auth-modal-store'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
@@ -39,7 +43,6 @@ import {
   getLocalizedProductName,
   useProductsConfig,
 } from '@/features/products/api'
-import { HeaderLogo } from './header-logo'
 import { ProductsNavDropdown } from './products-nav-dropdown'
 
 const AUTH_PROMPT_SECONDS = 5
@@ -63,6 +66,7 @@ export interface PublicHeaderProps {
   showNavigation?: boolean
   showAuthButtons?: boolean
   showNotifications?: boolean
+  showCustomerService?: boolean
   className?: string
 }
 
@@ -76,6 +80,7 @@ export function PublicHeader(props: PublicHeaderProps) {
     homeUrl = '/',
     showAuthButtons = true,
     showNotifications = true,
+    showCustomerService = true,
   } = props
 
   const { t, i18n } = useTranslation()
@@ -84,7 +89,10 @@ export function PublicHeader(props: PublicHeaderProps) {
   const mobileProducts = (productsQuery.data?.products ?? [])
     .filter((item) => item.enabled)
     .sort((a, b) => a.sortOrder - b.sortOrder)
-  const navigate = useNavigate()
+  const openAuthModal = useAuthModalStore((state) => state.openAuthModal)
+  const { status } = useStatus()
+  const allowSignUp =
+    !status?.self_use_mode_enabled && status?.register_enabled !== false
   const [scrolled, setScrolled] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [authPromptTarget, setAuthPromptTarget] =
@@ -109,8 +117,9 @@ export function PublicHeader(props: PublicHeaderProps) {
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
   let logoContent: ReactNode = (
-    <HeaderLogo
+    <MouliBrandLogo
       src={systemLogo}
+      alt={displaySiteName}
       loading={loading}
       logoLoaded={logoLoaded}
       className='size-full rounded-lg object-contain'
@@ -119,20 +128,53 @@ export function PublicHeader(props: PublicHeaderProps) {
   if (customLogo) logoContent = customLogo
   if (loading) logoContent = <Skeleton className='size-full rounded-lg' />
 
-  let authContent = (
+  let authContent = allowSignUp ? (
+    <div className='flex items-center gap-1.5'>
+      <Button
+        type='button'
+        variant='ghost'
+        size='sm'
+        className='text-muted-foreground hover:text-foreground h-9 rounded-full px-4 text-sm font-medium'
+        onClick={() => openAuthModal('sign-in')}
+      >
+        {t('Sign in')}
+      </Button>
+      <Button
+        type='button'
+        size='sm'
+        className='bg-primary text-primary-foreground hover:bg-primary/90 h-9 rounded-full px-5 text-sm font-medium'
+        onClick={() => openAuthModal('sign-up')}
+      >
+        {t('Get Started')}
+      </Button>
+    </div>
+  ) : (
     <Button
+      type='button'
       size='sm'
-      className='h-9 rounded-full bg-white px-5 text-sm font-medium text-[#0c0c0c] hover:bg-white/90'
-      render={<Link to='/sign-up' />}
+      className='bg-primary text-primary-foreground hover:bg-primary/90 h-9 rounded-full px-5 text-sm font-medium'
+      onClick={() => openAuthModal('sign-in')}
     >
-      {t('Get Started')}
+      {t('Sign in')}
     </Button>
   )
-  if (isAuthenticated) authContent = <ProfileDropdown />
-  if (loading) authContent = <Skeleton className='h-8 w-20 rounded-lg' />
+  if (isAuthenticated) {
+    authContent = (
+      <div className='border-border/80 bg-secondary/75 flex items-center gap-2 rounded-full border py-1 pr-1.5 pl-3.5'>
+        <Link
+          to='/dashboard'
+          className='text-foreground hover:text-foreground/80 text-xs font-medium transition-colors'
+        >
+          {t('Console')}
+        </Link>
+        <ProfileDropdown />
+      </div>
+    )
+  }
+  if (loading) authContent = <Skeleton className='h-8 w-20 rounded-full' />
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY >= window.innerHeight)
+    const onScroll = () => setScrolled(window.scrollY >= 24)
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
@@ -155,14 +197,14 @@ export function PublicHeader(props: PublicHeaderProps) {
     const timeoutId = window.setTimeout(() => {
       const redirect = authPromptTarget.href
       setAuthPromptTarget(null)
-      navigate({ to: '/sign-in', search: { redirect } })
+      openAuthModal('sign-in', redirect)
     }, AUTH_PROMPT_SECONDS * 1000)
 
     return () => {
       window.clearInterval(intervalId)
       window.clearTimeout(timeoutId)
     }
-  }, [authPromptTarget, navigate])
+  }, [authPromptTarget, openAuthModal])
 
   const closeAuthPrompt = useCallback(() => {
     setAuthPromptTarget(null)
@@ -172,8 +214,8 @@ export function PublicHeader(props: PublicHeaderProps) {
   const navigateToSignIn = useCallback(() => {
     const redirect = authPromptTarget?.href || '/'
     setAuthPromptTarget(null)
-    navigate({ to: '/sign-in', search: { redirect } })
-  }, [authPromptTarget?.href, navigate])
+    openAuthModal('sign-in', redirect)
+  }, [authPromptTarget?.href, openAuthModal])
 
   const handleNavLinkClick = useCallback(
     (
@@ -208,34 +250,27 @@ export function PublicHeader(props: PublicHeaderProps) {
 
   return (
     <>
-      <header className='pointer-events-none fixed inset-x-0 top-0 z-50'>
-        <div
-          className={cn(
-            'pointer-events-auto mx-auto motion-reduce:transition-none transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]',
-            scrolled
-              ? 'max-w-[62rem] px-3 pt-3'
-              : 'max-w-[90rem] px-4 pt-3 md:px-8'
-          )}
-        >
-          <nav
-            className={cn(
-              'flex items-center justify-between gap-2 motion-reduce:transition-none transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]',
-              scrolled
-                ? 'pixel-glass h-12 rounded-full border border-border/50 pr-8 pl-5'
-                : 'h-14 rounded-none border-0 bg-none px-3 pl-5 shadow-none backdrop-blur-none'
-            )}
-          >
+      <header
+        className={cn(
+          'fixed inset-x-0 top-0 z-50 transition-colors duration-300 motion-reduce:transition-none',
+          scrolled
+            ? 'orbis-glass border-border/70 border-b'
+            : 'border-b border-transparent bg-transparent'
+        )}
+      >
+        <div className='mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8'>
+          <nav className='flex h-16 items-center justify-between gap-3'>
             {/* Logo */}
             <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1 lg:min-w-48'>
               <Link
                 to={homeUrl}
-                className='group flex min-w-0 items-center gap-3'
+                className='group flex min-w-0 items-center gap-2.5'
               >
-                <div className='flex size-8 shrink-0 items-center justify-center transition-transform duration-300 group-hover:scale-105'>
+                <div className='flex size-7 shrink-0 items-center justify-center transition-transform duration-200 group-hover:scale-105'>
                   {logoContent}
                 </div>
                 <span
-                  className='max-w-48 truncate text-sm font-medium tracking-tight'
+                  className='text-foreground max-w-48 truncate text-sm font-semibold tracking-tight'
                   title={displaySiteName}
                 >
                   {loading ? (
@@ -262,7 +297,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                     tabIndex={link.disabled ? -1 : undefined}
                     onClick={(event) => handleNavLinkClick(event, link)}
                     className={cn(
-                      'text-muted-foreground hover:text-foreground shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-sm font-normal transition-colors duration-200',
+                      'text-muted-foreground hover:text-foreground relative shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-normal transition-colors duration-200',
                       link.disabled && 'pointer-events-none opacity-50'
                     )}
                   >
@@ -276,14 +311,20 @@ export function PublicHeader(props: PublicHeaderProps) {
                     disabled={link.disabled}
                     onClick={(event) => handleNavLinkClick(event, link)}
                     className={cn(
-                      'shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-sm font-normal transition-colors duration-200',
+                      'relative shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-normal transition-colors duration-200',
                       isActive
-                        ? 'bg-muted text-foreground'
+                        ? 'bg-secondary text-foreground font-medium'
                         : 'text-muted-foreground hover:text-foreground',
                       link.disabled && 'pointer-events-none opacity-50'
                     )}
                   >
                     {t(link.title)}
+                    {isActive && (
+                      <span
+                        aria-hidden='true'
+                        className='orbis-active-dot absolute -bottom-1.5 left-1/2 size-1 -translate-x-1/2 rounded-full'
+                      />
+                    )}
                   </Link>
                 )
                 if (index === 0) {
@@ -301,10 +342,14 @@ export function PublicHeader(props: PublicHeaderProps) {
             </div>
 
             <div className='flex shrink-0 items-center gap-1 sm:gap-2'>
-              {(showLanguageSwitcher || showThemeSwitch || showNotifications) && (
+              {(showCustomerService ||
+                showLanguageSwitcher ||
+                showThemeSwitch ||
+                showNotifications) && (
                 <div className='bg-border/40 mx-2 hidden h-4 w-px lg:block' />
               )}
 
+              {showCustomerService && <CustomerServiceButton />}
               {showLanguageSwitcher && (
                 <div className='hidden lg:block'><LanguageSwitcher /></div>
               )}
@@ -325,13 +370,7 @@ export function PublicHeader(props: PublicHeaderProps) {
               {showAuthButtons && (
                 <>
                   <div className='bg-border/70 mx-2 hidden h-5 w-px lg:block' />
-                  <div
-                    className={cn(
-                      'hidden shrink-0 items-center lg:flex',
-                      !isAuthenticated &&
-                        '[&_button]:h-9 [&_button]:rounded-full [&_button]:px-5 [&_button]:text-sm'
-                    )}
-                  >
+                  <div className='hidden shrink-0 items-center lg:flex'>
                     {authContent}
                   </div>
                 </>
@@ -485,15 +524,41 @@ export function PublicHeader(props: PublicHeaderProps) {
             )}
             style={{ transitionDelay: mobileOpen ? '250ms' : '0ms' }}
           >
-            {showAuthButtons && (
-              <Link
-                to={isAuthenticated ? '/dashboard' : '/sign-up'}
-                onClick={() => setMobileOpen(false)}
-                className='bg-foreground text-background inline-flex h-12 items-center justify-center rounded-full text-base font-medium transition-opacity hover:opacity-90 active:opacity-80'
-              >
-                {isAuthenticated ? t('Go to Dashboard') : t('Get Started')}
-              </Link>
-            )}
+            {showAuthButtons &&
+              (isAuthenticated ? (
+                <Link
+                  to='/dashboard'
+                  onClick={() => setMobileOpen(false)}
+                  className='bg-foreground text-background inline-flex h-12 items-center justify-center rounded-full text-base font-medium transition-opacity hover:opacity-90 active:opacity-80'
+                >
+                  {t('Go to Dashboard')}
+                </Link>
+              ) : (
+                <div className='flex flex-col gap-2.5'>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      setMobileOpen(false)
+                      openAuthModal(allowSignUp ? 'sign-up' : 'sign-in')
+                    }}
+                    className='bg-foreground text-background inline-flex h-12 items-center justify-center rounded-full text-base font-medium transition-opacity hover:opacity-90 active:opacity-80'
+                  >
+                    {allowSignUp ? t('Get Started') : t('Sign in')}
+                  </button>
+                  {allowSignUp && (
+                    <button
+                      type='button'
+                      onClick={() => {
+                        setMobileOpen(false)
+                        openAuthModal('sign-in')
+                      }}
+                      className='border-border/80 bg-secondary/40 text-foreground inline-flex h-12 items-center justify-center rounded-full border text-base font-medium transition-opacity hover:opacity-90 active:opacity-80'
+                    >
+                      {t('Sign in')}
+                    </button>
+                  )}
+                </div>
+              ))}
           </div>
         </div>
       </div>

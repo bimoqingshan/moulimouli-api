@@ -167,6 +167,9 @@ export const ENDPOINT_TEMPLATES: Record<
   'jina-rerank': { path: '/rerank', method: 'POST' },
   'image-generation': { path: '/v1/images/generations', method: 'POST' },
   embeddings: { path: '/v1/embeddings', method: 'POST' },
+  'openai-video': { path: '/v1/videos', method: 'POST' },
+  'openai-audio': { path: '/v1/audio/generations', method: 'POST' },
+  'openai-music': { path: '/v1/music', method: 'POST' },
 }
 
 // ============================================================================

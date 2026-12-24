@@ -560,7 +560,6 @@ func TestBuiltInPluginRoutesAreServedBesideHostRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v3/contents/generations/tasks", "doubao"},
 		{http.MethodGet, "/api/v3/contents/generations/tasks/task_sample", "doubao"},
 		{http.MethodPost, "/api/v3/images/generations", "doubao"},
-		{http.MethodPost, "/v1/audio/generations", "doubao"},
 		{http.MethodPost, "/api/v3/contents/generations", "doubao"},
 		{http.MethodPost, "/doubao/api/v3/contents/generations", "doubao"},
 		{http.MethodPost, "/doubao/api/v3/contents/generations/tasks", "doubao"},

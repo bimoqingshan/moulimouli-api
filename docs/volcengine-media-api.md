@@ -1,11 +1,14 @@
 # Volcengine Ark 媒体 API 接入
 
-本文只描述本项目网关开放的 Ark 视频、图片和音频路由及其协议边界。完整的分参数、请求响应示例、查询方式和错误语义见服务端文档页对应章节：
+> [!NOTE]
+> 对外调用现已全面统一为 MouliMouli 标准多模态协议，详见 [`docs/unified-media-protocol.md`](unified-media-protocol.md) 与在线文档页：
+> - 图片统一入口：`/docs?operation=openai-image`
+> - 视频统一入口：`/docs?operation=openai-video`
+> - 音频统一入口：`/docs?operation=audio`
+> - 音乐统一入口：`/docs?operation=music`
+> - 快速接入总览：`/docs?operation=quick-start`
 
-- 视频统一入口和 Ark 原生路由：`/docs?operation=seedance-25`
-- 图片生成、参考图和图层拆分：`/docs?operation=seedream-55`
-- SeedAudio 1.5 生成、参考、分轨、翻配：`/docs?operation=audio`
-- 网关基础地址、Key 和请求示例：`/docs?operation=quick-start`
+本文仅记录内置 `doubao` 插件对接 Ark 的内部原生路径边界，外部用户请统一使用上方标准端点。
 
 客户端请求使用网关 API Key。上游 Ark API Key、Endpoint 映射和渠道凭证由管理员在渠道配置中设置。
 

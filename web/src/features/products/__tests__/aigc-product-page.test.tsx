@@ -68,7 +68,10 @@ function renderPage() {
   )
 }
 
-function mockAigcConfig(externalUrl: string, status: 'available' | 'beta' | 'coming-soon') {
+function mockAigcConfig(
+  externalUrl: string,
+  status: 'available' | 'beta' | 'coming-soon'
+) {
   vi.spyOn(api, 'get').mockResolvedValueOnce({
     data: {
       code: 0,
@@ -145,12 +148,17 @@ describe('AigcProductPage', () => {
   it('renders planned Coming Soon state and sign-in CTA by default', async () => {
     vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('offline'))
 
-    renderPage()
+    const { container } = renderPage()
 
     expect(
       await screen.findByRole('heading', { name: 'MouliMouli AIGC' })
     ).toBeInTheDocument()
-    expect(screen.getByText('Coming Soon')).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('Storyboard')).toBeInTheDocument()
+    expect(screen.getByText('Canvas')).toBeInTheDocument()
+    expect(screen.getByText('Image')).toBeInTheDocument()
+    expect(screen.getByText('Video')).toBeInTheDocument()
+    expect(screen.getAllByText('Coming Soon').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute(
       'href',
       '/sign-in?redirect=%2Fproducts%2Faigc'
@@ -162,7 +170,7 @@ describe('AigcProductPage', () => {
 
     renderPage()
 
-    expect(await screen.findByText('Available')).toBeInTheDocument()
+    expect((await screen.findAllByText('Available')).length).toBeGreaterThanOrEqual(2)
     const launchBtn = screen.getByRole('button', {
       name: /Launch MouliMouli AIGC/i,
     })
@@ -202,7 +210,7 @@ describe('AigcProductPage', () => {
 
     renderPage()
 
-    expect(await screen.findByText('Available')).toBeInTheDocument()
+    expect((await screen.findAllByText('Available')).length).toBeGreaterThanOrEqual(2)
     expect(
       screen.getByRole('link', { name: 'Manage Subscription & Balance' })
     ).toHaveAttribute('href', '/wallet')

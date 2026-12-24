@@ -40,6 +40,8 @@ import {
 } from '@/features/products/api'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { ProductHeroPreview } from './components/product-hero-preview'
+
 export function AigcProductPage() {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.auth.user)
@@ -154,34 +156,47 @@ export function AigcProductPage() {
 
   return (
     <PublicLayout>
-      <div className='mx-auto w-full max-w-5xl px-6 py-16 lg:py-24'>
-        <div className='space-y-6 text-center'>
-          <div className='flex items-center justify-center gap-2'>
-            <span className='bg-muted text-muted-foreground inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium'>
-              <Sparkles className='size-3.5' aria-hidden='true' />
-              {t('MouliMouli Product Suite')}
-            </span>
-            <Badge variant={status === 'available' ? 'default' : 'outline'}>
-              {statusLabel}
-            </Badge>
+      <div className='mx-auto w-full max-w-[1320px] px-4 pt-12 pb-20 sm:px-6 lg:px-8 lg:pt-16'>
+        <section className='orbis-dot-grid border-border/80 bg-card relative grid overflow-hidden rounded-[28px] border lg:min-h-[440px] lg:grid-cols-[1fr_0.9fr]'>
+          <div className='relative z-10 flex flex-col justify-center px-7 py-10 sm:px-12 lg:px-14 lg:py-14'>
+            <div className='flex items-center gap-2'>
+              <span className='border-border/80 bg-secondary/75 text-muted-foreground inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium'>
+                <Sparkles className='size-3.5' aria-hidden='true' />
+                {t('MouliMouli Product Suite')}
+              </span>
+              <Badge variant={status === 'available' ? 'default' : 'outline'}>
+                {statusLabel}
+              </Badge>
+            </div>
+            <h1 className='display-heading mt-5 text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl'>
+              {title}
+            </h1>
+            <p className='text-muted-foreground mt-4 max-w-xl text-base leading-relaxed sm:text-lg'>
+              {description}
+            </p>
+            <div className='mt-6 flex flex-wrap items-center gap-3'>
+              {primaryAction}
+              {secondaryAction}
+              <Button variant='outline' render={<Link to='/pricing' />}>
+                {t('Browse Model Square')}
+              </Button>
+              <Button variant='ghost' render={<Link to={'/products' as '/'} />}>
+                {t('View all products')}
+              </Button>
+            </div>
           </div>
-          <h1 className='text-4xl font-semibold tracking-tight sm:text-5xl'>
-            {title}
-          </h1>
-          <p className='text-muted-foreground mx-auto max-w-2xl text-base leading-relaxed sm:text-lg'>
-            {description}
-          </p>
-          <div className='flex flex-wrap items-center justify-center gap-3 pt-2'>
-            {primaryAction}
-            {secondaryAction}
-            <Button variant='outline' render={<Link to='/pricing' />}>
-              {t('Browse Model Square')}
-            </Button>
-            <Button variant='ghost' render={<Link to={'/products' as '/'} />}>
-              {t('View all products')}
-            </Button>
-          </div>
-        </div>
+          <ProductHeroPreview
+            icon={<Sparkles className='size-4' aria-hidden='true' />}
+            title={title}
+            statusLabel={statusLabel}
+            sectionLabel={t('Infinite creative canvas')}
+            sectionIcon={
+              <Layers className='text-primary size-4' aria-hidden='true' />
+            }
+            items={[t('Storyboard'), t('Canvas'), t('Image'), t('Video')]}
+            footerLabel={t('Unified MouliMouli account and models')}
+          />
+        </section>
 
         <div className='mt-12 grid gap-4 sm:grid-cols-2'>
           {capabilities.map((item) => {

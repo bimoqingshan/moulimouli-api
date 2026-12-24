@@ -98,11 +98,33 @@ var hostProtocols = []HostProtocolDefinition{
 		{Name: "generate", Methods: []string{http.MethodPost}, Path: "/v1/images/generations", BodyKinds: []BodyKind{BodyJSON}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest", "render"}},
 		{Name: "edit", Methods: []string{http.MethodPost}, Path: "/v1/images/edits", BodyKinds: []BodyKind{BodyJSON, BodyMultipart}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest", "render"}},
 	}},
+	// The unified Audio API is synchronous from the client's perspective:
+	// generate returns JSON, speech returns binary audio bytes. Asynchronous
+	// upstream audio tasks are polled inside the request.
+	{Name: ProtocolOpenAIAudio, Operations: []HostProtocolOperation{
+		{Name: "generate", Methods: []string{http.MethodPost}, Path: "/v1/audio/generations", BodyKinds: []BodyKind{BodyJSON}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest", "render"}},
+		{Name: "speech", Methods: []string{http.MethodPost}, Path: "/v1/audio/speech", BodyKinds: []BodyKind{BodyJSON}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest", "render"}},
+	}},
+	// The unified Music API mirrors openai_video: async task create, retrieve,
+	// and authenticated content proxy.
+	{Name: ProtocolOpenAIMusic, Operations: []HostProtocolOperation{
+		{Name: "create", Methods: []string{http.MethodPost}, Path: "/v1/music", BodyKinds: []BodyKind{BodyJSON}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest"}},
+		{Name: "retrieve", Methods: []string{http.MethodGet}, Path: "/v1/music/:task_id", BodyKinds: []BodyKind{BodyNone}, RequiredProtocolMembers: []string{"render"}},
+		{Name: "content", Methods: []string{http.MethodGet, http.MethodHead}, Path: "/v1/music/:task_id/content", BodyKinds: []BodyKind{BodyNone}, RequiredDriverHooks: []string{"listArtifacts", "buildContentRequest"}},
+	}},
 }
 
 // ProtocolOpenAIImage is the host protocol that serves the OpenAI Images API
 // (`POST /v1/images/generations` and `POST /v1/images/edits`) from a plugin.
 const ProtocolOpenAIImage = "openai_image"
+
+// ProtocolOpenAIAudio is the host protocol that serves the unified Audio API
+// (`POST /v1/audio/generations` and `POST /v1/audio/speech`) from a plugin.
+const ProtocolOpenAIAudio = "openai_audio"
+
+// ProtocolOpenAIMusic is the host protocol that serves the unified Music API
+// (`POST /v1/music`, `GET /v1/music/:task_id`, `GET|HEAD /v1/music/:task_id/content`) from a plugin.
+const ProtocolOpenAIMusic = "openai_music"
 
 func HostProtocol(name string) (HostProtocolDefinition, bool) {
 	for _, definition := range hostProtocols {

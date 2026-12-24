@@ -30,6 +30,7 @@ const defaultSiteSettings: SiteSettings = {
   Logo: '',
   LogoDark: '',
   LogoLight: '',
+  CustomerServiceImageURL: '',
   Footer: '',
   About: '',
   HomePageContent: '',

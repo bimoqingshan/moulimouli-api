@@ -43,6 +43,7 @@ import {
   isSidebarModuleEnabled,
 } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthModalStore } from '@/stores/auth-modal-store'
 import { useAuthStore } from '@/stores/auth-store'
 
 export function FeaturedModels(props: {
@@ -173,14 +174,20 @@ export function FeaturedModels(props: {
         {!user &&
           status?.register_enabled &&
           Number(status.signup_bonus) > 0 && (
-            <Button size='sm' render={<Link to='/sign-up' />}>
+            <Button
+              type='button'
+              size='sm'
+              onClick={() =>
+                useAuthModalStore.getState().openAuthModal('sign-up')
+              }
+            >
               {t('Sign up')} · +{formatQuota(Number(status.signup_bonus))}
             </Button>
           )}
       </div>
 
       {cards.length > 0 && (
-        <div className='grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]'>
+        <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'>
           {cards.map(({ label, model }) => {
             const inferred = resolveModelProvider(model.model_name)
             const iconKey = model.icon || model.vendor_icon || inferred?.icon
@@ -188,13 +195,13 @@ export function FeaturedModels(props: {
             return (
               <article
                 key={model.model_name}
-                className='bg-muted/35 hover:bg-muted/55 border-border/60 flex min-w-0 flex-col gap-2.5 rounded-xl border p-4 transition-colors'
+                className='bg-card border-border/75 hover:border-[var(--brand-accent)]/40 flex min-w-0 flex-col gap-3 rounded-2xl border p-5 transition-colors'
               >
                 <div className='flex items-start justify-between gap-2'>
-                  <div className='flex min-w-0 items-center gap-2.5'>
-                    <div className='bg-background/90 border-border/60 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border'>
+                  <div className='flex min-w-0 items-center gap-3'>
+                    <div className='bg-muted border-border/60 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border'>
                       {iconKey ? (
-                        getLobeIcon(iconKey, 18)
+                        getLobeIcon(iconKey, 20)
                       ) : (
                         <span className='text-xs font-semibold'>
                           {model.model_name.slice(0, 1).toUpperCase()}
@@ -206,13 +213,16 @@ export function FeaturedModels(props: {
                         {model.model_name}
                       </h3>
                       {vendorLabel && (
-                        <p className='text-muted-foreground truncate text-[11px]'>
+                        <p className='text-muted-foreground truncate font-mono text-[11px]'>
                           {vendorLabel}
                         </p>
                       )}
                     </div>
                   </div>
-                  <Badge variant='secondary' className='shrink-0 text-[11px]'>
+                  <Badge
+                    variant='secondary'
+                    className='bg-[var(--brand-accent)]/15 text-[var(--brand-accent-ink)] shrink-0 rounded-md text-[10px]'
+                  >
                     {label}
                   </Badge>
                 </div>
@@ -237,7 +247,7 @@ export function FeaturedModels(props: {
                     <Button
                       size='sm'
                       variant='outline'
-                      className='h-7 px-2.5 text-xs'
+                      className='h-7 rounded-full px-3 text-xs'
                       render={
                         <Link
                           to='/pricing'
@@ -251,7 +261,7 @@ export function FeaturedModels(props: {
                       isSidebarModuleEnabled('chat', 'playground', status) && (
                         <Button
                           size='sm'
-                          className='h-7 px-2.5 text-xs'
+                          className='h-7 rounded-full px-3 text-xs'
                           render={
                             <Link
                               to='/playground'

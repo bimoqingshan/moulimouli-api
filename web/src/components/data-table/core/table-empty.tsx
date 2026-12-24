@@ -16,9 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Database } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { MouliOrb } from '@/components/brand'
 import {
   Empty,
   EmptyDescription,
@@ -45,7 +45,7 @@ interface TableEmptyProps {
   description?: string
   /**
    * Custom icon component
-   * @default Database icon
+   * @default MouliOrb mascot
    */
   icon?: React.ReactNode
   /**
@@ -71,12 +71,16 @@ export function TableEmpty({
     description ?? t('No records found. Try adjusting your filters.')
   return (
     <TableRow>
-      <TableCell colSpan={colSpan} className='h-[400px] p-0'>
+      <TableCell colSpan={colSpan} className='h-[360px] p-0'>
         <Empty>
           <EmptyHeader>
-            <EmptyMedia variant='icon'>
-              {icon || <Database className='size-6' />}
-            </EmptyMedia>
+            {icon ? (
+              <EmptyMedia variant='icon'>{icon}</EmptyMedia>
+            ) : (
+              <div className='mb-1 flex items-center justify-center'>
+                <MouliOrb size={56} state='idle' />
+              </div>
+            )}
             <EmptyTitle>{resolvedTitle}</EmptyTitle>
             <EmptyDescription>{resolvedDescription}</EmptyDescription>
           </EmptyHeader>

@@ -30,6 +30,7 @@ import {
   LoadingSkeleton,
   EmptyState,
   SearchBar,
+  PricingSidebar,
   PricingTable,
   PricingToolbar,
   ModelDetailsDrawer,
@@ -39,7 +40,6 @@ import {
   EXCLUDED_GROUPS,
   VIEW_MODES,
   FILTER_ALL,
-  getQuotaTypeLabels,
 } from './constants'
 import { useDiscovery } from './hooks/use-discovery'
 import { useFilters } from './hooks/use-filters'
@@ -227,76 +227,85 @@ export function Pricing() {
   return (
     <PublicLayout showMainContainer={false}>
       <div className='relative'>
-        <PageTransition className='relative mx-auto w-full max-w-[1440px] space-y-4 px-3 pt-20 pb-10 sm:px-6 sm:pt-24 xl:px-10'>
-          <header className='from-primary/15 via-primary/5 to-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-linear-to-br p-5 sm:p-7'>
-            <div>
-              <h1 className='text-2xl font-bold tracking-tight sm:text-3xl'>
+        <PageTransition className='relative mx-auto w-full max-w-[1320px] space-y-5 px-4 pt-24 pb-12 sm:px-6 xl:px-8'>
+          <header className='flex flex-wrap items-end justify-between gap-4 pb-2'>
+            <div className='space-y-2.5'>
+              <h1 className='display-heading text-3xl font-semibold tracking-tight sm:text-4xl'>
                 {t('Model Square')}
               </h1>
-              {models.length > 0 && !error && (
-                <div className='mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm'>
-                  <span>
-                    <strong className='text-xl tabular-nums'>
-                      {formatNumber(models.length)}
-                    </strong>{' '}
-                    {t('models')}
-                  </span>
-                  {vendors.length > 0 && (
-                    <span>
-                      <strong className='text-xl tabular-nums'>
-                        {formatNumber(vendors.length)}
-                      </strong>{' '}
-                      {t('Connected providers')}
-                    </span>
-                  )}
-                </div>
-              )}
-              <p className='text-muted-foreground mt-2 text-sm'>
+              <p className='text-muted-foreground max-w-2xl text-sm'>
                 {t('Browse model families and compare prices across routes.')}
               </p>
             </div>
-            <div className='flex gap-2'>
-              <Button variant='outline' render={<Link to='/docs' />}>
+            <div className='flex flex-wrap items-center gap-2.5'>
+              {models.length > 0 && !error && (
+                <div className='border-border/80 bg-card inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-mono text-xs'>
+                  <span
+                    aria-hidden='true'
+                    className='bg-success size-2 rounded-full'
+                  />
+                  <span className='tabular-nums'>
+                    <strong className='text-foreground font-semibold'>
+                      {formatNumber(models.length)}
+                    </strong>{' '}
+                    <span className='text-muted-foreground'>{t('models')}</span>
+                  </span>
+                  {vendors.length > 0 && (
+                    <>
+                      <span className='text-border'>·</span>
+                      <span className='tabular-nums'>
+                        <strong className='text-foreground font-semibold'>
+                          {formatNumber(vendors.length)}
+                        </strong>{' '}
+                        <span className='text-muted-foreground'>
+                          {t('Connected providers')}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+              <Button
+                variant='outline'
+                size='sm'
+                className='h-9 rounded-full px-4'
+                render={<Link to='/docs' />}
+              >
                 {t('Docs')}
               </Button>
-              <Button render={<Link to='/smart-routing' />}>
+              <Button
+                size='sm'
+                className='h-9 rounded-full px-4'
+                render={<Link to='/smart-routing' />}
+              >
                 {t('Smart Routing')}
               </Button>
             </div>
           </header>
-          <div className='flex flex-wrap gap-2'>
-            {discovery.choices.map(([value, label]) => (
-              <Button
-                key={value}
-                size='sm'
-                aria-pressed={value === discovery.mode}
-                className='rounded-full'
-                variant={value === discovery.mode ? 'default' : 'outline'}
-                onClick={() => {
-                  chooseCategory()
-                  discovery.setMode(value)
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-          {['value', 'drops'].includes(discovery.mode) && (
-            <p className='text-muted-foreground text-xs'>
-              {t('Per chat: 1,000 input + 500 output tokens')}
-            </p>
-          )}
-          {error && <ErrorState onRetry={() => void refetch()} />}
-          <section className='bg-card divide-y rounded-2xl border px-4 shadow-xs'>
-            <div className='flex flex-wrap-reverse items-center justify-between gap-3 py-3'>
-              <div className='flex flex-wrap items-center gap-1'>
+          <div className='space-y-4'>
+            <SearchBar
+              className='text-foreground w-full'
+              value={searchInput}
+              onChange={setSearchInput}
+              onClear={clearSearch}
+              placeholder={t(
+                'Search model name, provider, endpoint, or tag...'
+              )}
+            />
+
+            <div className='flex flex-wrap items-center justify-between gap-3'>
+              <div className='flex flex-wrap items-center gap-1.5'>
                 <Button
                   size='sm'
                   aria-pressed={!category}
-                  variant={category ? 'ghost' : 'default'}
+                  className='rounded-full px-3.5'
+                  variant={category ? 'ghost' : 'secondary'}
                   onClick={() => chooseCategory()}
                 >
-                  {t('All')} · {formatNumber(discovery.results.length)}
+                  {t('All')}
+                  <span className='text-muted-foreground ms-1 font-mono text-[11px] tabular-nums'>
+                    {formatNumber(discovery.results.length)}
+                  </span>
                 </Button>
                 {CATEGORY_ORDER.filter(
                   (k) => counts.has(k) || k === category
@@ -305,135 +314,159 @@ export function Pricing() {
                     key={k}
                     size='sm'
                     aria-pressed={category === k}
-                    variant={category === k ? 'default' : 'ghost'}
+                    className='rounded-full px-3.5'
+                    variant={category === k ? 'secondary' : 'ghost'}
                     onClick={() => chooseCategory(k)}
                   >
-                    {t(k)} · {formatNumber(counts.get(k) ?? 0)}
+                    {t(k)}
+                    <span className='text-muted-foreground ms-1 font-mono text-[11px] tabular-nums'>
+                      {formatNumber(counts.get(k) ?? 0)}
+                    </span>
                   </Button>
                 ))}
               </div>
-              <SearchBar
-                className='text-foreground w-full sm:max-w-sm'
-                value={searchInput}
-                onChange={setSearchInput}
-                onClear={clearSearch}
-                placeholder={t(
-                  'Search model name, provider, endpoint, or tag...'
-                )}
+
+              <div className='flex flex-wrap items-center gap-1.5'>
+                {discovery.choices.map(([value, label]) => (
+                  <Button
+                    key={value}
+                    size='sm'
+                    aria-pressed={value === discovery.mode}
+                    className='rounded-full px-3 text-xs'
+                    variant={value === discovery.mode ? 'default' : 'outline'}
+                    onClick={() => {
+                      chooseCategory()
+                      discovery.setMode(value)
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            {['value', 'drops'].includes(discovery.mode) && (
+              <p className='text-muted-foreground text-xs'>
+                {t('Per chat: 1,000 input + 500 output tokens')}
+              </p>
+            )}
+          </div>
+
+          {error && <ErrorState onRetry={() => void refetch()} />}
+
+          <div className='grid grid-cols-1 gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:items-start'>
+            <div className='hidden lg:sticky lg:top-20 lg:block'>
+              <PricingSidebar
+                quotaTypeFilter={quotaTypeFilter}
+                endpointTypeFilter={endpointTypeFilter}
+                vendorFilter={vendorFilter}
+                groupFilter={groupFilter}
+                tagFilter={tagFilter}
+                onQuotaTypeChange={setQuotaTypeFilter}
+                onEndpointTypeChange={setEndpointTypeFilter}
+                onVendorChange={setVendorFilter}
+                onGroupChange={setGroupFilter}
+                onTagChange={setTagFilter}
+                vendors={vendors || []}
+                groups={availableGroups}
+                groupRatios={groupRatio}
+                tags={availableTags}
+                models={models || []}
+                hasActiveFilters={hasActiveFilters || extraCount > 0}
+                onClearFilters={handleClearAll}
               />
             </div>
-            {[
-              {
-                label: t('Billing mode'),
-                values: Object.entries(getQuotaTypeLabels(t)),
-                current: quotaTypeFilter,
-                change: setQuotaTypeFilter,
-              },
-              {
-                label: t('Model families'),
-                values: [
-                  [FILTER_ALL, t('All')],
-                  ...[...families].map(([key, count]) => [
-                    key,
-                    `${key} · ${formatNumber(count)}`,
-                  ]),
-                ],
-                current: family,
-                change: setFamily,
-              },
-              ...(resolutions.size || resolution !== FILTER_ALL
-                ? [
-                    {
-                      label: t('Resolution'),
-                      values: [
+
+            <main className='min-w-0 space-y-4'>
+              <PricingToolbar
+                filteredCount={filteredModels.length}
+                totalCount={models?.length}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                tokenUnit={tokenUnit}
+                onTokenUnitChange={setTokenUnit}
+                showRechargePrice={showRechargePrice}
+                onRechargePriceChange={setShowRechargePrice}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                quotaTypeFilter={quotaTypeFilter}
+                endpointTypeFilter={endpointTypeFilter}
+                vendorFilter={vendorFilter}
+                groupFilter={groupFilter}
+                tagFilter={tagFilter}
+                onQuotaTypeChange={setQuotaTypeFilter}
+                onEndpointTypeChange={setEndpointTypeFilter}
+                onVendorChange={setVendorFilter}
+                onGroupChange={setGroupFilter}
+                onTagChange={setTagFilter}
+                vendors={vendors || []}
+                groups={availableGroups}
+                groupRatios={groupRatio}
+                tags={availableTags}
+                models={models || []}
+                hasActiveFilters={hasActiveFilters || extraCount > 0}
+                activeFilterCount={activeFilterCount + extraCount}
+                onClearFilters={handleClearAll}
+              />
+
+              {(families.size > 1 ||
+                resolutions.size > 0 ||
+                family !== FILTER_ALL ||
+                resolution !== FILTER_ALL) && (
+                <div className='flex flex-wrap items-center gap-x-4 gap-y-2 pb-1'>
+                  {families.size > 1 && (
+                    <div className='hover-scrollbar flex items-center gap-1 overflow-x-auto'>
+                      <span className='text-muted-foreground me-1 shrink-0 text-xs'>
+                        {t('Model families')}
+                      </span>
+                      {[
+                        [FILTER_ALL, t('All')],
+                        ...[...families].map(([key, count]) => [
+                          key,
+                          `${key} · ${formatNumber(count)}`,
+                        ]),
+                      ].map(([value, label]) => (
+                        <Button
+                          key={value}
+                          size='sm'
+                          className='h-7 rounded-full px-2.5 text-xs'
+                          variant={family === value ? 'secondary' : 'ghost'}
+                          aria-pressed={family === value}
+                          onClick={() => setFamily(value)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                  {(resolutions.size > 0 || resolution !== FILTER_ALL) && (
+                    <div className='hover-scrollbar flex items-center gap-1 overflow-x-auto'>
+                      <span className='text-muted-foreground me-1 shrink-0 text-xs'>
+                        {t('Resolution')}
+                      </span>
+                      {[
                         [FILTER_ALL, t('All')],
                         ...[...resolutions].map((size) => [size, size]),
-                      ],
-                      current: resolution,
-                      change: setResolution,
-                    },
-                  ]
-                : []),
-              {
-                label: t('Provider'),
-                values: [
-                  [FILTER_ALL, t('All')],
-                  ...vendors.map((v) => [v.name, v.name]),
-                ],
-                current: vendorFilter,
-                change: setVendorFilter,
-              },
-              {
-                label: t('Group'),
-                values: [
-                  [FILTER_ALL, t('All')],
-                  ...availableGroups.map((g) => [g, g]),
-                ],
-                current: groupFilter,
-                change: setGroupFilter,
-              },
-            ]
-              .filter(
-                (row) => row.values.length > 1 || row.current !== FILTER_ALL
-              )
-              .map((row) => (
-                <div
-                  key={row.label}
-                  className='flex min-w-0 items-center gap-3 py-2'
-                >
-                  <span className='text-muted-foreground w-20 shrink-0 text-xs'>
-                    {row.label}
-                  </span>
-                  <div className='hover-scrollbar flex gap-1 overflow-x-auto py-1'>
-                    {row.values.map(([value, label]) => (
-                      <Button
-                        key={value}
-                        size='sm'
-                        variant={row.current === value ? 'secondary' : 'ghost'}
-                        aria-pressed={row.current === value}
-                        onClick={() => row.change(value)}
-                      >
-                        {label}
-                      </Button>
-                    ))}
-                  </div>
+                      ].map(([value, label]) => (
+                        <Button
+                          key={value}
+                          size='sm'
+                          className='h-7 rounded-full px-2.5 text-xs'
+                          variant={resolution === value ? 'secondary' : 'ghost'}
+                          aria-pressed={resolution === value}
+                          onClick={() => setResolution(value)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              ))}
-          </section>
-          <main className='min-w-0 space-y-4'>
-            <PricingToolbar
-              filteredCount={filteredModels.length}
-              totalCount={models?.length}
-              sortBy={sortBy}
-              onSortChange={setSortBy}
-              tokenUnit={tokenUnit}
-              onTokenUnitChange={setTokenUnit}
-              showRechargePrice={showRechargePrice}
-              onRechargePriceChange={setShowRechargePrice}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              quotaTypeFilter={quotaTypeFilter}
-              endpointTypeFilter={endpointTypeFilter}
-              vendorFilter={vendorFilter}
-              groupFilter={groupFilter}
-              tagFilter={tagFilter}
-              onQuotaTypeChange={setQuotaTypeFilter}
-              onEndpointTypeChange={setEndpointTypeFilter}
-              onVendorChange={setVendorFilter}
-              onGroupChange={setGroupFilter}
-              onTagChange={setTagFilter}
-              vendors={vendors || []}
-              groups={availableGroups}
-              groupRatios={groupRatio}
-              tags={availableTags}
-              models={models || []}
-              hasActiveFilters={hasActiveFilters || extraCount > 0}
-              activeFilterCount={activeFilterCount + extraCount}
-              onClearFilters={handleClearAll}
-            />
+              )}
 
-            {!error && renderPricingContent()}
-          </main>
+              {!error && renderPricingContent()}
+            </main>
+          </div>
 
           {selectedModel && (
             <ModelDetailsDrawer

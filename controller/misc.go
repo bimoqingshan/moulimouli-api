@@ -76,6 +76,7 @@ func GetStatus(c *gin.Context) {
 		"logo":                        common.Logo,
 		"logo_dark":                   common.LogoDark,
 		"logo_light":                  common.LogoLight,
+		"customer_service_image_url":  common.CustomerServiceImageURL(),
 		"footer_html":                 common.Footer,
 		"wechat_qrcode":               common.WeChatAccountQRCodeImageURL,
 		"wechat_login":                common.WeChatAuthEnabled,

@@ -410,6 +410,11 @@ For commercial licensing, please contact support@quantumnous.com
   --overview-accent-1: var(--chart-1);
   --overview-accent-2: var(--chart-2);
   --overview-accent-3: var(--chart-3);
+  --brand-accent: var(--primary);
+  --brand-accent-strong: var(--primary);
+  --brand-accent-ink: var(--primary);
+  --brand-accent-foreground: var(--primary-foreground);
+  --brand-accent-wash: color-mix(in oklch, var(--primary) 14%, transparent);
 }
 
 /* ── Semantic surface bridge ──────────────────────────────────────────── */

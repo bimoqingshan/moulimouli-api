@@ -162,7 +162,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           },
           {
             title: t('Subscriptions'),
-            url: '/subscriptions',
+            url: '/subscriptions/manage',
             icon: CreditCard,
           },
           {

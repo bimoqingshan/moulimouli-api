@@ -62,6 +62,8 @@ import { cn } from '@/lib/utils'
 export function UserAuthForm({
   className,
   redirectTo,
+  onSuccess,
+  onNavigateAway,
   ...props
 }: AuthFormProps) {
   const { t } = useTranslation()
@@ -173,6 +175,7 @@ export function UserAuthForm({
         if (await handleLoginResult(res.data, redirectTo)) {
           toast.success(t('Welcome back!'))
         }
+        onSuccess?.()
       } else {
         handleServerError(createServerError(res, loginFailedMessage))
       }
@@ -214,6 +217,7 @@ export function UserAuthForm({
         if (await handleLoginResult(res.data, redirectTo)) {
           toast.success(t('Signed in via WeChat'))
         }
+        onSuccess?.()
       } else {
         handleServerError(createServerError(res, loginFailedMessage))
       }
@@ -266,6 +270,7 @@ export function UserAuthForm({
       if (await handleLoginResult(finish.data, redirectTo)) {
         toast.success(t('Signed in with Passkey'))
       }
+      onSuccess?.()
     } catch (error: unknown) {
       if (controller.signal.aborted) return
       if (error instanceof DOMException && error.name === 'NotAllowedError') {
@@ -294,7 +299,7 @@ export function UserAuthForm({
             variant='outline'
             disabled={passkeyButtonDisabled}
             onClick={handlePasskeyLogin}
-            className='h-11 w-full justify-center gap-2 rounded-lg'
+            className='border-border/80 bg-secondary/40 hover:bg-secondary/80 h-10 w-full justify-center gap-2 rounded-full'
           >
             {isPasskeyLoading ? (
               <Loader2 className='h-4 w-4 animate-spin' />
@@ -348,6 +353,13 @@ export function UserAuthForm({
                   <FormLabel>{t('Username or Email')}</FormLabel>
                   <FormControl>
                     <Input
+                      autoComplete='username'
+                      autoCapitalize='none'
+                      autoCorrect='off'
+                      spellCheck={false}
+                      enterKeyHint='next'
+                      required
+                      className='h-10 rounded-xl'
                       placeholder={t('Enter your username or email')}
                       {...field}
                     />
@@ -366,6 +378,10 @@ export function UserAuthForm({
                   <FormLabel>{t('Password')}</FormLabel>
                   <FormControl>
                     <PasswordInput
+                      autoComplete='current-password'
+                      enterKeyHint='done'
+                      required
+                      className='[&_input]:h-10 [&_input]:rounded-xl'
                       placeholder={t('Enter password')}
                       {...field}
                     />
@@ -373,6 +389,7 @@ export function UserAuthForm({
                   <FormMessage />
                   <Link
                     to='/forgot-password'
+                    onClick={() => onNavigateAway?.()}
                     className='text-muted-foreground absolute end-0 -top-0.5 z-10 text-sm font-medium hover:opacity-75'
                   >
                     {t('Forgot password?')}
@@ -384,7 +401,7 @@ export function UserAuthForm({
             {/* Submit Button */}
             <Button
               type='submit'
-              className='mt-2 w-full justify-center gap-2'
+              className='mt-1 h-10 w-full justify-center gap-2 rounded-full font-medium'
               disabled={isLoading}
             >
               {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}

@@ -43,6 +43,7 @@ export interface SystemConfig {
   logo: string
   logoDark: string
   logoLight: string
+  customerServiceImageUrl: string
   footerHtml?: string
   demoSiteEnabled?: boolean
   displayTokenStatEnabled?: boolean
@@ -79,6 +80,7 @@ export const useSystemConfigStore = create<SystemConfigState>()(
         logo: DEFAULT_LOGO,
         logoDark: '',
         logoLight: '',
+        customerServiceImageUrl: '',
         currency: { ...DEFAULT_CURRENCY_CONFIG },
       },
       loading: true,

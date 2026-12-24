@@ -86,6 +86,7 @@ func InitOptionMap() {
 	common.OptionMap["Logo"] = common.Logo
 	common.OptionMap["LogoDark"] = common.LogoDark
 	common.OptionMap["LogoLight"] = common.LogoLight
+	common.OptionMap[common.CustomerServiceImageOptionKey] = common.CustomerServiceImage
 	common.OptionMap["ServerAddress"] = ""
 	common.OptionMap["TaskPublicAddress"] = system_setting.TaskPublicAddress
 	common.OptionMap["WorkerUrl"] = system_setting.WorkerUrl
@@ -289,6 +290,14 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "ResendKeyConfigured" {
 		return common.NewMessage("Resend key configuration status is read-only")
+	}
+	if key == common.CustomerServiceImageURLOptionKey {
+		return common.NewMessage("Customer service image URL is read-only")
+	}
+	if key == common.CustomerServiceImageOptionKey && value != "" {
+		if _, _, err := common.DecodeCustomerServiceImageDataURI(value); err != nil {
+			return err
+		}
 	}
 	if key == operation_setting.ToolPriceOptionKey {
 		return operation_setting.ValidateToolPricesJSON(value)
@@ -655,6 +664,8 @@ func updateOptionMap(key string, value string) (err error) {
 		common.LogoDark = value
 	case "LogoLight":
 		common.LogoLight = value
+	case common.CustomerServiceImageOptionKey:
+		common.SetCustomerServiceImage(value)
 	case "WeChatServerAddress":
 		common.WeChatServerAddress = value
 	case "WeChatServerToken":

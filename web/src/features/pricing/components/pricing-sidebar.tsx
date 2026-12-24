@@ -93,24 +93,40 @@ function FilterChip(props: {
   return (
     <Button
       type='button'
-      variant={props.active ? 'secondary' : 'outline'}
+      variant='ghost'
       size='sm'
       onClick={props.onClick}
       aria-pressed={props.active}
-      className='h-auto max-w-full gap-1.5 px-2 py-1 text-xs'
+      className={cn(
+        'h-8 w-full justify-between gap-2 rounded-xl border border-transparent px-2.5 text-xs font-normal',
+        props.active
+          ? 'bg-secondary text-foreground border-[var(--brand-accent)]/35 font-medium hover:bg-secondary'
+          : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+      )}
       title={props.option.label}
     >
-      {props.option.icon && (
-        <span className='shrink-0'>{props.option.icon}</span>
-      )}
-      <span className='truncate'>{props.option.label}</span>
+      <span className='flex min-w-0 items-center gap-2'>
+        <span
+          aria-hidden='true'
+          className={cn(
+            'size-3.5 shrink-0 rounded-[4px] border transition-colors',
+            props.active
+              ? 'border-[var(--brand-accent)] bg-[var(--brand-accent)]'
+              : 'border-border/80 bg-muted/40'
+          )}
+        />
+        {props.option.icon && (
+          <span className='flex shrink-0 items-center'>
+            {props.option.icon}
+          </span>
+        )}
+        <span className='truncate'>{props.option.label}</span>
+      </span>
       {(props.option.suffix || props.option.count != null) && (
         <span
           className={cn(
-            'rounded-md px-1.5 py-0.5 text-[12px]',
-            props.active
-              ? 'bg-background text-foreground'
-              : 'bg-muted text-muted-foreground'
+            'shrink-0 font-mono text-[11px] tabular-nums',
+            props.active ? 'text-foreground' : 'text-muted-foreground/75'
           )}
         >
           {props.option.suffix ?? props.option.count}
@@ -124,16 +140,16 @@ function FilterSection(props: FilterSectionProps) {
   return (
     <Collapsible
       defaultOpen
-      className='border-border/70 border-b pb-3 last:border-b-0'
+      className='border-border/50 border-b pb-3 last:border-b-0'
     >
       <CollapsibleTrigger className='group flex w-full items-center justify-between py-2.5 text-left'>
-        <span className='text-foreground text-sm font-semibold'>
+        <span className='text-foreground text-xs font-semibold tracking-wide'>
           {props.title}
         </span>
-        <ChevronDown className='text-muted-foreground size-4 transition-transform group-data-[panel-open]:rotate-180' />
+        <ChevronDown className='text-muted-foreground size-3.5 transition-transform group-data-[panel-open]:rotate-180' />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className='flex flex-wrap gap-1.5'>
+        <div className='hover-scrollbar flex max-h-60 flex-col gap-0.5 overflow-y-auto pr-1'>
           {props.options.map((option) => (
             <FilterChip
               key={option.value}
@@ -260,7 +276,12 @@ export const PricingSidebar = memo(function PricingSidebar(
   ]
 
   return (
-    <aside className={cn('bg-card rounded-xl border p-3', props.className)}>
+    <aside
+      className={cn(
+        'bg-card border-border/75 rounded-2xl border p-4',
+        props.className
+      )}
+    >
       <div className='mb-2.5 flex items-center justify-between gap-2'>
         <div>
           <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>

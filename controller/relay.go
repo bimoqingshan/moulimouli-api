@@ -492,6 +492,8 @@ func RelayTaskPluginEndpoint(c *gin.Context, fallback gin.HandlerFunc) {
 		serveTaskPluginProtocol(c, pinned, defaultPluginProtocolBridgeDeps())
 	case pluginruntime.ProtocolOpenAIImage:
 		serveTaskPluginImageProtocol(c, pinned, defaultPluginProtocolBridgeDeps())
+	case pluginruntime.ProtocolOpenAIAudio:
+		serveTaskPluginAudioProtocol(c, pinned, defaultPluginProtocolBridgeDeps())
 	default:
 		fallback(c)
 	}
@@ -912,6 +914,26 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && pinned.Protocol == "openai_video" && pinned.Operation.Name == "create" {
 			diagnostics.present(outcome.Task, "openai_video_create")
 			c.JSON(http.StatusOK, outcome.Task.ToOpenAIVideo())
+			return
+		}
+		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && pinned.Protocol == pluginruntime.ProtocolOpenAIMusic && pinned.Operation.Name == "create" {
+			diagnostics.present(outcome.Task, "openai_music_create")
+			createdAt := outcome.Task.CreatedAt
+			if createdAt == 0 {
+				createdAt = outcome.Task.SubmitTime
+			}
+			modelName := strings.TrimSpace(outcome.Task.Properties.OriginModelName)
+			if modelName == "" {
+				modelName = outcome.RelayInfo.OriginModelName
+			}
+			c.JSON(http.StatusOK, map[string]any{
+				"id":         outcome.Task.TaskID,
+				"object":     "music",
+				"model":      modelName,
+				"status":     outcome.Task.Status.ToVideoStatus(),
+				"progress":   0,
+				"created_at": createdAt,
+			})
 			return
 		}
 	}

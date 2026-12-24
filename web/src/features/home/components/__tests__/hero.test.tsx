@@ -242,6 +242,24 @@ describe('homepage Agent input', () => {
     expect(router.state.location.href).toBe('/playground')
   })
 
+  it('keeps symmetric horizontal padding on hero pills with leading icons', async () => {
+    renderHomeAgent()
+
+    const writeCode = await screen.findByRole('button', { name: 'Write code' })
+    for (const name of ['Write code', 'Translate', 'Make a plan']) {
+      const pill =
+        name === 'Write code' ? writeCode : screen.getByRole('button', { name })
+      expect(pill).toHaveClass('px-3.5', 'has-data-[icon=inline-start]:pl-3.5')
+      expect(pill).not.toHaveClass('has-data-[icon=inline-start]:pl-1.5')
+    }
+
+    for (const name of ['Get API Key', 'View Pricing', 'Quick Integration']) {
+      const action = screen.getByText(name)
+      expect(action).toHaveClass('px-6', 'has-data-[icon=inline-start]:pl-6')
+      expect(action).not.toHaveClass('has-data-[icon=inline-start]:pl-2')
+    }
+  })
+
   it('disables entry when the administrator turns off Playground', async () => {
     renderHomeAgent(false, Hero, false)
 

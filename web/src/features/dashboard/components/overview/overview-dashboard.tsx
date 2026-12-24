@@ -189,10 +189,10 @@ function SetupGuideBackdrop(props: { compact?: boolean }) {
     <>
       <div
         className={cn(
-          'pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_48%_120%_at_78%_0%,color-mix(in_oklch,var(--overview-accent-1)_14%,transparent)_0%,transparent_62%),linear-gradient(112deg,color-mix(in_oklch,var(--card)_94%,var(--overview-accent-2)_6%)_0%,color-mix(in_oklch,var(--card)_94%,var(--overview-accent-3)_6%)_48%,color-mix(in_oklch,var(--background)_90%,var(--overview-accent-1)_10%)_100%)] dark:opacity-60',
+          'orbis-dot-grid pointer-events-none absolute inset-0 dark:opacity-70',
           props.compact
-            ? '[mask-image:linear-gradient(90deg,black_0%,black_48%,transparent_74%)] opacity-55'
-            : 'opacity-85'
+            ? '[mask-image:linear-gradient(90deg,black_0%,black_48%,transparent_74%)] opacity-50'
+            : 'opacity-80'
         )}
         aria-hidden='true'
       />
@@ -665,7 +665,7 @@ export function OverviewDashboard() {
                               />
                               {t('Get started')}
                             </div>
-                            <h3 className='text-xl font-semibold tracking-tight sm:text-2xl'>
+                            <h3 className='display-heading text-2xl font-semibold tracking-tight sm:text-3xl'>
                               {t('Build on your API gateway in minutes')}
                             </h3>
                             <p className='text-muted-foreground max-w-xl text-sm leading-relaxed'>
@@ -678,6 +678,7 @@ export function OverviewDashboard() {
                             <Button
                               variant='outline'
                               size='sm'
+                              className='rounded-full px-3.5'
                               aria-expanded={setupGuideExpanded}
                               aria-controls={setupGuideId}
                               onClick={handleSetupGuideToggle}
@@ -685,7 +686,11 @@ export function OverviewDashboard() {
                               <ChevronUp data-icon='inline-start' />
                               {t('Hide setup guide')}
                             </Button>
-                            <Button size='sm' render={<Link to='/keys' />}>
+                            <Button
+                              size='sm'
+                              className='rounded-full px-4'
+                              render={<Link to='/keys' />}
+                            >
                               <KeyRound data-icon='inline-start' />
                               {t('Create API Key')}
                             </Button>

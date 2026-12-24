@@ -45,6 +45,7 @@ import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useSettingsForm } from '../hooks/use-settings-form'
 import { useUpdateOption } from '../hooks/use-update-option'
+import { CustomerServiceImageField } from './customer-service-image-field'
 import { isValidTaskPublicAddress } from './task-public-address'
 
 const _systemInfoSchema = z.object({
@@ -71,6 +72,7 @@ type SystemInfoFormValues = z.infer<typeof _systemInfoSchema>
 
 type SystemInfoSectionProps = {
   defaultValues: SystemInfoFormValues
+  customerServiceImageUrl?: string
 }
 
 function normalizeValue(value: unknown): string {
@@ -78,7 +80,10 @@ function normalizeValue(value: unknown): string {
   return typeof value === 'string' ? value : String(value)
 }
 
-export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
+export function SystemInfoSection({
+  defaultValues,
+  customerServiceImageUrl,
+}: SystemInfoSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
 
@@ -266,6 +271,12 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                   </FormItem>
                 )}
               />
+
+              <SettingsFormGridItem span='full'>
+                <CustomerServiceImageField
+                  initialUrl={normalizeValue(customerServiceImageUrl)}
+                />
+              </SettingsFormGridItem>
 
               <FormField
                 control={form.control}

@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { useThemeCustomization } from '@/context/theme-customization-provider'
 import { getSuccessRateColor } from '@/features/performance-metrics/lib/format'
+import { useThemeColor } from '@/lib/theme-color'
 import { useThemeRadiusPx } from '@/lib/theme-radius'
 import { useChartTheme } from '@/lib/use-chart-theme'
 import { cn } from '@/lib/utils'
@@ -326,6 +327,9 @@ export function ThroughputBarChart(props: {
   const { t } = useTranslation()
   const { resolvedTheme, themeReady } = useChartTheme()
   const { textColor, gridColor } = getChartThemeTokens(resolvedTheme)
+  const barColor =
+    useThemeColor('--chart-1') ??
+    (resolvedTheme === 'dark' ? '#e8a87c' : '#b35d27')
   const { customization } = useThemeCustomization()
   const barRadius = useThemeRadiusPx(
     '--radius-sm',
@@ -347,7 +351,7 @@ export function ThroughputBarChart(props: {
       yField: 'group',
       bar: {
         style: {
-          fill: '#6366f1',
+          fill: barColor,
           ...(barRadius == null ? {} : { cornerRadius: barRadius }),
         },
       },
@@ -385,7 +389,7 @@ export function ThroughputBarChart(props: {
         },
       },
     }
-  }, [barRadius, filtered, gridColor, t, textColor])
+  }, [barColor, barRadius, filtered, gridColor, t, textColor])
 
   if (filtered.length === 0) {
     return null

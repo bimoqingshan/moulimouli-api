@@ -103,33 +103,33 @@ export function PricingToolbar(props: PricingToolbarProps) {
   ]
 
   return (
-    <div className='bg-card rounded-xl border p-3'>
+    <div className='py-1'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div className='flex items-center gap-2'>
+        <div className='flex items-center gap-2.5'>
           <Button
             type='button'
             variant='outline'
             size='sm'
             onClick={() => setMobileFiltersOpen(true)}
-            className='gap-1.5'
+            className='gap-1.5 rounded-full px-3.5 lg:hidden'
           >
-            <Filter className='size-4' />
+            <Filter className='size-3.5' />
             {t('Filter')}
             {props.activeFilterCount > 0 && (
-              <Badge className='ml-0.5 size-5 justify-center p-0 text-[10px]'>
+              <Badge className='ml-0.5 size-5 justify-center rounded-full p-0 text-[10px]'>
                 {props.activeFilterCount}
               </Badge>
             )}
           </Button>
 
           <div className='text-muted-foreground flex items-baseline gap-1 text-sm'>
-            <span className='text-foreground font-semibold tabular-nums'>
+            <span className='text-foreground font-mono font-semibold tabular-nums'>
               {props.filteredCount.toLocaleString()}
             </span>
             <span>{props.filteredCount === 1 ? t('model') : t('models')}</span>
             {props.totalCount != null &&
               props.filteredCount !== props.totalCount && (
-                <span className='text-muted-foreground/60 text-xs'>
+                <span className='text-muted-foreground/60 font-mono text-xs'>
                   / {props.totalCount.toLocaleString()}
                 </span>
               )}
@@ -147,9 +147,14 @@ export function PricingToolbar(props: PricingToolbarProps) {
             variant='outline'
             size='sm'
             aria-label={t('Price display mode')}
+            className='rounded-full'
           >
-            <ToggleGroupItem value='standard'>{t('Standard')}</ToggleGroupItem>
-            <ToggleGroupItem value='recharge'>{t('Recharge')}</ToggleGroupItem>
+            <ToggleGroupItem value='standard' className='first:rounded-l-full'>
+              {t('Standard')}
+            </ToggleGroupItem>
+            <ToggleGroupItem value='recharge' className='last:rounded-r-full'>
+              {t('Recharge')}
+            </ToggleGroupItem>
           </ToggleGroup>
           <ToggleGroup
             value={[props.tokenUnit]}
@@ -161,9 +166,14 @@ export function PricingToolbar(props: PricingToolbarProps) {
             variant='outline'
             size='sm'
             aria-label={t('Token unit')}
+            className='rounded-full'
           >
-            <ToggleGroupItem value='M'>/1M</ToggleGroupItem>
-            <ToggleGroupItem value='K'>/1K</ToggleGroupItem>
+            <ToggleGroupItem value='M' className='first:rounded-l-full'>
+              /1M
+            </ToggleGroupItem>
+            <ToggleGroupItem value='K' className='last:rounded-r-full'>
+              /1K
+            </ToggleGroupItem>
           </ToggleGroup>
 
           <DropdownMenu modal={false}>
@@ -173,7 +183,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
                   type='button'
                   variant='outline'
                   size='sm'
-                  className='h-8 gap-1.5 px-3 text-xs'
+                  className='h-8 gap-1.5 rounded-full px-3.5 text-xs'
                 />
               }
             >

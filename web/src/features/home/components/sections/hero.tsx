@@ -26,7 +26,7 @@ import {
   Languages,
   ListChecks,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -37,9 +37,12 @@ import {
   type PromptInputMessage,
 } from '@/components/ai-elements/prompt-input'
 import { Suggestion } from '@/components/ai-elements/suggestion'
+import { MouliDynamicLogo } from '@/components/brand'
+import { ModelSelector } from '@/components/model-group-selector'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { setPendingHomePrompt } from '@/features/playground/lib/storage/prompt-handoff'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
+import { getModelCategory } from '@/features/pricing/lib/model-category'
 import { useStatus } from '@/hooks/use-status'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import {
@@ -59,9 +62,26 @@ export function Hero() {
     configuredDocsLink !== 'http://docs.newapi.pro'
       ? configuredDocsLink
       : '/docs'
-  const { vendors } = usePricingData()
+  const { models, vendors } = usePricingData()
   const enabled = isSidebarModuleEnabled('chat', 'playground', status)
   const promptRef = useRef<HTMLTextAreaElement>(null)
+  const modelOptions = useMemo(
+    () =>
+      models.map((item) => ({
+        label: item.model_name,
+        value: item.model_name,
+        vendorName: item.vendor_name,
+        modality: getModelCategory(item),
+      })),
+    [models]
+  )
+  const [selectedModel, setSelectedModel] = useState('')
+  const activeModel =
+    selectedModel && modelOptions.some((m) => m.value === selectedModel)
+      ? selectedModel
+      : (modelOptions.find((m) => m.modality === 'Text')?.value ??
+        modelOptions[0]?.value ??
+        '')
   const examples = [
     {
       icon: CodeXml,
@@ -97,7 +117,10 @@ export function Hero() {
     setError('')
     try {
       setPendingHomePrompt(prompt)
-      await navigate({ to: '/playground' })
+      await navigate({
+        to: '/playground',
+        search: activeModel ? { model: activeModel } : undefined,
+      })
     } catch {
       setPendingHomePrompt('')
       setError(t('Unable to open chat'))
@@ -108,19 +131,30 @@ export function Hero() {
 
   return (
     <section className='home-topology relative isolate flex min-h-svh flex-col overflow-hidden px-4 pt-24 pb-10 sm:px-6 lg:px-8'>
-      <div className='relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center pb-12 text-center'>
-        <h1 className='text-[clamp(2.5rem,4.5vw,4.5rem)] leading-[1.1] font-medium tracking-[-0.04em] text-balance'>
+      <div
+        aria-hidden='true'
+        className='orbis-dot-grid pointer-events-none absolute inset-0 -z-20 [mask-image:radial-gradient(ellipse_62%_54%_at_50%_42%,black_15%,transparent_80%)] opacity-65'
+      />
+      <div className='relative z-10 mx-auto flex w-full max-w-[1320px] flex-1 flex-col items-center justify-center pb-10 text-center'>
+        <h1 className='display-heading text-[clamp(3rem,6vw,5.25rem)] leading-[1.06] font-semibold tracking-[-0.03em] text-balance'>
           <span className='block'>{t('Think clearly.')}</span>
         </h1>
-        <p className='text-muted-foreground mt-5 max-w-xl text-[clamp(1rem,1.25vw,1.125rem)] leading-relaxed text-balance'>
+        <p className='text-muted-foreground mt-4 max-w-xl text-[clamp(0.95rem,1.2vw,1.1rem)] leading-relaxed text-balance'>
           {t(
             'An AI workspace that structures your reasoning, not just your answers.'
           )}
         </p>
-        <div className='relative mt-8 w-full max-w-[52rem] sm:mt-10'>
+        <div className='relative mt-7 flex w-full max-w-[34rem] flex-col items-center sm:mt-9'>
+          <div className='relative z-20 -mb-2.5'>
+            <div
+              aria-hidden='true'
+              className='pointer-events-none absolute inset-x-1 bottom-0 h-5 rounded-full bg-[var(--brand-accent)]/20 blur-lg'
+            />
+            <MouliDynamicLogo variant='peeking' ariaLabel={t('MouliMouli')} />
+          </div>
           <PromptInput
             className='relative w-full'
-            groupClassName='home-prompt rounded-[20px] transition-colors has-disabled:opacity-100 motion-reduce:transition-none'
+            groupClassName='home-prompt rounded-[18px] transition-colors has-disabled:opacity-100 motion-reduce:transition-none'
             maxFiles={0}
             onError={() => setError(t('Enter text only.'))}
             onSubmit={handleSubmit}
@@ -129,7 +163,7 @@ export function Hero() {
               ref={promptRef}
               aria-label={t('Ask anything')}
               aria-describedby='home-agent-status'
-              className='min-h-28 px-5 py-5 break-words sm:px-7 sm:py-6 sm:text-base'
+              className='min-h-[46px] px-4 pt-3 pb-1.5 text-sm break-words sm:px-5 sm:text-[15px]'
               disabled={!enabled}
               placeholder={t('Break down a decision, problem, or idea…')}
               value={text}
@@ -138,21 +172,35 @@ export function Hero() {
                 setError('')
               }}
             />
-            <PromptInputFooter className='px-4 pb-4 sm:px-5 sm:pb-5'>
-              <span
-                id='home-agent-status'
-                className='text-muted-foreground text-xs sm:text-sm'
-              >
-                {enabled
-                  ? t('Continue in Playground')
-                  : t('Playground is disabled')}
-              </span>
+            <PromptInputFooter className='px-3 pt-0 pb-2.5 sm:px-3.5'>
+              <div className='flex min-w-0 items-center gap-2'>
+                {enabled && modelOptions.length > 0 && (
+                  <ModelSelector
+                    selectedModel={activeModel}
+                    models={modelOptions}
+                    onModelChange={setSelectedModel}
+                    className='h-7 max-w-[13rem] px-2.5 text-xs'
+                  />
+                )}
+                <span
+                  id='home-agent-status'
+                  className={cn(
+                    enabled
+                      ? 'sr-only'
+                      : 'text-muted-foreground font-mono text-xs'
+                  )}
+                >
+                  {enabled
+                    ? t('Continue in Playground')
+                    : t('Playground is disabled')}
+                </span>
+              </div>
               <PromptInputSubmit
                 aria-label={t('Continue in Playground')}
-                className='bg-primary text-primary-foreground hover:bg-primary/90 size-11 rounded-full'
+                className='bg-primary text-primary-foreground hover:bg-primary/90 size-8 rounded-full'
                 disabled={!enabled || submitting || !text.trim()}
               >
-                <ArrowUp aria-hidden='true' />
+                <ArrowUp className='size-4' aria-hidden='true' />
               </PromptInputSubmit>
             </PromptInputFooter>
           </PromptInput>
@@ -163,7 +211,7 @@ export function Hero() {
                   key={example.label}
                   suggestion={example.prompt}
                   variant='ghost'
-                  className='bg-card/60 text-muted-foreground rounded-full border px-3'
+                  className='bg-card/75 text-muted-foreground border-border/80 hover:text-foreground rounded-full border px-3.5 text-xs hover:border-[var(--brand-accent)]/50 has-data-[icon=inline-start]:pl-3.5'
                   onClick={(prompt) => {
                     setText(prompt)
                     setError('')
@@ -181,9 +229,13 @@ export function Hero() {
               {error}
             </p>
           )}
-          <div className='relative z-10 mt-5 flex flex-wrap justify-center gap-3'>
+          <div className='relative z-10 mt-6 flex flex-wrap justify-center gap-3'>
             {isSidebarModuleEnabled('console', 'token', status) && (
-              <Button size='lg' render={<Link to='/keys' />}>
+              <Button
+                size='lg'
+                className='h-11 rounded-full px-6 has-data-[icon=inline-start]:pl-6'
+                render={<Link to='/keys' />}
+              >
                 <KeyRound data-icon='inline-start' />
                 {t('Get API Key')}
               </Button>
@@ -192,6 +244,7 @@ export function Hero() {
               <Button
                 size='lg'
                 variant='outline'
+                className='h-11 rounded-full px-6 has-data-[icon=inline-start]:pl-6'
                 render={<Link to='/pricing' />}
               >
                 <Tags aria-hidden='true' data-icon='inline-start' />
@@ -199,7 +252,10 @@ export function Hero() {
               </Button>
             )}
             <a
-              className={cn(buttonVariants({ size: 'lg', variant: 'outline' }))}
+              className={cn(
+                buttonVariants({ size: 'lg', variant: 'outline' }),
+                'h-11 rounded-full px-6 has-data-[icon=inline-start]:pl-6'
+              )}
               href={docsUrl}
               target={docsUrl.startsWith('/') ? undefined : '_blank'}
               rel='noopener noreferrer'

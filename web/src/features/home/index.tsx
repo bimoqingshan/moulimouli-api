@@ -30,6 +30,7 @@ import { CTA, Hero } from './components'
 import { CatalogOverview } from './components/catalog-overview'
 import { NetworkTopology } from './components/network-topology'
 import { QuickConnect } from './components/quick-connect'
+import { ValueProps } from './components/value-props'
 import { useHomePageContent } from './hooks'
 
 export function Home() {
@@ -128,6 +129,7 @@ export function Home() {
         <NetworkTopology />
         <Hero />
         <CatalogOverview />
+        <ValueProps />
         <QuickConnect />
         <CTA isAuthenticated={!!auth.user} />
       </main>

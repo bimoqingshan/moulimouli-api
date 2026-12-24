@@ -89,13 +89,19 @@ describe('DesktopProductPage', () => {
     renderPage()
 
     expect(await screen.findByText('v0.9.0')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'MouliMouli Agent' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('OpenAI')).toBeInTheDocument()
+    expect(screen.getByText('Claude')).toBeInTheDocument()
+    expect(screen.getByText('Gemini')).toBeInTheDocument()
     const downloadLink = screen.getByRole('button', { name: /Download/i })
     expect(downloadLink).toHaveAttribute(
       'href',
       'https://example.com/mouli-arm64.dmg'
     )
     expect(
-      screen.getByRole('link', { name: /Sign In to Connect Desktop/i })
+      screen.getByRole('link', { name: /Sign In to Connect MouliMouli Agent/i })
     ).toHaveAttribute('href', '/sign-in')
   })
 

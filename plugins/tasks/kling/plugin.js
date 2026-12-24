@@ -778,10 +778,43 @@ export const protocols = {
       // Without a duration the request builder sends Kling's default, 5, and
       // Kling 4.0 picks the length itself.
       if (seconds !== undefined) req.duration = validateKlingDuration(seconds);
+      let firstFrame = trimmed(req.first_frame || req.first_frame_image || req.first_frame_url);
+      let lastFrame = trimmed(req.last_frame || req.last_frame_image || req.last_frame_url || req.image_tail);
+      if (Array.isArray(req.images)) {
+        const normalizedImages = [];
+        for (const entry of req.images) {
+          if (typeof entry === "string") {
+            if (trimmed(entry)) normalizedImages.push(trimmed(entry));
+          } else if (entry && typeof entry === "object" && !Array.isArray(entry) && trimmed(entry.url)) {
+            const url = trimmed(entry.url);
+            const role = trimmed(entry.role || entry.type);
+            if (role === "first_frame") {
+              if (!firstFrame) firstFrame = url;
+            } else if (role === "last_frame") {
+              if (!lastFrame) lastFrame = url;
+            } else {
+              normalizedImages.push(url);
+            }
+          }
+        }
+        if (normalizedImages.length) req.images = normalizedImages;
+        else delete req.images;
+      }
+      if (lastFrame) {
+        req.metadata = Object.assign({}, req.metadata || {});
+        if (!req.metadata.image_tail) req.metadata.image_tail = lastFrame;
+      }
+      delete req.first_frame;
+      delete req.first_frame_image;
+      delete req.first_frame_url;
+      delete req.last_frame;
+      delete req.last_frame_image;
+      delete req.last_frame_url;
+      delete req.image_tail;
       if (hasInputReferenceFile) {
         req.image = { __fileRef: "request_file:input_reference", encoding: "base64", maxBytes: 10485760 };
       } else {
-        const image = trimmed(req.input_reference || req.image);
+        const image = trimmed(req.input_reference || req.image || firstFrame);
         if (image) req.image = image;
       }
       const metadata = req.metadata || {};

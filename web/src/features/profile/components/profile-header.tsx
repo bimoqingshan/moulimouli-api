@@ -116,21 +116,28 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
   ]
 
   return (
-    <Card data-card-hover='false' className='gap-0 overflow-hidden py-0'>
-      <CardContent className='p-3 sm:p-5'>
-        <div className='flex items-center gap-3 text-left sm:gap-4'>
-          <Avatar className='ring-background h-12 w-12 rounded-xl text-sm ring-2 sm:h-16 sm:w-16 sm:rounded-2xl sm:text-lg sm:ring-4'>
+    <Card
+      data-card-hover='false'
+      className='relative gap-0 overflow-hidden py-0'
+    >
+      <div
+        aria-hidden='true'
+        className='orbis-dot-grid pointer-events-none absolute inset-x-0 top-0 h-32 opacity-50 [mask-image:linear-gradient(to_bottom,black,transparent)]'
+      />
+      <CardContent className='relative p-4 sm:p-6'>
+        <div className='flex items-center gap-3.5 text-left sm:gap-5'>
+          <Avatar className='ring-[var(--brand-accent)]/35 h-14 w-14 rounded-2xl text-sm ring-2 sm:h-16 sm:w-16 sm:rounded-2xl sm:text-lg'>
             <AvatarFallback
-              className='rounded-xl font-semibold text-white sm:rounded-2xl'
+              className='rounded-2xl font-semibold text-white'
               style={avatarFallbackStyle}
             >
               {avatarFallback}
             </AvatarFallback>
           </Avatar>
 
-          <div className='min-w-0 flex-1 space-y-1.5 sm:space-y-3'>
-            <div className='flex min-w-0 items-center gap-2'>
-              <h1 className='truncate text-xl font-semibold tracking-tight sm:text-2xl'>
+          <div className='min-w-0 flex-1 space-y-1.5 sm:space-y-2.5'>
+            <div className='flex min-w-0 flex-wrap items-center gap-2'>
+              <h1 className='display-heading truncate text-2xl font-semibold tracking-tight sm:text-3xl'>
                 {displayName}
               </h1>
               <StatusBadge
@@ -146,7 +153,7 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
             </div>
 
             <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:gap-x-4 sm:text-sm'>
-              <span className='truncate'>@{profile.username}</span>
+              <span className='truncate font-mono'>@{profile.username}</span>
               {profile.email && (
                 <>
                   <span>•</span>
@@ -165,7 +172,7 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
           </div>
         </div>
       </CardContent>
-      <div className='border-t'>
+      <div className='border-border/70 border-t'>
         <div className='divide-border/60 grid grid-cols-3 divide-x'>
           {stats.map((item) => (
             <div key={item.label} className='min-w-0 px-3 py-3 sm:px-5 sm:py-4'>

@@ -50,6 +50,11 @@ import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
+import { getLobeIcon } from '@/lib/lobe-icon'
+import {
+  classifyModel,
+  MODEL_MODALITY_ORDER,
+} from '@/lib/model-classification'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -747,10 +752,22 @@ export function ApiKeysMutateDrawer({
                           <FormLabel>{t('Model Limits')}</FormLabel>
                           <FormControl>
                             <MultiSelect
-                              options={models.map((m) => ({
-                                label: m,
-                                value: m,
-                              }))}
+                              options={models.map((m) => {
+                                const info = classifyModel(m)
+                                return {
+                                  label: m,
+                                  value: m,
+                                  category: info.modality,
+                                  hint:
+                                    info.providerName === 'Other'
+                                      ? undefined
+                                      : info.providerName,
+                                  icon: info.providerIcon
+                                    ? getLobeIcon(info.providerIcon, 14)
+                                    : undefined,
+                                }
+                              })}
+                              categoryOrder={MODEL_MODALITY_ORDER}
                               selected={field.value}
                               onChange={field.onChange}
                               placeholder={t(

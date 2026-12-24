@@ -28,7 +28,7 @@ describe('legacy frontend route migration', () => {
       '/console': '/dashboard',
       '/console/models': '/models',
       '/console/deployment': '/models/deployments',
-      '/console/subscription': '/subscriptions',
+      '/console/subscription': '/subscriptions/manage',
       '/console/channel': '/channels',
       '/console/token': '/keys',
       '/console/playground': '/playground',

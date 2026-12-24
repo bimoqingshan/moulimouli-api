@@ -60,7 +60,15 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { getLobeIcon } from '@/lib/lobe-icon'
+import {
+  classifyModel,
+  groupModelsByProvider,
+  inferModelModality,
+  MODEL_MODALITY_ORDER,
+} from '@/lib/model-classification'
 import { cn } from '@/lib/utils'
+import type { ModelCategory } from '@/features/pricing/lib/model-category'
 
 import { formatGroupDetail } from './model-group-selector/group-detail'
 import {
@@ -68,11 +76,13 @@ import {
   scrollSelectedOptionIntoView,
 } from './model-group-selector/layout'
 
-interface ModelOption {
+export interface ModelOption {
   label: string
   value: string
   category?: string
   description?: string
+  vendorName?: string
+  modality?: ModelCategory
 }
 
 interface GroupOption {
@@ -114,10 +124,10 @@ const ModelTriggerButton = React.forwardRef<
     size='sm'
     disabled={isDisabled}
     className={cn(
-      'flex h-8 items-center gap-2 border px-3 font-medium',
+      'flex h-8 items-center gap-2 rounded-full border px-3 font-medium',
       'justify-center p-0 sm:w-auto sm:justify-start sm:px-3',
       'w-8',
-      'bg-background text-foreground',
+      'bg-background/90 text-foreground',
       'hover:bg-accent transition-colors',
       'focus:!ring-0 focus:!outline-none',
       'shadow-none',
@@ -150,10 +160,10 @@ const GroupTriggerButton = React.forwardRef<
     size='sm'
     disabled={isDisabled}
     className={cn(
-      'flex h-8 items-center gap-2 border px-3 font-medium',
+      'flex h-8 items-center gap-2 rounded-full border px-3 font-medium',
       'justify-center p-0 sm:w-auto sm:justify-start sm:px-3',
       'w-8',
-      'bg-background text-foreground',
+      'bg-background/90 text-foreground',
       'hover:bg-accent transition-colors',
       'focus:!ring-0 focus:!outline-none',
       'shadow-none',
@@ -180,6 +190,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = React.memo(
     const { t } = useTranslation()
     const [open, setOpen] = useState(false)
     const [searchQuery, setSearchQuery] = useState('')
+    const [modalityFilter, setModalityFilter] = useState<'all' | ModelCategory>(
+      'all'
+    )
     const isMobile = useIsMobile()
 
     const currentModel = useMemo(
@@ -187,44 +200,49 @@ export const ModelSelector: React.FC<ModelSelectorProps> = React.memo(
       [models, selectedModel]
     )
 
-    // Group models by category
-    const groupedModels = useMemo(
+    const enrichedModels = useMemo(
       () =>
-        models.reduce(
-          (acc, model) => {
-            const category = model.category || t('Other')
-            if (!acc[category]) {
-              acc[category] = []
-            }
-            acc[category].push(model)
-            return acc
-          },
-          {} as Record<string, ModelOption[]>
-        ),
-      [models, t]
+        models.map((model) => {
+          const info = classifyModel(model.value, model.vendorName)
+          return {
+            ...model,
+            modality: model.modality ?? info.modality,
+            vendorName: model.vendorName ?? info.providerName,
+            providerIcon: info.providerIcon,
+          }
+        }),
+      [models]
     )
 
-    // Filter models by search query
-    const filteredModels = useMemo(() => {
-      if (!searchQuery.trim()) return groupedModels
+    const availableModalities = useMemo(() => {
+      const counts = new Map<ModelCategory, number>()
+      for (const m of enrichedModels) {
+        counts.set(m.modality, (counts.get(m.modality) ?? 0) + 1)
+      }
+      return MODEL_MODALITY_ORDER.filter((mod) => counts.has(mod)).map(
+        (mod) => ({ modality: mod, count: counts.get(mod) ?? 0 })
+      )
+    }, [enrichedModels])
 
-      const query = searchQuery.toLowerCase()
-      const filtered: Record<string, ModelOption[]> = {}
-
-      Object.entries(groupedModels).forEach(([category, categoryModels]) => {
-        const matches = categoryModels.filter(
-          (m) =>
-            m.label.toLowerCase().includes(query) ||
-            m.value.toLowerCase().includes(query) ||
-            m.description?.toLowerCase().includes(query)
-        )
-        if (matches.length > 0) {
-          filtered[category] = matches
+    const groupedModels = useMemo(() => {
+      const query = searchQuery.trim().toLowerCase()
+      const filtered = enrichedModels.filter((m) => {
+        if (modalityFilter !== 'all' && m.modality !== modalityFilter) {
+          return false
         }
+        if (!query) return true
+        return (
+          m.label.toLowerCase().includes(query) ||
+          m.value.toLowerCase().includes(query) ||
+          m.vendorName.toLowerCase().includes(query) ||
+          (m.description?.toLowerCase().includes(query) ?? false)
+        )
       })
-
-      return filtered
-    }, [groupedModels, searchQuery])
+      return groupModelsByProvider(filtered, (m) => ({
+        name: m.value,
+        vendorName: m.vendorName,
+      }))
+    }, [enrichedModels, modalityFilter, searchQuery])
 
     const handleModelChange = useCallback(
       (value: string) => {
@@ -241,77 +259,116 @@ export const ModelSelector: React.FC<ModelSelectorProps> = React.memo(
         className={cn(
           isMobile
             ? 'h-full flex-1 rounded-lg border-0 bg-transparent'
-            : 'rounded-lg'
+            : 'rounded-2xl'
         )}
         filter={() => 1}
         shouldFilter={false}
       >
-        {!isMobile && (
-          <CommandInput
-            placeholder={t('Search models...')}
-            className='h-9'
-            value={searchQuery}
-            onValueChange={setSearchQuery}
-          />
+        <CommandInput
+          placeholder={t('Search models...')}
+          className='h-9'
+          value={searchQuery}
+          onValueChange={setSearchQuery}
+        />
+        {availableModalities.length > 1 && (
+          <div className='border-border/50 hover-scrollbar flex gap-1 overflow-x-auto border-b px-2 py-1.5'>
+            <button
+              type='button'
+              onClick={() => setModalityFilter('all')}
+              className={cn(
+                'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                modalityFilter === 'all'
+                  ? 'bg-secondary text-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t('All')} · {enrichedModels.length}
+            </button>
+            {availableModalities.map(({ modality, count }) => (
+              <button
+                key={modality}
+                type='button'
+                onClick={() => setModalityFilter(modality)}
+                className={cn(
+                  'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                  modalityFilter === modality
+                    ? 'bg-secondary text-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {t(modality)} · {count}
+              </button>
+            ))}
+          </div>
         )}
         <CommandEmpty>{t('No model found.')}</CommandEmpty>
         <CommandList
-          className={isMobile ? '!max-h-full flex-1 p-2' : 'max-h-[300px]'}
+          className={isMobile ? '!max-h-full flex-1 p-2' : 'max-h-[300px] p-1'}
         >
-          {Object.keys(filteredModels).length === 0 ? (
-            <div className='text-muted-foreground px-3 py-6 text-xs'>
+          {groupedModels.length === 0 ? (
+            <div className='text-muted-foreground px-3 py-6 text-center text-xs'>
               {t('No model found.')}
             </div>
           ) : (
-            Object.entries(filteredModels).map(
-              ([category, categoryModels], categoryIndex) => (
-                <CommandGroup key={category}>
-                  {categoryIndex > 0 && (
-                    <div className='border-border my-1 border-t' />
+            groupedModels.map((group, groupIndex) => (
+              <CommandGroup key={group.providerName} className='p-0.5'>
+                {groupIndex > 0 && (
+                  <div className='border-border/50 my-1 border-t' />
+                )}
+                <div
+                  className={cn(
+                    'text-muted-foreground flex items-center gap-1.5 px-2 py-1 font-medium',
+                    isMobile ? 'text-xs' : 'text-[10px]'
                   )}
-                  <div
+                >
+                  {group.providerIcon && (
+                    <span className='flex shrink-0' aria-hidden='true'>
+                      {getLobeIcon(group.providerIcon, 12)}
+                    </span>
+                  )}
+                  <span className='truncate'>
+                    {group.providerName === 'Other'
+                      ? t('Other')
+                      : group.providerName}
+                  </span>
+                  <span className='text-muted-foreground/60 font-mono text-[10px] tabular-nums'>
+                    {group.items.length}
+                  </span>
+                </div>
+                {group.items.map((model) => (
+                  <CommandItem
+                    key={model.value}
+                    value={model.value}
+                    onSelect={handleModelChange}
                     className={cn(
-                      'text-muted-foreground px-2 py-1 font-medium',
-                      isMobile ? 'text-xs' : 'text-[10px]'
+                      'mb-0.5 flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs',
+                      'transition-colors',
+                      'hover:bg-accent',
+                      'data-[selected=true]:bg-accent'
                     )}
                   >
-                    {t('{{category}} Models', { category })}
-                  </div>
-                  {categoryModels.map((model) => (
-                    <CommandItem
-                      key={model.value}
-                      value={model.value}
-                      onSelect={handleModelChange}
+                    <div className='flex min-w-0 flex-1 items-center gap-1.5'>
+                      <span
+                        className={cn(
+                          'truncate font-medium',
+                          isMobile ? 'text-sm' : 'text-[11px]'
+                        )}
+                      >
+                        {model.label}
+                      </span>
+                    </div>
+                    <Check
                       className={cn(
-                        'mb-0.5 flex items-center justify-between rounded-lg px-2 py-1.5 text-xs',
-                        'transition-all duration-200',
-                        'hover:bg-accent',
-                        'data-[selected=true]:bg-accent'
+                        'size-3.5 shrink-0',
+                        selectedModel === model.value
+                          ? 'opacity-100'
+                          : 'opacity-0'
                       )}
-                    >
-                      <div className='flex min-w-0 flex-1 items-center gap-1'>
-                        <div
-                          className={cn(
-                            'truncate font-medium',
-                            isMobile ? 'text-sm' : 'text-[11px]'
-                          )}
-                        >
-                          <span className='inline'>{model.label}</span>
-                        </div>
-                        <Check
-                          className={cn(
-                            'h-4 w-4 flex-shrink-0',
-                            selectedModel === model.value
-                              ? 'opacity-100'
-                              : 'opacity-0'
-                          )}
-                        />
-                      </div>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )
-            )
+                    />
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))
           )}
         </CommandList>
       </Command>
@@ -351,10 +408,10 @@ export const ModelSelector: React.FC<ModelSelectorProps> = React.memo(
           }
         />
         <PopoverContent
-          className='bg-popover z-40 w-[90vw] max-w-[20em] rounded-lg border p-0 !shadow-none sm:w-[20em]'
+          className='bg-popover border-border/80 z-40 w-[90vw] max-w-[24rem] rounded-2xl border p-0 shadow-xl sm:w-[24rem]'
           align='start'
           side='bottom'
-          sideOffset={4}
+          sideOffset={6}
           collisionPadding={8}
         >
           {renderModelCommandContent()}
@@ -574,6 +631,9 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [modalityFilter, setModalityFilter] = useState<'all' | ModelCategory>(
+    'all'
+  )
   const isMobile = useIsMobile()
   const groupScrollContainerRef = useRef<HTMLDivElement | null>(null)
   const selectedGroupOptionRef = useRef<HTMLButtonElement | null>(null)
@@ -587,25 +647,48 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
     () => groups.find((group) => group.value === selectedGroup),
     [groups, selectedGroup]
   )
-  const filteredModels = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
-    if (!query) {
-      return models
+  const enrichedModels = useMemo(
+    () =>
+      models.map((model) => ({
+        ...model,
+        modality: model.modality ?? inferModelModality(model.value),
+      })),
+    [models]
+  )
+  const availableModalities = useMemo(() => {
+    const counts = new Map<ModelCategory, number>()
+    for (const model of enrichedModels) {
+      counts.set(model.modality, (counts.get(model.modality) ?? 0) + 1)
     }
-
-    return models.filter((model) => {
+    return MODEL_MODALITY_ORDER.filter((mod) => counts.has(mod)).map((mod) => ({
+      modality: mod,
+      count: counts.get(mod) ?? 0,
+    }))
+  }, [enrichedModels])
+  const groupedFilteredModels = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    const filtered = enrichedModels.filter((model) => {
+      if (modalityFilter !== 'all' && model.modality !== modalityFilter) {
+        return false
+      }
+      if (!query) return true
       const searchableText = [
         model.label,
         model.value,
         model.description || '',
         model.category || '',
+        model.vendorName || '',
       ]
         .join(' ')
         .toLowerCase()
 
       return searchableText.includes(query)
     })
-  }, [models, searchQuery])
+    return groupModelsByProvider(filtered, (m) => ({
+      name: m.value,
+      vendorName: m.vendorName,
+    }))
+  }, [enrichedModels, modalityFilter, searchQuery])
 
   const handleModelChange = useCallback(
     (value: string) => {
@@ -649,7 +732,7 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
     <Button
       aria-expanded={open}
       className={cn(
-        'h-8 max-w-[15rem] justify-start gap-2 border px-2.5 font-medium shadow-none',
+        'h-8 max-w-[16rem] justify-start gap-2 rounded-full border px-3 font-medium shadow-none',
         'bg-background/80 hover:bg-accent/70 text-foreground',
         'focus:!ring-0 focus:!outline-none',
         className
@@ -735,53 +818,106 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
         placeholder={t('Search models...')}
         value={searchQuery}
       />
+      {availableModalities.length > 1 && (
+        <div className='border-border/50 hover-scrollbar flex gap-1 overflow-x-auto border-b px-1.5 py-1.5'>
+          <button
+            type='button'
+            onClick={() => setModalityFilter('all')}
+            className={cn(
+              'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+              modalityFilter === 'all'
+                ? 'bg-secondary text-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {t('All')} · {enrichedModels.length}
+          </button>
+          {availableModalities.map(({ modality, count }) => (
+            <button
+              key={modality}
+              type='button'
+              onClick={() => setModalityFilter(modality)}
+              className={cn(
+                'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                modalityFilter === modality
+                  ? 'bg-secondary text-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t(modality)} · {count}
+            </button>
+          ))}
+        </div>
+      )}
       <CommandList
         className={
           isMobile ? 'max-h-[45vh]' : modelGroupSelectorLayoutClasses.modelList
         }
       >
-        {filteredModels.length === 0 ? (
+        {groupedFilteredModels.length === 0 ? (
           <div className='text-muted-foreground px-3 py-8 text-center text-[12px] leading-5'>
             {t('No model found.')}
           </div>
         ) : (
-          <CommandGroup className='p-1'>
-            {filteredModels.map((model) => (
-              <CommandItem
-                className={cn(
-                  modelGroupSelectorLayoutClasses.modelItem,
-                  selectedModel === model.value
-                    ? modelGroupSelectorLayoutClasses.selectedModelItem
-                    : modelGroupSelectorLayoutClasses.unselectedModelItem
+          groupedFilteredModels.map((group, groupIndex) => (
+            <CommandGroup key={group.providerName} className='p-1'>
+              {groupIndex > 0 && (
+                <div className='border-border/50 my-1 border-t' />
+              )}
+              <div className='text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium'>
+                {group.providerIcon && (
+                  <span className='flex shrink-0' aria-hidden='true'>
+                    {getLobeIcon(group.providerIcon, 12)}
+                  </span>
                 )}
-                key={model.value}
-                onSelect={handleModelChange}
-                ref={
-                  selectedModel === model.value
-                    ? selectedModelOptionRef
-                    : undefined
-                }
-                value={model.value}
-              >
-                <span
-                  className={cn(
-                    'min-w-0 truncate',
-                    selectedModel === model.value
-                      ? modelGroupSelectorLayoutClasses.selectedModelText
-                      : modelGroupSelectorLayoutClasses.unselectedModelText
-                  )}
-                >
-                  {model.label}
+                <span className='truncate'>
+                  {group.providerName === 'Other'
+                    ? t('Other')
+                    : group.providerName}
                 </span>
-                <Check
+                <span className='text-muted-foreground/60 font-mono text-[10px] tabular-nums'>
+                  {group.items.length}
+                </span>
+              </div>
+              {group.items.map((model) => (
+                <CommandItem
                   className={cn(
-                    'size-3.5 shrink-0',
-                    selectedModel === model.value ? 'opacity-100' : 'opacity-0'
+                    modelGroupSelectorLayoutClasses.modelItem,
+                    selectedModel === model.value
+                      ? modelGroupSelectorLayoutClasses.selectedModelItem
+                      : modelGroupSelectorLayoutClasses.unselectedModelItem
                   )}
-                />
-              </CommandItem>
-            ))}
-          </CommandGroup>
+                  key={model.value}
+                  onSelect={handleModelChange}
+                  ref={
+                    selectedModel === model.value
+                      ? selectedModelOptionRef
+                      : undefined
+                  }
+                  value={model.value}
+                >
+                  <span
+                    className={cn(
+                      'min-w-0 truncate',
+                      selectedModel === model.value
+                        ? modelGroupSelectorLayoutClasses.selectedModelText
+                        : modelGroupSelectorLayoutClasses.unselectedModelText
+                    )}
+                  >
+                    {model.label}
+                  </span>
+                  <Check
+                    className={cn(
+                      'size-3.5 shrink-0',
+                      selectedModel === model.value
+                        ? 'opacity-100'
+                        : 'opacity-0'
+                    )}
+                  />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ))
         )}
       </CommandList>
     </Command>
@@ -825,7 +961,7 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
       <PopoverContent
         align='end'
         className={cn(
-          'bg-popover z-50 w-[34rem] max-w-[calc(100vw-2rem)] rounded-xl border p-0 shadow-lg',
+          'bg-popover border-border/80 z-50 w-[36rem] max-w-[calc(100vw-2rem)] rounded-2xl border p-0 shadow-xl',
           modelGroupSelectorLayoutClasses.desktopPanel
         )}
         collisionPadding={8}

@@ -1075,6 +1075,63 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	return common.Marshal(rendered)
 }
 
+func (a *TaskAdaptor) ConvertToOpenAIMusic(task *model.Task) ([]byte, error) {
+	if task == nil {
+		return nil, fmt.Errorf("task is required")
+	}
+	claimed := slices.ContainsFunc(a.plugin.Meta.Protocols, func(claim pluginruntime.ProtocolClaim) bool {
+		return claim.Name == pluginruntime.ProtocolOpenAIMusic
+	})
+	if !claimed {
+		return nil, fmt.Errorf("plugin does not claim openai_music")
+	}
+	view, err := service.BuildTaskPluginView(task)
+	if err != nil {
+		return nil, err
+	}
+	encodedView, err := common.Marshal(view)
+	if err != nil {
+		return nil, err
+	}
+	var value any
+	err = a.plugin.Engine.CallPathInto(context.Background(), &value, "protocols", []string{pluginruntime.ProtocolOpenAIMusic, "render"}, map[string]any{"protocol": pluginruntime.ProtocolOpenAIMusic, "operation": "retrieve"}, pluginruntime.RawJSON(encodedView))
+	if err != nil {
+		return nil, err
+	}
+	rendered, _ := value.(map[string]any)
+	if rendered == nil {
+		return nil, fmt.Errorf("plugin returned an invalid OpenAI music object")
+	}
+	host := task.ToOpenAIVideo()
+	rendered["id"] = host.ID
+	rendered["object"] = "music"
+	delete(rendered, "task_id")
+	rendered["status"] = host.Status
+	rendered["progress"] = host.Progress
+	rendered["created_at"] = host.CreatedAt
+	rendered["model"] = host.Model
+	if host.CompletedAt != 0 {
+		rendered["completed_at"] = host.CompletedAt
+	} else {
+		delete(rendered, "completed_at")
+	}
+	if task.Status == model.TaskStatusSuccess {
+		if rawData, ok := rendered["data"].([]any); ok {
+			for i, entry := range rawData {
+				item, isMap := entry.(map[string]any)
+				if !isMap {
+					continue
+				}
+				if _, hasIdx := item["index"]; !hasIdx {
+					item["index"] = i
+				}
+				item["audio_url"] = fmt.Sprintf("/v1/music/%s/content?index=%d", url.PathEscape(host.ID), i)
+			}
+		}
+	}
+	return common.Marshal(rendered)
+}
+
 func (a *TaskAdaptor) ListArtifacts(task *model.Task) ([]channel.TaskArtifact, error) {
 	if !a.hasHook(context.Background(), "listArtifacts") {
 		return nil, nil

@@ -44,6 +44,7 @@
 - **客户端协议兼容保留**：`service/client_v1_codes.go` 的 `ValidateClientV1RedirectURI` 必须继续允许 `astravia://oauth/callback` 与回环地址（桌面端保留 `astravia://` URL Scheme 以兼容上游）。
 - **低冲突隔离规则**：面向客户端的新逻辑一律收敛在 `client_v1_*` 文件中；不随意改动上游核心表结构或既有路由语义；业务 Go 代码统一使用 `common.Marshal` / `common.Unmarshal` / `common.UnmarshalJsonStr` / `common.DecodeJson`（禁止直接调用 `encoding/json`）。
 - **前端多语言同步**：新增任何 `web/` 用户可见文案键，必须同步写入 `en`、`zh`、`zh-TW`、`fr`、`ru`、`ja`、`vi` 全部 7 个语言文件。
+- **统一多模态对外协议**：非文本大模型（图片、视频、音频、音乐）对外协议与新供应商接入 SOP 见 [`docs/unified-media-protocol.md`](unified-media-protocol.md)，供应商适配插件统一收敛在 `plugins/suppliers/<key>/plugin.js`。
 
 ## 跨仓契约验收
 

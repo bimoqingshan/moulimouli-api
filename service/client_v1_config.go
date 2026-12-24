@@ -247,8 +247,8 @@ func DefaultClientV1ProductsConfig() ClientV1ProductsConfig {
 			{
 				ID:            "moulimouli-desktop",
 				Slug:          "desktop",
-				Name:          "MouliMouli Desktop",
-				NameZh:        "MouliMouli 桌面端",
+				Name:          "MouliMouli Agent",
+				NameZh:        "MouliMouli Agent",
 				Description:   "Local-first AI agent desktop workspace for macOS, Windows, and Linux",
 				DescriptionZh: "支持 macOS、Windows 与 Linux 的本地优先 AI Agent 桌面工作台",
 				Route:         "/products/desktop",
@@ -400,6 +400,16 @@ func GetClientV1ProductsConfig() ClientV1ProductsConfig {
 	}
 	if cfg.Products == nil {
 		cfg.Products = DefaultClientV1ProductsConfig().Products
+	}
+	for i := range cfg.Products {
+		if cfg.Products[i].ID == "moulimouli-desktop" || cfg.Products[i].Slug == "desktop" {
+			if cfg.Products[i].Name == "MouliMouli Desktop" {
+				cfg.Products[i].Name = "MouliMouli Agent"
+			}
+			if cfg.Products[i].NameZh == "MouliMouli 桌面端" {
+				cfg.Products[i].NameZh = "MouliMouli Agent"
+			}
+		}
 	}
 	if cfg.Desktop.Highlights == nil {
 		cfg.Desktop.Highlights = []string{}

@@ -17,6 +17,8 @@ var Footer = ""
 var Logo = ""
 var LogoDark = ""
 var LogoLight = ""
+var CustomerServiceImage = ""
+var CustomerServiceImageHash = ""
 var TopUpLink = ""
 
 // var ChatLink = ""

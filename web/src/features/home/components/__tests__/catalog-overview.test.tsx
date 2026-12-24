@@ -111,6 +111,21 @@ describe('homepage model catalog', () => {
     ).toBeNull()
   })
 
+  it('renders category tabs without the removed availability header bar', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
+    })
+
+    renderCatalog()
+
+    const textTab = await screen.findByRole('tabpanel')
+    expect(textTab).toBeInTheDocument()
+    expect(screen.queryByText('Model availability')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Recent request success · last 24 hours')
+    ).not.toBeInTheDocument()
+  })
+
   it('shows request totals, success rate, and model prices', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (url === '/api/perf-metrics/summary') {

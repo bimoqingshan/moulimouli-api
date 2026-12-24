@@ -16,9 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Activity, BarChart3, WalletCards } from 'lucide-react'
+import { Activity, BarChart3, Receipt, WalletCards } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatQuota } from '@/lib/format'
@@ -28,6 +29,7 @@ import type { UserWalletData } from '../types'
 interface WalletStatsCardProps {
   user: UserWalletData | null
   loading?: boolean
+  onOpenBilling?: () => void
 }
 
 export function WalletStatsCard(props: WalletStatsCardProps) {
@@ -77,26 +79,53 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
   ]
 
   return (
-    <div className='grid grid-cols-3 divide-x rounded-lg border'>
-      {stats.map((item) => (
-        <div key={item.label} className='min-w-0 px-2.5 py-2.5 sm:px-5 sm:py-4'>
-          <div className='flex items-center gap-1.5 sm:gap-2.5'>
-            <IconBadge tone={item.tone} size='stat'>
-              <item.icon />
-            </IconBadge>
-            <div className='text-muted-foreground truncate text-[11px] font-medium tracking-wider uppercase sm:text-xs'>
-              {item.label}
+    <div className='border-border/80 bg-card relative overflow-hidden rounded-2xl border'>
+      <div
+        aria-hidden='true'
+        className='orbis-dot-grid pointer-events-none absolute inset-0 opacity-65'
+      />
+      <div
+        aria-hidden='true'
+        className='pointer-events-none absolute -top-16 -right-16 size-64 rounded-full bg-[var(--brand-accent)]/15 blur-3xl'
+      />
+      {props.onOpenBilling && (
+        <div className='relative flex justify-end px-4 pt-4 sm:px-6 sm:pt-5'>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={props.onOpenBilling}
+            className='bg-background/70 h-8 gap-1.5 rounded-full px-3.5 text-xs backdrop-blur-md'
+          >
+            <Receipt className='size-3.5' aria-hidden='true' />
+            {t('Order History')}
+          </Button>
+        </div>
+      )}
+      <div className='divide-border/60 relative grid grid-cols-3 divide-x'>
+        {stats.map((item) => (
+          <div
+            key={item.label}
+            className='min-w-0 px-3 py-5 sm:px-6 sm:py-7'
+          >
+            <div className='flex items-center gap-1.5 sm:gap-2.5'>
+              <IconBadge tone={item.tone} size='stat'>
+                <item.icon />
+              </IconBadge>
+              <div className='text-muted-foreground truncate text-[11px] font-medium tracking-wider uppercase sm:text-xs'>
+                {item.label}
+              </div>
+            </div>
+
+            <div className='text-foreground mt-2 font-mono text-base font-bold tracking-tight break-all tabular-nums sm:mt-3 sm:text-3xl'>
+              {item.value}
+            </div>
+            <div className='text-muted-foreground/70 mt-1 hidden text-xs md:block'>
+              {item.description}
             </div>
           </div>
-
-          <div className='text-foreground mt-1.5 font-mono text-sm font-bold tracking-tight break-all tabular-nums sm:mt-2.5 sm:text-2xl'>
-            {item.value}
-          </div>
-          <div className='text-muted-foreground/60 mt-1 hidden text-xs md:block'>
-            {item.description}
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
+      <div aria-hidden='true' className='orbis-ticket-divider h-0' />
     </div>
   )
 }

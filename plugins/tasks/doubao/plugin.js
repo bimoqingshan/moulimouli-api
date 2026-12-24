@@ -376,15 +376,6 @@ export const meta = {
     { method: "POST", path: "/api/v3/images/generations", type: "submit", decode: "createImage", render: "imageCreated", retainResult: false },
     {
       method: "POST",
-      path: "/v1/audio/generations",
-      type: "submit",
-      models: [AUDIO_MODEL],
-      decode: "createAudio",
-      render: "audioCreated",
-      retainResult: false,
-    },
-    {
-      method: "POST",
       path: "/api/v3/contents/generations",
       type: "submit",
       models: [AUDIO_MODEL],
@@ -397,6 +388,7 @@ export const meta = {
     { name: "openai_responses", models: Object.keys(VIDEO_MODELS).concat(Object.keys(IMAGE_MODELS)), supports: ["stream", "sync", "background"] },
     { name: "openai_video", models: Object.keys(VIDEO_MODELS) },
     { name: "openai_image", models: Object.keys(IMAGE_MODELS) },
+    { name: "openai_audio", models: [AUDIO_MODEL] },
   ],
 };
 
@@ -619,10 +611,23 @@ function videoProtocolIntent(ctx, req) {
     throw new Error("resolution must be one of " + SEEDANCE_RESOLUTIONS.join(", "));
   if (req.duration !== undefined && !Number.isInteger(req.duration)) throw new Error("duration must be an integer");
   if (metadata.ratio === "auto") metadata.ratio = "adaptive";
+  const firstFrameAlias = trimmed(req.first_frame || req.first_frame_image || req.first_frame_url);
+  const lastFrameAlias = trimmed(req.last_frame || req.last_frame_image || req.last_frame_url || req.image_tail);
+  const draftTaskId = trimmed(req.draft_task_id);
+  if (metadata.draft === true && draftTaskId) throw new Error("draft and draft_task_id cannot be combined");
   if (req.content !== undefined) {
     if (!Array.isArray(req.content) || !req.content.length || req.content.some((item) => !item || typeof item !== "object" || Array.isArray(item)))
       throw new Error("content must be a non-empty array of objects");
-    if (metadata.content !== undefined || req.prompt || req.image || req.input_reference || req.images !== undefined)
+    if (
+      metadata.content !== undefined ||
+      req.prompt ||
+      req.image ||
+      req.input_reference ||
+      req.images !== undefined ||
+      firstFrameAlias ||
+      lastFrameAlias ||
+      draftTaskId
+    )
       throw new Error("content cannot be combined with prompt or legacy references");
     metadata.content = req.content;
   }
@@ -642,6 +647,85 @@ function videoProtocolIntent(ctx, req) {
   }
   const requestBody = Object.assign({}, req, { model: ctx.model, metadata: metadata });
   delete requestBody.vendorBody;
+  if (req.content === undefined) {
+    const content = Array.isArray(metadata.content) ? metadata.content.slice() : [];
+    let hasExplicitFirstFrame = content.some((item) => item && item.type === "image_url" && item.role === "first_frame");
+    let hasExplicitLastFrame = content.some((item) => item && item.type === "image_url" && item.role === "last_frame");
+    const extraContent = [];
+    if (firstFrameAlias && !hasExplicitFirstFrame) {
+      extraContent.push({ type: "image_url", image_url: { url: firstFrameAlias }, role: "first_frame" });
+      hasExplicitFirstFrame = true;
+    }
+    if (lastFrameAlias && !hasExplicitLastFrame) {
+      extraContent.push({ type: "image_url", image_url: { url: lastFrameAlias }, role: "last_frame" });
+      hasExplicitLastFrame = true;
+    }
+    let hasStructuredMedia = false;
+    const normalizedImages = [];
+    if (Array.isArray(req.images)) {
+      for (const entry of req.images) {
+        if (typeof entry === "string") {
+          if (trimmed(entry)) normalizedImages.push(trimmed(entry));
+          continue;
+        }
+        if (entry && typeof entry === "object" && !Array.isArray(entry) && trimmed(entry.url)) {
+          hasStructuredMedia = true;
+          const url = trimmed(entry.url);
+          const role = trimmed(entry.role || entry.type);
+          const item = { type: "image_url", image_url: { url: url } };
+          if (role) item.role = role;
+          if (role === "first_frame") {
+            if (!hasExplicitFirstFrame) {
+              extraContent.push(item);
+              hasExplicitFirstFrame = true;
+            }
+          } else if (role === "last_frame") {
+            if (!hasExplicitLastFrame) {
+              extraContent.push(item);
+              hasExplicitLastFrame = true;
+            }
+          } else {
+            extraContent.push(item);
+          }
+        }
+      }
+      if (hasStructuredMedia) {
+        if (normalizedImages.length) requestBody.images = normalizedImages;
+        else delete requestBody.images;
+      }
+    }
+    for (const [field, type, defaultRole] of [
+      ["videos", "video_url", "reference_video"],
+      ["audios", "audio_url", "reference_audio"],
+    ]) {
+      if (!Array.isArray(req[field])) continue;
+      for (const entry of req[field]) {
+        const url = typeof entry === "string" ? trimmed(entry) : entry && typeof entry === "object" ? trimmed(entry.url) : "";
+        if (!url) continue;
+        hasStructuredMedia = true;
+        const role = (entry && typeof entry === "object" && trimmed(entry.role || entry.type)) || defaultRole;
+        const item = { type: type, role: role };
+        item[type] = { url: url };
+        extraContent.push(item);
+      }
+      delete requestBody[field];
+    }
+    if (draftTaskId && !content.some((item) => item && item.type === "draft_task")) {
+      extraContent.push({ type: "draft_task", draft_task: { id: draftTaskId } });
+    }
+    if (extraContent.length) {
+      metadata.content = extraContent.concat(content);
+      if (hasExplicitFirstFrame && metadata.ratio === undefined) metadata.ratio = "adaptive";
+    }
+    delete requestBody.first_frame;
+    delete requestBody.first_frame_image;
+    delete requestBody.first_frame_url;
+    delete requestBody.last_frame;
+    delete requestBody.last_frame_image;
+    delete requestBody.last_frame_url;
+    delete requestBody.image_tail;
+    delete requestBody.draft_task_id;
+  }
   if (seconds !== undefined) requestBody.seconds = seconds;
   if (req.content !== undefined) {
     const body = Object.assign({}, metadata, { model: ctx.model });
@@ -652,7 +736,12 @@ function videoProtocolIntent(ctx, req) {
   const hasReference =
     req.input_reference ||
     req.image ||
+    firstFrameAlias ||
+    lastFrameAlias ||
+    draftTaskId ||
     (Array.isArray(req.images) && req.images.length) ||
+    (Array.isArray(req.videos) && req.videos.length) ||
+    (Array.isArray(req.audios) && req.audios.length) ||
     (Array.isArray(metadata.content) && metadata.content.some((item) => item && item.type !== "text"));
   const intent = { kind: "submit", model: ctx.model, action: hasReference ? "image_to_video" : "text_to_video", requestBody: requestBody };
   const originTaskIds = draftTaskIds(metadata.content);
@@ -782,10 +871,11 @@ function convertImage(ctx) {
   const layerOptions = objectValue(body.layer_decomposition_options, "layer_decomposition_options");
   if (layerOptions.text_recognition !== undefined && typeof layerOptions.text_recognition !== "boolean")
     throw new Error("layer_decomposition_options.text_recognition must be a boolean");
+  const maxLayerImages = profile.layerImages || MAX_IMAGE_OUTPUTS;
   let layerImages = profile.layerImages ? DEFAULT_LAYER_IMAGES : MAX_IMAGE_OUTPUTS;
-  if (profile.layerImages && layerOptions.max_images !== undefined) {
-    if (!Number.isInteger(layerOptions.max_images) || layerOptions.max_images < 2 || layerOptions.max_images > profile.layerImages)
-      throw new Error("layer_decomposition_options.max_images must be an integer between 2 and " + profile.layerImages);
+  if (layerOptions.max_images !== undefined) {
+    if (!Number.isInteger(layerOptions.max_images) || layerOptions.max_images < 2 || layerOptions.max_images > maxLayerImages)
+      throw new Error("layer_decomposition_options.max_images must be an integer between 2 and " + maxLayerImages);
     layerImages = layerOptions.max_images;
   }
   const size = imageSize(body.size, profile, layered);
@@ -1086,14 +1176,46 @@ export function buildSubmitRequest(ctx) {
   const body = Object.assign({ model: req.model || "", content: [] }, legacyMetadata);
   const imageContent = [];
   const images = Array.isArray(req.images) ? req.images : [];
-  const singleImage = trimmed(req.input_reference || req.image);
-  if (singleImage && !images.includes(singleImage)) imageContent.push({ type: "image_url", image_url: { url: singleImage }, role: "first_frame" });
-  for (const url of images) imageContent.push({ type: "image_url", image_url: { url: url } });
   const metadataContent = Array.isArray(body.content) ? body.content : [];
+  const firstFrameAlias = trimmed(req.first_frame || req.first_frame_image || req.first_frame_url);
+  const lastFrameAlias = trimmed(req.last_frame || req.last_frame_image || req.last_frame_url || req.image_tail);
+  const draftTaskId = trimmed(req.draft_task_id);
+  const singleImage = trimmed(req.input_reference || req.image);
+  if (singleImage && !images.includes(singleImage) && !metadataContent.some((item) => item && item.type === "image_url" && item.image_url && item.image_url.url === singleImage))
+    imageContent.push({ type: "image_url", image_url: { url: singleImage }, role: "first_frame" });
+  if (firstFrameAlias && !metadataContent.some((item) => item && item.type === "image_url" && item.role === "first_frame"))
+    imageContent.push({ type: "image_url", image_url: { url: firstFrameAlias }, role: "first_frame" });
+  if (lastFrameAlias && !metadataContent.some((item) => item && item.type === "image_url" && item.role === "last_frame"))
+    imageContent.push({ type: "image_url", image_url: { url: lastFrameAlias }, role: "last_frame" });
+  for (const entry of images) {
+    if (typeof entry === "string" && trimmed(entry)) {
+      imageContent.push({ type: "image_url", image_url: { url: trimmed(entry) } });
+    } else if (entry && typeof entry === "object" && !Array.isArray(entry) && trimmed(entry.url)) {
+      const item = { type: "image_url", image_url: { url: trimmed(entry.url) } };
+      if (trimmed(entry.role || entry.type)) item.role = trimmed(entry.role || entry.type);
+      imageContent.push(item);
+    }
+  }
+  for (const [field, type, defaultRole] of [
+    ["videos", "video_url", "reference_video"],
+    ["audios", "audio_url", "reference_audio"],
+  ]) {
+    if (!Array.isArray(req[field])) continue;
+    for (const entry of req[field]) {
+      const url = typeof entry === "string" ? trimmed(entry) : entry && typeof entry === "object" ? trimmed(entry.url) : "";
+      if (!url) continue;
+      const item = { type: type, role: (entry && typeof entry === "object" && trimmed(entry.role || entry.type)) || defaultRole };
+      item[type] = { url: url };
+      imageContent.push(item);
+    }
+  }
+  if (draftTaskId && !metadataContent.some((item) => item && item.type === "draft_task"))
+    imageContent.push({ type: "draft_task", draft_task: { id: draftTaskId } });
   body.content = imageContent.concat(metadataContent).filter((item) => item && item.type !== "text");
   const hasReference = body.content.length > 0;
   if (trimmed(req.prompt) || !hasReference) body.content.push({ type: "text", text: req.prompt || "" });
   if (Array.isArray(body.content)) body.content = rewriteDraftTaskContent(body.content, ctx.originTasks);
+  delete body.draft_task_id;
   // -1 lets the model pick the length; extractUsage reserves the longest one.
   const seconds = Number.parseInt(req.seconds || "", 10);
   if (seconds > 0 || seconds === -1) body.duration = seconds;
@@ -1460,6 +1582,22 @@ export const protocols = {
         if (key !== "response_format" && Object.prototype.hasOwnProperty.call(req, key)) requestBody[key] = req[key];
       }
       if (uploads.length) requestBody.image = [].concat(requestBody.image === undefined ? [] : requestBody.image, uploads);
+      if (req.images !== undefined) {
+        const extraImages = [];
+        for (const entry of Array.isArray(req.images) ? req.images : [req.images]) {
+          if (typeof entry === "string" && trimmed(entry)) extraImages.push(trimmed(entry));
+          else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+            if (typeof entry.__fileRef === "string" && entry.encoding === "dataUrl") extraImages.push(entry);
+            else if (trimmed(entry.url)) extraImages.push(trimmed(entry.url));
+            else extraImages.push(entry);
+          } else {
+            extraImages.push(entry);
+          }
+        }
+        if (extraImages.length) {
+          requestBody.image = [].concat(requestBody.image === undefined ? [] : requestBody.image, extraImages);
+        }
+      }
       const converted = convertImage({ model: model, requestBody: requestBody });
       if (ctx.operation === "edit" && converted.action !== "image_to_image") throw new Error("image is required");
       return { kind: "submit", model: model, action: converted.action, requestBody: requestBody };
@@ -1469,7 +1607,13 @@ export const protocols = {
         created: task.created_at,
         data: imageURLEntries(artifactData(task)).map(function (item) {
           const output = { url: trimmed(item.url) };
-          if (item.z_index !== undefined || item.bounding_box !== undefined) {
+          if (
+            item.z_index !== undefined ||
+            item.bounding_box !== undefined ||
+            item.name !== undefined ||
+            item.description !== undefined ||
+            item.text_recognition !== undefined
+          ) {
             for (const key of ["size", "z_index", "name", "description", "bounding_box", "text_recognition"]) {
               if (item[key] !== undefined) output[key] = item[key];
             }
@@ -1494,6 +1638,9 @@ const legacyRenderers = {
       created_at: task.created_at,
       completed_at: task.updated_at,
     };
+    if (task.status === "SUCCESS" && data.content && trimmed(data.content.last_frame_url)) {
+      output.last_frame_url = trimmed(data.content.last_frame_url);
+    }
     if (data.status === "failed") output.error = { message: data.error ? data.error.message || "" : "", code: data.error ? data.error.code || "" : "" };
     return output;
   },
@@ -1532,5 +1679,108 @@ protocols.openai_video = {
   },
   render: function (ctx, task) {
     return legacyRenderers.openai_video(task);
+  },
+};
+
+function normalizeUnifiedAudioBody(model, req) {
+  if (Array.isArray(req.content)) {
+    return Object.assign({}, req, { model: model });
+  }
+  const prompt = trimmed(req.prompt !== undefined ? req.prompt : req.input);
+  const content = [];
+  const mode = trimmed(req.mode).toLowerCase();
+  const refAudios = Array.isArray(req.reference_audios) ? req.reference_audios : Array.isArray(req.audios) ? req.audios : [];
+  const refImages = Array.isArray(req.reference_images) ? req.reference_images : Array.isArray(req.images) ? req.images : [];
+  const refVideos = Array.isArray(req.reference_videos) ? req.reference_videos : Array.isArray(req.videos) ? req.videos : req.reference_video ? [req.reference_video] : [];
+  const itemUrl = function (entry) {
+    return typeof entry === "string" ? trimmed(entry) : entry && typeof entry === "object" ? trimmed(entry.url) : "";
+  };
+  if (mode === "dub_video" || mode === "dubbing") {
+    if (refVideos.length !== 1) throw new Error("dubbing requires exactly one reference_video");
+    content.push({ type: "video_url", role: "dubbing_video", video_url: { url: itemUrl(refVideos[0]) } });
+  } else if (mode === "separate_audio" || mode === "separate") {
+    if (!prompt) throw new Error("prompt is required");
+    if (refAudios.length !== 1) throw new Error("audio separation requires exactly one reference audio");
+    content.push({ type: "text", text: prompt });
+    content.push({ type: "audio_url", role: "separate_audio", audio_url: { url: itemUrl(refAudios[0]) } });
+  } else {
+    if (!prompt) throw new Error("prompt or input is required");
+    content.push({ type: "text", text: prompt });
+    if (trimmed(req.voice)) {
+      content.push({ type: "audio_url", role: "reference_audio", audio_url: { url: trimmed(req.voice).includes("://") ? trimmed(req.voice) : "speaker://" + trimmed(req.voice) } });
+    }
+    for (const entry of refAudios) {
+      const url = itemUrl(entry);
+      if (url) content.push({ type: "audio_url", role: "reference_audio", audio_url: { url: url } });
+    }
+    for (const entry of refVideos) {
+      const url = itemUrl(entry);
+      if (url) content.push({ type: "video_url", role: "reference_video", video_url: { url: url } });
+    }
+    for (const entry of refImages) {
+      const url = itemUrl(entry);
+      if (url) content.push({ type: "image_url", role: "reference_image", image_url: { url: url } });
+    }
+  }
+  const body = { model: model, content: content };
+  const outputFormat = trimmed(req.output_format || req.format);
+  if (outputFormat) body.output_format = outputFormat === "opus" ? "ogg_opus" : outputFormat;
+  if (typeof req.watermark === "boolean") body.watermark = req.watermark;
+  if (req.dubbing_config !== undefined) body.dubbing_config = req.dubbing_config;
+  if (Array.isArray(req.include)) body.include = req.include;
+  const audioConfig = Object.assign({}, objectValue(req.audio_config, "audio_config"));
+  if (req.sample_rate !== undefined && audioConfig.sample_rate === undefined) audioConfig.sample_rate = Number(req.sample_rate);
+  if (req.loudness_rate !== undefined && audioConfig.loudness_rate === undefined) audioConfig.loudness_rate = Number(req.loudness_rate);
+  if (req.pitch_rate !== undefined && audioConfig.pitch_rate === undefined) audioConfig.pitch_rate = Number(req.pitch_rate);
+  if (req.speed !== undefined && audioConfig.speech_rate === undefined) {
+    const speed = Number(req.speed);
+    if (Number.isFinite(speed) && speed > 0) audioConfig.speech_rate = Math.max(-50, Math.min(100, Math.round(speed * 100 - 100)));
+  }
+  if (Object.keys(audioConfig).length) body.audio_config = audioConfig;
+  return body;
+}
+
+protocols.openai_audio = {
+  decodeRequest: function (ctx) {
+    if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
+    const raw = ctx.body.value;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("request body must be an object");
+    const model = trimmed(ctx.model || raw.model);
+    if (!model) throw new Error("model is required");
+    const body = normalizeUnifiedAudioBody(model, raw);
+    const action = audioAction(body.content);
+    const dubbing = objectValue(body.dubbing_config, "dubbing_config");
+    if (action === "dub_video") {
+      if (typeof dubbing.target_language !== "string" || !dubbing.target_language.trim()) throw new Error("dubbing_config.target_language is required");
+      if (dubbing.custom_subtitle != null && dubbing.glossaries != null) throw new Error("custom_subtitle and glossaries cannot be combined");
+    } else if (body.dubbing_config != null) {
+      throw new Error("dubbing_config requires dubbing_video input");
+    }
+    if (action === "separate_audio" || action === "dub_video") {
+      for (const key of ["loudness_rate", "pitch_rate", "speech_rate"]) {
+        if (body.audio_config && body.audio_config[key] !== undefined) throw new Error("audio_config." + key + " is not supported for this audio operation");
+      }
+    }
+    return { kind: "submit", model: model, action: action, requestBody: body };
+  },
+  render: function (ctx, task) {
+    const raw = task.data && typeof task.data === "object" && !Array.isArray(task.data) ? task.data : {};
+    const format = trimmed(raw.output_format) || "wav";
+    const content = raw.content && typeof raw.content === "object" ? raw.content : {};
+    const audios = Array.isArray(content.audios) ? content.audios : [];
+    const data = audios
+      .filter((item) => item && typeof item === "object" && (trimmed(item.url) || trimmed(item.b64_json)))
+      .map((item) => {
+        const entry = { format: format };
+        if (trimmed(item.url)) entry.url = trimmed(item.url);
+        if (trimmed(item.b64_json)) entry.b64_json = trimmed(item.b64_json);
+        if (trimmed(item.type)) entry.type = trimmed(item.type);
+        return entry;
+      });
+    const output = { data: data };
+    if (content.video_url) output.video_url = content.video_url;
+    if (content.subtitles) output.subtitles = content.subtitles;
+    if (raw.usage) output.usage = raw.usage;
+    return output;
   },
 };

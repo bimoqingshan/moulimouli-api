@@ -34,7 +34,12 @@ export function ApiKeys() {
       <SectionPageLayout fixedContent>
         <SectionPageLayout.Title>{t('API Keys')}</SectionPageLayout.Title>
         <SectionPageLayout.Actions>
-          <Button variant='outline' render={<Link to='/smart-routing' />}>
+          <Button
+            variant='outline'
+            size='sm'
+            className='h-9 rounded-full px-4'
+            render={<Link to='/smart-routing' />}
+          >
             {t('Smart Routing')}
           </Button>
           <ApiKeysPrimaryButtons />

@@ -125,3 +125,28 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
   )
   return res.data
 }
+
+export type CustomerServiceImageResponse = {
+  success: boolean
+  message: string
+  data?: {
+    url: string
+  }
+}
+
+export async function uploadCustomerServiceImage(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  const res = await api.post<CustomerServiceImageResponse>(
+    '/api/option/customer_service_image',
+    formData
+  )
+  return res.data
+}
+
+export async function deleteCustomerServiceImage() {
+  const res = await api.delete<CustomerServiceImageResponse>(
+    '/api/option/customer_service_image'
+  )
+  return res.data
+}

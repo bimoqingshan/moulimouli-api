@@ -59,8 +59,17 @@ export function getModelCategory(model: PricingModel): ModelCategory {
   ) {
     return 'Image'
   }
-  if (modelName.includes('music') || modelName.includes('suno')) return 'Music'
-  if (/(?:^|[/_-])(whisper|tts|audio|asr)(?:[-_.]|$)/.test(modelName)) {
+  if (
+    endpoints.includes('openai-music') ||
+    modelName.includes('music') ||
+    modelName.includes('suno')
+  ) {
+    return 'Music'
+  }
+  if (
+    endpoints.includes('openai-audio') ||
+    /(?:^|[/_-])(whisper|tts|audio|asr)(?:[-_.]|$)/.test(modelName)
+  ) {
     return 'Audio'
   }
   if (model.audio_ratio != null || model.audio_completion_ratio != null) {

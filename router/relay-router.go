@@ -136,14 +136,14 @@ func SetRelayRouter(router *gin.Engine) {
 			controller.Relay(c, types.RelayFormatEmbedding)
 		})
 
-		// audio related routes
+		// audio related routes. /audio/speech and /audio/generations are host
+		// protocol endpoints (openai_audio) registered by
+		// SetTaskPluginProtocolRouter; unclaimed /audio/speech models fall back
+		// to Relay(RelayFormatOpenAIAudio).
 		httpRouter.POST("/audio/transcriptions", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})
 		httpRouter.POST("/audio/translations", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAIAudio)
-		})
-		httpRouter.POST("/audio/speech", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})
 

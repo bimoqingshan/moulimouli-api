@@ -160,10 +160,10 @@ export function CatalogOverview() {
 
   return (
     <section id='model-overview' className='relative overflow-hidden'>
-      <div className='relative mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 md:py-20 lg:px-8'>
+      <div className='relative mx-auto w-full max-w-[1320px] px-4 py-16 sm:px-6 md:py-24 lg:px-8'>
         <div className='mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end'>
           <div>
-            <h2 className='text-2xl font-semibold tracking-tight sm:text-3xl'>
+            <h2 className='display-heading text-3xl font-semibold tracking-tight sm:text-4xl'>
               {t('Models from the providers you use')}
             </h2>
             <p className='text-muted-foreground mt-3 max-w-2xl text-sm leading-relaxed'>
@@ -174,14 +174,14 @@ export function CatalogOverview() {
           </div>
           <Button
             variant='outline'
-            className='w-fit shrink-0 rounded-full'
+            className='w-fit shrink-0 rounded-full px-5'
             render={<Link to='/pricing' />}
           >
             {t('View all models')}
             <ArrowRight className='ml-1 size-4' />
           </Button>
         </div>
-        <div className='pixel-glass relative overflow-hidden rounded-2xl border p-5 shadow-xl sm:p-7'>
+        <div className='bg-card/85 border-border/80 relative overflow-hidden rounded-[22px] border p-5 backdrop-blur-sm sm:p-7'>
           <FeaturedModels
             models={models}
             performance={performanceQuery.data}
@@ -189,19 +189,6 @@ export function CatalogOverview() {
             priceRate={priceRate}
             usdExchangeRate={usdExchangeRate}
           />
-          <div className='mb-5 flex items-center justify-between border-b pb-4'>
-            <div>
-              <p className='text-xs font-semibold tracking-wide'>
-                {t('Model availability')}
-              </p>
-              <p className='text-muted-foreground mt-1 text-xs'>
-                {t('Recent request success · last 24 hours')}
-              </p>
-            </div>
-            <span className='bg-muted rounded-full px-2.5 py-1 font-mono text-[10px] tracking-wider uppercase'>
-              24h
-            </span>
-          </div>
           <Tabs
             value={
               categorizedModels.some(
@@ -213,9 +200,13 @@ export function CatalogOverview() {
             onValueChange={(value) => setActiveCategory(value as ModelCategory)}
             className='gap-5'
           >
-            <TabsList className='grid h-auto w-full grid-cols-3 sm:grid-cols-6'>
+            <TabsList className='bg-muted/80 grid h-auto w-full grid-cols-3 rounded-full p-1 sm:grid-cols-6'>
               {categorizedModels.map(({ category }) => (
-                <TabsTrigger key={category} value={category}>
+                <TabsTrigger
+                  key={category}
+                  value={category}
+                  className='rounded-full text-xs sm:text-sm'
+                >
                   {t(category)}
                 </TabsTrigger>
               ))}

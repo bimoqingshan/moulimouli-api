@@ -54,6 +54,7 @@ const SITE_SECTIONS = [
             privacy_policy: settings['legal.privacy_policy'],
           },
         }}
+        customerServiceImageUrl={settings.CustomerServiceImageURL}
       />
     ),
   },

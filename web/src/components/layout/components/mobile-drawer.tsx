@@ -28,6 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import useDialogState from '@/hooks/use-dialog'
 import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { useUserDisplay } from '@/hooks/use-user-display'
+import { useAuthModalStore } from '@/stores/auth-modal-store'
 import type { AuthUser } from '@/stores/auth-store'
 
 import { MOBILE_DRAWER_ANIMATION, MOBILE_DRAWER_CONFIG } from '../constants'
@@ -171,10 +172,14 @@ function MobileSignInButton({ onNavigate }: MobileSignInButtonProps) {
   const { t } = useTranslation()
   return (
     <Button
+      type='button'
       variant='secondary'
       size='sm'
-      className='h-10 w-full'
-      render={<Link to='/sign-in' onClick={onNavigate} />}
+      className='h-10 w-full rounded-full'
+      onClick={() => {
+        onNavigate?.()
+        useAuthModalStore.getState().openAuthModal('sign-in')
+      }}
     >
       {t('Sign in')}
     </Button>

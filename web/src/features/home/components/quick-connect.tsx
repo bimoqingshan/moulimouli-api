@@ -43,13 +43,13 @@ export function QuickConnect() {
   const { t } = useTranslation()
 
   return (
-    <section className='px-4 py-14 sm:px-6 md:py-20'>
-      <div className='mx-auto max-w-6xl'>
+    <section className='px-4 py-16 sm:px-6 md:py-24 lg:px-8'>
+      <div className='mx-auto max-w-[1320px]'>
         <header
           id='quick-connect-heading'
-          className='mx-auto mb-9 max-w-2xl text-center'
+          className='mx-auto mb-10 max-w-2xl text-center'
         >
-          <h2 className='text-2xl font-semibold tracking-tight sm:text-3xl'>
+          <h2 className='display-heading text-3xl font-semibold tracking-tight sm:text-4xl'>
             {t('Popular tools, ready to connect')}
           </h2>
           <p className='text-muted-foreground mt-3 text-sm leading-relaxed sm:text-base'>
@@ -66,15 +66,15 @@ export function QuickConnect() {
           {QUICK_CONNECT_TOOLS.map((tool) => (
             <li
               key={tool.name}
-              className='bg-card/60 flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border px-3 py-4 text-center'
+              className='bg-card border-border/80 hover:border-[var(--brand-accent)]/40 flex min-h-28 flex-col items-center justify-center gap-3 rounded-2xl border px-3 py-5 text-center transition-all duration-200 hover:-translate-y-0.5'
             >
               <span
                 aria-hidden='true'
-                className='flex size-7 items-center justify-center'
+                className='bg-muted/80 border-border/50 flex size-11 items-center justify-center rounded-xl border'
               >
                 {getLobeIcon(tool.icon, 24)}
               </span>
-              <span className='text-muted-foreground text-xs font-medium sm:text-sm'>
+              <span className='text-muted-foreground text-xs font-medium'>
                 {tool.name}
               </span>
             </li>

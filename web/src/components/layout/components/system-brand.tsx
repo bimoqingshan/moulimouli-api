@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
+import { MouliBrandLogo } from '@/components/brand'
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -52,8 +53,6 @@ export function SystemBrand(props: SystemBrandProps) {
 
   const variant = props.variant ?? 'sidebar'
   const name = status?.system_name || props.defaultName || 'New API'
-  const version =
-    status?.version || props.defaultVersion || t('Unknown version')
 
   if (variant === 'inline') {
     return (
@@ -65,14 +64,16 @@ export function SystemBrand(props: SystemBrandProps) {
           'hover:bg-accent focus-visible:ring-ring/40 focus-visible:ring-2'
         )}
       >
-        <div className='flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md'>
-          <img
+        <div className='flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md'>
+          <MouliBrandLogo
             src={logo}
-            alt={t('Logo')}
-            className='size-full rounded-md object-cover'
+            alt={name}
+            className='size-full rounded-md object-contain'
           />
         </div>
-        <span className='max-w-[12rem] truncate'>{name}</span>
+        <span className='max-w-[12rem] truncate font-semibold tracking-tight'>
+          {name}
+        </span>
       </Link>
     )
   }
@@ -82,20 +83,19 @@ export function SystemBrand(props: SystemBrandProps) {
       <SidebarMenuItem>
         <SidebarMenuButton
           size='lg'
-          className='hover:text-sidebar-foreground active:text-sidebar-foreground cursor-default hover:bg-transparent active:bg-transparent'
-          render={<div />}
+          className='hover:text-sidebar-foreground active:text-sidebar-foreground h-10 hover:bg-transparent active:bg-transparent'
+          render={<Link to='/' aria-label={t('Go to home')} />}
         >
-          <div className='flex aspect-square size-8 items-center justify-center overflow-hidden rounded-lg'>
-            <img
+          <div className='flex aspect-square size-7 shrink-0 items-center justify-center overflow-hidden rounded-lg'>
+            <MouliBrandLogo
               src={logo}
-              alt={t('Logo')}
-              className='size-full rounded-lg object-cover'
+              alt={name}
+              className='size-full rounded-lg object-contain'
             />
           </div>
-          <div className='grid flex-1 text-start text-sm leading-tight group-data-[collapsible=icon]:hidden'>
-            <span className='truncate font-semibold'>{name}</span>
-            <span className='truncate text-xs'>{version}</span>
-          </div>
+          <span className='text-foreground truncate text-base font-semibold tracking-tight group-data-[collapsible=icon]:hidden'>
+            {name}
+          </span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>

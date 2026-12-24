@@ -560,11 +560,15 @@ func TestClientV1AdminConfigAndModelsSync(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"secret-reasoning"`)
 	assert.Contains(t, rec.Body.String(), `"reasoningLevels":["low","high"]`)
 
-	// 3. Default products matrix includes Desktop + AIGC (planned) and omits API Gateway,
-	//    then admin updates are persisted & served publicly.
+	// 3. Default products matrix includes Agent + AIGC (planned) and omits API Gateway,
+	//    then legacy desktop names are normalized and admin updates are persisted & served publicly.
 	rec = doClientV1JSON(t, engine, http.MethodGet, "/api/v1/products", "", nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"id":"moulimouli-desktop"`)
+	assert.Contains(t, rec.Body.String(), `"name":"MouliMouli Agent"`)
+	assert.Contains(t, rec.Body.String(), `"nameZh":"MouliMouli Agent"`)
+	assert.NotContains(t, rec.Body.String(), `"MouliMouli Desktop"`)
+	assert.NotContains(t, rec.Body.String(), `"MouliMouli 桌面端"`)
 	assert.Contains(t, rec.Body.String(), `"id":"moulimouli-aigc"`)
 	assert.Contains(t, rec.Body.String(), `"route":"/products/aigc"`)
 	assert.NotContains(t, rec.Body.String(), `"id":"api-gateway"`)
@@ -605,6 +609,10 @@ func TestClientV1AdminConfigAndModelsSync(t *testing.T) {
 
 	rec = doClientV1JSON(t, engine, http.MethodGet, "/api/v1/products", "", nil)
 	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"name":"MouliMouli Agent"`)
+	assert.Contains(t, rec.Body.String(), `"nameZh":"MouliMouli Agent"`)
+	assert.NotContains(t, rec.Body.String(), `"MouliMouli Desktop"`)
+	assert.NotContains(t, rec.Body.String(), `"MouliMouli 桌面端"`)
 	assert.Contains(t, rec.Body.String(), `"latestVersion":"0.7.0"`)
 	assert.Contains(t, rec.Body.String(), `"https://example.com/MouliMouli-arm64.dmg"`)
 

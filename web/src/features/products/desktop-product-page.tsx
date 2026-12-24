@@ -33,9 +33,15 @@ import { CopyButton } from '@/components/copy-button'
 import { PublicLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { isChineseLanguage, useProductsConfig } from '@/features/products/api'
+import {
+  getLocalizedProductName,
+  isChineseLanguage,
+  useProductsConfig,
+} from '@/features/products/api'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+
+import { ProductHeroPreview } from './components/product-hero-preview'
 
 interface SyncedModelsEnvelope {
   code: number
@@ -58,6 +64,12 @@ export function DesktopProductPage() {
   const lang = i18n.resolvedLanguage || i18n.language
   const isZh = isChineseLanguage(lang)
 
+  const desktopProduct = (productsQuery.data?.products ?? []).find(
+    (item) => item.id === 'moulimouli-desktop' || item.slug === 'desktop'
+  )
+  const title = desktopProduct
+    ? getLocalizedProductName(desktopProduct, lang)
+    : t('MouliMouli Agent')
   const desktop = productsQuery.data?.desktop
   const origin =
     typeof window !== 'undefined'
@@ -152,52 +164,68 @@ export function DesktopProductPage() {
 
   return (
     <PublicLayout>
-      <div className='mx-auto w-full max-w-5xl px-6 py-16 lg:py-24'>
-        <div className='space-y-6 text-center'>
-          <div className='flex items-center justify-center gap-2'>
-            <span className='bg-muted text-muted-foreground inline-flex items-center rounded-full px-3 py-1 text-xs font-medium'>
-              {t('MouliMouli Product Suite')}
-            </span>
-            {desktop?.latestVersion && (
-              <Badge variant='secondary'>v{desktop.latestVersion}</Badge>
-            )}
-          </div>
-          <h1 className='text-4xl font-semibold tracking-tight sm:text-5xl'>
-            {t('MouliMouli Desktop')}
-          </h1>
-          <p className='text-muted-foreground mx-auto max-w-2xl text-base leading-relaxed sm:text-lg'>
-            {tagline}
-          </p>
-          <div className='flex flex-wrap items-center justify-center gap-3 pt-2'>
-            {user ? (
-              <Button render={<Link to='/wallet' />}>
-                {t('Manage Subscription & Balance')}
+      <div className='mx-auto w-full max-w-[1320px] px-4 pt-12 pb-20 sm:px-6 lg:px-8 lg:pt-16'>
+        <section className='orbis-dot-grid border-border/80 bg-card relative grid overflow-hidden rounded-[28px] border lg:min-h-[440px] lg:grid-cols-[1fr_0.9fr]'>
+          <div className='relative z-10 flex flex-col justify-center px-7 py-10 sm:px-12 lg:px-14 lg:py-14'>
+            <div className='flex items-center gap-2'>
+              <span className='border-border/80 bg-secondary/75 text-muted-foreground inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium'>
+                {t('MouliMouli Product Suite')}
+              </span>
+              {desktop?.latestVersion && (
+                <Badge variant='secondary'>v{desktop.latestVersion}</Badge>
+              )}
+            </div>
+            <h1 className='display-heading mt-5 text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl'>
+              {title}
+            </h1>
+            <p className='text-muted-foreground mt-4 max-w-xl text-base leading-relaxed sm:text-lg'>
+              {tagline}
+            </p>
+            <div className='mt-6 flex flex-wrap items-center gap-3'>
+              {user ? (
+                <Button render={<Link to='/wallet' />}>
+                  {t('Manage Subscription & Balance')}
+                </Button>
+              ) : (
+                <Button render={<Link to='/sign-in' />}>
+                  {t('Sign In to Connect MouliMouli Agent')}
+                </Button>
+              )}
+              <Button variant='outline' render={<Link to='/pricing' />}>
+                {t('Browse Model Square')}
               </Button>
-            ) : (
-              <Button render={<Link to='/sign-in' />}>
-                {t('Sign In to Connect Desktop')}
-              </Button>
-            )}
-            <Button variant='outline' render={<Link to='/pricing' />}>
-              {t('Browse Model Square')}
-            </Button>
-            {desktop?.releaseNotesUrl && (
-              <Button
-                variant='ghost'
-                render={
-                  <a
-                    href={desktop.releaseNotesUrl}
-                    target='_blank'
-                    rel='noopener noreferrer'
+              {desktop?.releaseNotesUrl && (
+                <Button
+                  variant='ghost'
+                  render={
+                    <a
+                      href={desktop.releaseNotesUrl}
+                      target='_blank'
+                      rel='noopener noreferrer'
+                    />
+                  }
+                >
+                  {t('Release notes')}
+                  <ExternalLink
+                    className='ml-1.5 size-3.5'
+                    aria-hidden='true'
                   />
-                }
-              >
-                {t('Release notes')}
-                <ExternalLink className='ml-1.5 size-3.5' aria-hidden='true' />
-              </Button>
-            )}
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+          <ProductHeroPreview
+            icon={<Monitor className='size-4' aria-hidden='true' />}
+            title={title}
+            statusLabel={t('Available')}
+            sectionLabel={t('Synced Agent models')}
+            sectionIcon={
+              <Sparkles className='text-primary size-4' aria-hidden='true' />
+            }
+            items={['OpenAI', 'Claude', 'Gemini', t('More')]}
+            footerLabel={t('Unified account and billing')}
+          />
+        </section>
 
         <section className='mt-12'>
           <h2 className='mb-4 text-lg font-medium'>{t('Downloads')}</h2>
@@ -243,10 +271,12 @@ export function DesktopProductPage() {
             <div className='flex flex-wrap items-center justify-between gap-2'>
               <div>
                 <h2 className='text-base font-medium'>
-                  {t('Synced desktop models')}
+                  {t('Synced Agent models')}
                 </h2>
                 <p className='text-muted-foreground mt-0.5 text-sm'>
-                  {t('Available immediately after signing in on MouliMouli Desktop.')}
+                  {t(
+                    'Available immediately after signing in on MouliMouli Agent.'
+                  )}
                 </p>
               </div>
               <Badge variant='secondary'>
@@ -308,11 +338,11 @@ export function DesktopProductPage() {
 
         <div className='border-border bg-muted/40 mt-12 rounded-2xl border p-6'>
           <h2 className='text-base font-medium'>
-            {t('Desktop Client Server Endpoint')}
+            {t('MouliMouli Agent Server Endpoint')}
           </h2>
           <p className='text-muted-foreground mt-1 text-sm'>
             {t(
-              'Configure this endpoint as ASTRAVIA_SERVER_URL in MouliMouli Desktop to sign in and sync models.'
+              'Configure this endpoint as ASTRAVIA_SERVER_URL in MouliMouli Agent to sign in and sync models.'
             )}
           </p>
           <div className='mt-4 flex flex-wrap items-center gap-2'>

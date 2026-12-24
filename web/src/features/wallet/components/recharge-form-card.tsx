@@ -222,7 +222,7 @@ export function RechargeFormCard({
             variant='outline'
             size='sm'
             onClick={onOpenBilling}
-            className='w-full gap-2 sm:w-auto'
+            className='w-full gap-2 rounded-full px-4 sm:w-auto'
           >
             <Receipt className='h-4 w-4' />
             {t('Order History')}

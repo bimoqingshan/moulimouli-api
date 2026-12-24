@@ -34,9 +34,13 @@ const (
 	RelayModeAudioSpeech        // tts
 	RelayModeAudioTranscription // whisper
 	RelayModeAudioTranslation   // whisper
+	RelayModeAudioGeneration    // unified audio generation
 
 	RelayModeVideoFetchByID
 	RelayModeVideoSubmit
+
+	RelayModeMusicFetchByID
+	RelayModeMusicSubmit
 
 	RelayModeRerank
 
@@ -84,6 +88,8 @@ func Path2RelayMode(path string) int {
 		relayMode = RelayModeToolsFetch
 	} else if strings.HasPrefix(path, "/v1/audio/speech") {
 		relayMode = RelayModeAudioSpeech
+	} else if strings.HasPrefix(path, "/v1/audio/generations") {
+		relayMode = RelayModeAudioGeneration
 	} else if strings.HasPrefix(path, "/v1/audio/transcriptions") {
 		relayMode = RelayModeAudioTranscription
 	} else if strings.HasPrefix(path, "/v1/audio/translations") {

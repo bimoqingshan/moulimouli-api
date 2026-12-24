@@ -16,10 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Database, type LucideIcon } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { MouliOrb } from '@/components/brand'
 import { FadeIn } from '@/components/page-transition'
 import {
   Empty,
@@ -42,7 +43,7 @@ interface EmptyStateProps {
 
 export function EmptyState(props: EmptyStateProps) {
   const { t } = useTranslation()
-  const Icon = props.icon ?? Database
+  const Icon = props.icon
 
   return (
     <FadeIn>
@@ -54,9 +55,15 @@ export function EmptyState(props: EmptyStateProps) {
         )}
       >
         <EmptyHeader>
-          <EmptyMedia variant='icon'>
-            <Icon className='size-6' />
-          </EmptyMedia>
+          {Icon ? (
+            <EmptyMedia variant='icon'>
+              <Icon className='size-6' />
+            </EmptyMedia>
+          ) : (
+            <div className='mb-1 flex items-center justify-center'>
+              <MouliOrb size={56} state='idle' />
+            </div>
+          )}
           <EmptyTitle>{props.title ?? t('No Data')}</EmptyTitle>
           {props.description != null && (
             <EmptyDescription>{props.description}</EmptyDescription>

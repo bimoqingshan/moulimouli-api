@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { MouliCompanion } from '@/components/brand'
+
 import type { TopNavLink } from '../types'
 import { PublicHeader, type PublicHeaderProps } from './public-header'
 
@@ -28,6 +30,7 @@ type PublicLayoutProps = {
   showThemeSwitch?: boolean
   showAuthButtons?: boolean
   showNotifications?: boolean
+  showCustomerService?: boolean
   logo?: React.ReactNode
   siteName?: string
 }
@@ -41,6 +44,7 @@ export function PublicLayout(props: PublicLayoutProps) {
         showThemeSwitch={props.showThemeSwitch}
         showAuthButtons={props.showAuthButtons}
         showNotifications={props.showNotifications}
+        showCustomerService={props.showCustomerService}
         logo={props.logo}
         siteName={props.siteName}
         {...props.headerProps}
@@ -53,6 +57,7 @@ export function PublicLayout(props: PublicLayoutProps) {
       ) : (
         props.children
       )}
+      <MouliCompanion />
     </div>
   )
 }

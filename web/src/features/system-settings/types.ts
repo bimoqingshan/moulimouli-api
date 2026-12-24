@@ -146,6 +146,7 @@ export type SiteSettings = {
   Logo: string
   LogoDark: string
   LogoLight: string
+  CustomerServiceImageURL: string
   Footer: string
   About: string
   HomePageContent: string

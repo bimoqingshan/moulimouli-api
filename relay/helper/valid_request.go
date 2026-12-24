@@ -257,6 +257,16 @@ func GetAndValidOpenAIImageRequest(c *gin.Context, relayMode int) (*dto.ImageReq
 				watermark := formData.Get("watermark") == "true"
 				imageRequest.Watermark = &watermark
 			}
+			if layerValue := strings.TrimSpace(formData.Get("layer_decomposition")); layerValue != "" {
+				layered, err := strconv.ParseBool(layerValue)
+				if err != nil {
+					return nil, fmt.Errorf("invalid layer_decomposition value: %w", err)
+				}
+				imageRequest.LayerDecomposition = common.GetPointer(layered)
+			}
+			if layerOpts := strings.TrimSpace(formData.Get("layer_decomposition_options")); layerOpts != "" {
+				imageRequest.LayerDecompositionOptions = json.RawMessage(layerOpts)
+			}
 			break
 		}
 		fallthrough
@@ -308,6 +318,18 @@ func GetAndValidOpenAIImageRequest(c *gin.Context, relayMode int) (*dto.ImageReq
 	}
 	if _, err := imageRequest.ImageCount(false); err != nil {
 		return nil, err
+	}
+	if layerOpts := strings.TrimSpace(string(imageRequest.LayerDecompositionOptions)); layerOpts != "" && layerOpts != "null" {
+		if common.GetJsonType(imageRequest.LayerDecompositionOptions) != "object" {
+			return nil, errors.New("layer_decomposition_options must be an object")
+		}
+		var opts dto.ImageLayerDecompositionOptions
+		if err := common.Unmarshal(imageRequest.LayerDecompositionOptions, &opts); err != nil {
+			return nil, fmt.Errorf("invalid layer_decomposition_options: %w", err)
+		}
+		if opts.MaxImages != nil && (*opts.MaxImages < 2 || *opts.MaxImages > dto.MaxImageN) {
+			return nil, fmt.Errorf("layer_decomposition_options.max_images must be an integer between 2 and %d", dto.MaxImageN)
+		}
 	}
 	return imageRequest, nil
 }

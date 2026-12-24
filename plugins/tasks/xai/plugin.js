@@ -764,7 +764,38 @@ export const protocols = {
         if (files.length > 1) throw new Error("input_reference must be provided once");
         if (files.length) req.input_reference = { url: { __fileRef: files[0].ref, encoding: "dataUrl" } };
       }
-      const request = videoRequest("generation", req, { upstreamModel: ctx.upstreamModel, model: ctx.model });
+      const normalized = Object.assign({}, req);
+      let firstFrame = trimmed(normalized.first_frame || normalized.first_frame_image || normalized.first_frame_url);
+      let lastFrame = trimmed(normalized.last_frame || normalized.last_frame_image || normalized.last_frame_url || normalized.image_tail);
+      if (Array.isArray(normalized.images)) {
+        const remainingImages = [];
+        for (const entry of normalized.images) {
+          if (typeof entry === "string") {
+            if (trimmed(entry)) remainingImages.push(trimmed(entry));
+          } else if (entry && typeof entry === "object" && !Array.isArray(entry) && trimmed(entry.url)) {
+            const url = trimmed(entry.url);
+            const role = trimmed(entry.role || entry.type);
+            if (role === "first_frame") {
+              if (!firstFrame) firstFrame = url;
+            } else if (role === "last_frame") {
+              if (!lastFrame) lastFrame = url;
+            } else {
+              remainingImages.push(url);
+            }
+          }
+        }
+        if (remainingImages.length) normalized.images = remainingImages;
+        else delete normalized.images;
+      }
+      if (firstFrame && normalized.image === undefined && normalized.input_reference === undefined) normalized.image = firstFrame;
+      if (lastFrame && normalized.last_frame === undefined) normalized.last_frame = lastFrame;
+      delete normalized.first_frame;
+      delete normalized.first_frame_image;
+      delete normalized.first_frame_url;
+      delete normalized.last_frame_image;
+      delete normalized.last_frame_url;
+      delete normalized.image_tail;
+      const request = videoRequest("generation", normalized, { upstreamModel: ctx.upstreamModel, model: ctx.model });
       return { kind: "submit", model: ctx.model, action: request.action, requestBody: Object.assign(request.body, { model: ctx.model }) };
     },
     // The host owns id, status, progress, and timestamps; a moderated video

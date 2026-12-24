@@ -2183,3 +2183,165 @@ func TestServeTaskPluginImageProtocolDisconnectDuringSubmissionKeepsDurableSettl
 	assert.False(t, c.Writer.Written())
 	assert.Empty(t, recorder.Body.String())
 }
+
+func TestAudioAndMusicProtocolBridge(t *testing.T) {
+	t.Run("audio generate JSON and speech binary", func(t *testing.T) {
+		source := `export const meta = {
+			apiVersion: 1,
+			key: "audio-bridge-probe",
+			name: "Audio Bridge Probe",
+			version: "1.0.0",
+			author: { name: "Test" },
+			models: ["probe-audio"],
+			fetchMode: "per_task",
+			protocols: ["openai_audio"],
+			usageSchema: { count: { type: "number", unit: "count", description: { en: "Audio generation unit price" } } }
+		};
+		export function buildSubmitRequest(ctx) { return { url: ctx.baseUrl + "/gen", method: "POST", body: ctx.requestBody }; }
+		export function parseSubmitResponse(ctx, resp) { return { taskId: "up-1", taskData: resp.body, immediate: { status: "SUCCESS", progress: "100%" } }; }
+		export function buildQueryRequest(ctx) { return { url: ctx.baseUrl + "/q/" + ctx.taskId, method: "GET" }; }
+		export function parseTaskResult() { return { status: "SUCCESS", progress: "100%" }; }
+		export function extractUsage() { return { count: 1 }; }
+		export const protocols = {
+			openai_audio: {
+				decodeRequest(ctx) { return { kind: "submit", model: ctx.model, action: "generate", requestBody: ctx.body.value }; },
+				render(ctx, task) {
+					return { data: [{ b64_json: "QUJD", format: "mp3", duration_ms: 1200 }] };
+				}
+			}
+		};`
+		plugin, err := pluginruntime.CompilePlugin(source, pluginruntime.Options{})
+		require.NoError(t, err)
+		gen := &pluginruntime.RoutingGeneration{Number: 1}
+
+		for _, op := range []struct {
+			name     string
+			path     string
+			wantType string
+		}{
+			{name: "generate", path: "/v1/audio/generations", wantType: "application/json"},
+			{name: "speech", path: "/v1/audio/speech", wantType: "audio/mpeg"},
+		} {
+			t.Run(op.name, func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequest(http.MethodPost, op.path, strings.NewReader(`{"model":"probe-audio","prompt":"hello"}`))
+				c.Set("resolved_task_model", "probe-audio")
+				pinned := pluginruntime.PinnedEndpoint{
+					Generation: gen,
+					Plugin:     plugin,
+					Protocol:   pluginruntime.ProtocolOpenAIAudio,
+					Operation:  pluginruntime.HostProtocolOperation{Name: op.name, Path: op.path},
+					Model:      "probe-audio",
+				}
+				c.Set(pluginruntime.ContextKeyProtocolRequest, pluginruntime.ProtocolRequestContext{
+					RouteRequestContext: pluginruntime.RouteRequestContext{
+						Path:   op.path,
+						Method: http.MethodPost,
+						Body:   map[string]any{"kind": "json", "value": map[string]any{"model": "probe-audio", "prompt": "hello"}},
+					},
+					Protocol:  pluginruntime.ProtocolOpenAIAudio,
+					Operation: op.name,
+					Model:     "probe-audio",
+				})
+				deps := pluginProtocolBridgeDeps{
+					submit: func(_ *gin.Context, _ *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+						return &taskSubmissionOutcome{
+							Task: &model.Task{
+								TaskID:     "task_audio_1",
+								Platform:   constant.TaskPlatform(plugin.Meta.Key),
+								Status:     model.TaskStatusSuccess,
+								CreatedAt:  1700000000,
+								Properties: model.Properties{OriginModelName: "probe-audio"},
+								Data:       []byte(`{"ok":true}`),
+							},
+						}, nil
+					},
+				}
+				serveTaskPluginAudioProtocol(c, pinned, deps)
+				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+				assert.Contains(t, recorder.Header().Get("Content-Type"), op.wantType)
+				if op.name == "generate" {
+					var body map[string]any
+					require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &body))
+					assert.Equal(t, "audio.generation", body["object"])
+					assert.Equal(t, "task_audio_1", body["id"])
+					assert.Equal(t, "probe-audio", body["model"])
+					data, ok := body["data"].([]any)
+					require.True(t, ok)
+					require.Len(t, data, 1)
+				} else {
+					assert.Equal(t, []byte("ABC"), recorder.Body.Bytes())
+				}
+			})
+		}
+	})
+
+	t.Run("audio generation unsupported fallback", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/generations", nil)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "tts-1")
+		RelayAudioGenerationUnsupported(c)
+		assert.Equal(t, http.StatusBadRequest, recorder.Code)
+		assert.Contains(t, recorder.Body.String(), "audio_generation_not_supported")
+	})
+
+	t.Run("music convert rewrites audio_url and enforces host fields", func(t *testing.T) {
+		source := `export const meta = {
+			apiVersion: 1,
+			key: "music-bridge-probe",
+			name: "Music Bridge Probe",
+			version: "1.0.0",
+			author: { name: "Test" },
+			models: ["probe-music"],
+			fetchMode: "per_task",
+			protocols: ["openai_music"],
+			usageSchema: { count: { type: "number", unit: "count", description: { en: "Music generation unit price" } } }
+		};
+		export function buildSubmitRequest(ctx) { return { url: ctx.baseUrl + "/m", method: "POST", body: ctx.requestBody }; }
+		export function parseSubmitResponse() { return { taskId: "m-1" }; }
+		export function buildQueryRequest(ctx) { return { url: ctx.baseUrl + "/m/" + ctx.taskId, method: "GET" }; }
+		export function parseTaskResult() { return { status: "SUCCESS", progress: "100%" }; }
+		export function listArtifacts(task) { return task.status === "SUCCESS" ? [{ key: "audio-0", type: "audio", mimeType: "audio/mpeg" }] : []; }
+		export function buildContentRequest(ctx) { return { url: "https://cdn.example/track.mp3", method: "GET", credentialless: true }; }
+		export function extractUsage() { return { count: 1 }; }
+		export const protocols = {
+			openai_music: {
+				decodeRequest(ctx) { return { kind: "submit", model: ctx.model, action: "generate", requestBody: ctx.body.value }; },
+				render(ctx, task) {
+					return { id: "spoofed", object: "wrong", data: [{ title: "Track 1", audio_url: "https://upstream.example/raw.mp3" }] };
+				}
+			}
+		};`
+		plugin, err := pluginruntime.CompilePlugin(source, pluginruntime.Options{})
+		require.NoError(t, err)
+		adaptor := taskjsplugin.New(plugin)
+		task := &model.Task{
+			TaskID:     "task_music_42",
+			Platform:   constant.TaskPlatform(plugin.Meta.Key),
+			Status:     model.TaskStatusSuccess,
+			Progress:   "100%",
+			CreatedAt:  1700000000,
+			FinishTime: 1700000050,
+			Properties: model.Properties{OriginModelName: "probe-music"},
+			Data:       []byte(`{"music_url":["https://cdn.example/track.mp3"]}`),
+		}
+		raw, err := adaptor.ConvertToOpenAIMusic(task)
+		require.NoError(t, err)
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(raw, &out))
+		assert.Equal(t, "task_music_42", out["id"])
+		assert.Equal(t, "music", out["object"])
+		assert.Equal(t, "completed", out["status"])
+		assert.Equal(t, "probe-music", out["model"])
+		assert.EqualValues(t, 1700000050, out["completed_at"])
+		data, ok := out["data"].([]any)
+		require.True(t, ok)
+		require.Len(t, data, 1)
+		track := data[0].(map[string]any)
+		assert.EqualValues(t, 0, track["index"])
+		assert.Equal(t, "/v1/music/task_music_42/content?index=0", track["audio_url"])
+		assert.Equal(t, "Track 1", track["title"])
+	})
+}

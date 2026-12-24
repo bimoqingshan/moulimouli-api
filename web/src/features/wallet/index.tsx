@@ -351,7 +351,13 @@ export function Wallet(props: WalletProps) {
             )}
             {userLoading || user ? (
               <>
-                <WalletStatsCard user={user} loading={userLoading} />
+                <WalletStatsCard
+                  user={user}
+                  loading={userLoading}
+                  onOpenBilling={
+                    topupInfo ? () => setBillingDialogOpen(true) : undefined
+                  }
+                />
                 <SavingsStatement />
               </>
             ) : (
@@ -391,7 +397,9 @@ export function Wallet(props: WalletProps) {
                   loading={topupLoading}
                   priceRatio={(status?.price as number) || 1}
                   usdExchangeRate={effectiveUsdExchangeRate}
-                  onOpenBilling={() => setBillingDialogOpen(true)}
+                  onOpenBilling={
+                    topupInfo ? undefined : () => setBillingDialogOpen(true)
+                  }
                   creemProducts={topupInfo?.creem_products}
                   enableCreemTopup={topupInfo?.enable_creem_topup}
                   onCreemProductSelect={handleCreemProductSelect}

@@ -586,9 +586,45 @@ protocols.openai_video = {
     if (hasInputReferenceFile) {
       req.images = [{ __fileRef: "request_file:input_reference", encoding: "dataUrl", maxBytes: 15728640 }];
     } else {
-      const image = trimmed(req.input_reference || req.image);
-      if (image && (!Array.isArray(req.images) || req.images.length === 0)) req.images = [image];
+      let firstFrame = trimmed(req.first_frame || req.first_frame_image || req.first_frame_url);
+      let lastFrame = trimmed(req.last_frame || req.last_frame_image || req.last_frame_url || req.image_tail);
+      const otherImages = [];
+      if (Array.isArray(req.images)) {
+        for (const entry of req.images) {
+          if (typeof entry === "string") {
+            if (trimmed(entry)) otherImages.push(trimmed(entry));
+          } else if (entry && typeof entry === "object" && !Array.isArray(entry) && trimmed(entry.url)) {
+            const url = trimmed(entry.url);
+            const role = trimmed(entry.role || entry.type);
+            if (role === "first_frame") {
+              if (!firstFrame) firstFrame = url;
+            } else if (role === "last_frame") {
+              if (!lastFrame) lastFrame = url;
+            } else {
+              otherImages.push(url);
+            }
+          }
+        }
+      }
+      if (firstFrame || lastFrame) {
+        const ordered = [];
+        if (firstFrame) ordered.push(firstFrame);
+        if (lastFrame) ordered.push(lastFrame);
+        req.images = ordered.concat(otherImages);
+      } else if (otherImages.length) {
+        req.images = otherImages;
+      } else {
+        const image = trimmed(req.input_reference || req.image);
+        if (image) req.images = [image];
+      }
     }
+    delete req.first_frame;
+    delete req.first_frame_image;
+    delete req.first_frame_url;
+    delete req.last_frame;
+    delete req.last_frame_image;
+    delete req.last_frame_url;
+    delete req.image_tail;
     const action = actionFor(req);
     const settings = requestSettings(req, action, model);
     req.duration = settings.duration;

@@ -22,25 +22,17 @@ import { AutoGroupOrderEditor } from '@/features/keys/components/auto-group-orde
 import type { ApiKey, TokenAutoGroupsConfig } from '@/features/keys/types'
 import { SearchBar } from '@/features/pricing/components/search-bar'
 import type { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
-/*
-Copyright (C) 2023-2026 QuantumNous
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as
-published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU Affero General Public License for more details.
-
-You should have received a copy of the GNU Affero General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-For commercial licensing, please contact support@quantumnous.com
-*/
+import {
+  getModelCategory,
+  type ModelCategory,
+} from '@/features/pricing/lib/model-category'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { memberGroupLabel } from '@/lib/member-group'
+import {
+  classifyModel,
+  groupModelsByProvider,
+  MODEL_MODALITY_ORDER,
+} from '@/lib/model-classification'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
@@ -71,6 +63,10 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
     () => new Map(Object.entries(token.routing?.models ?? {}))
   )
   const [search, setSearch] = useState(initialModel ?? '')
+  const [selectedModality, setSelectedModality] = useState<
+    'all' | ModelCategory
+  >('all')
+  const [selectedProvider, setSelectedProvider] = useState('all')
   const [expanded, setExpanded] = useState(initialModel)
   const options = Object.keys(pricing.groupRatio)
     .filter((g) => g !== 'auto')
@@ -101,11 +97,41 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
   const models = pricing.models.filter(
     (m) => !token.model_limits_enabled || allowed.has(m.model_name)
   )
-  const visible = models.filter((m) =>
-    `${m.model_name} ${m.vendor_name ?? ''}`
+  const modalityCounts = new Map<ModelCategory, number>()
+  const providerCounts = new Map<string, number>()
+  for (const m of models) {
+    const mod = getModelCategory(m)
+    modalityCounts.set(mod, (modalityCounts.get(mod) ?? 0) + 1)
+    const { providerName } = classifyModel(m.model_name, m.vendor_name, m)
+    providerCounts.set(providerName, (providerCounts.get(providerName) ?? 0) + 1)
+  }
+  const availableModalities = MODEL_MODALITY_ORDER.filter((mod) =>
+    modalityCounts.has(mod)
+  ).map((mod) => ({ modality: mod, count: modalityCounts.get(mod) ?? 0 }))
+  const availableProviders = [...providerCounts.entries()]
+    .sort(([a], [b]) => {
+      if (a === 'Other') return 1
+      if (b === 'Other') return -1
+      return a.localeCompare(b)
+    })
+    .map(([name, count]) => ({ name, count }))
+
+  const visible = models.filter((m) => {
+    if (selectedModality !== 'all' && getModelCategory(m) !== selectedModality) {
+      return false
+    }
+    const { providerName } = classifyModel(m.model_name, m.vendor_name, m)
+    if (selectedProvider !== 'all' && providerName !== selectedProvider) {
+      return false
+    }
+    return `${m.model_name} ${m.vendor_name ?? ''} ${providerName}`
       .toLowerCase()
       .includes(search.trim().toLowerCase())
-  )
+  })
+  const groupedVisible = groupModelsByProvider(visible, (m) => ({
+    name: m.model_name,
+    vendorName: m.vendor_name,
+  }))
   const invalid = [...rules].filter(([name, groups]) => {
     const model = models.find((m) => m.model_name === name)
     return (
@@ -210,7 +236,7 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
   }
   return (
     <fieldset disabled={save.isPending} className='min-w-0 space-y-4'>
-      <section className='bg-card text-card-foreground space-y-3 rounded-xl border p-4'>
+      <section className='bg-card text-card-foreground border-border/80 space-y-3 rounded-2xl border p-5'>
         <div className='flex flex-wrap items-center gap-x-5 gap-y-3'>
           <h2 className='font-semibold'>{t('Default scheduling strategy')}</h2>
           <ToggleGroup
@@ -284,15 +310,69 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
           />
         )}
       </section>
-      <section className='bg-card rounded-xl border'>
-        <div className='flex flex-wrap items-center justify-between gap-3 p-4'>
-          <h2 className='font-semibold'>{t('Model routes')}</h2>
-          <SearchBar
-            className='w-full sm:w-80'
-            value={search}
-            onChange={setSearch}
-            onClear={() => setSearch('')}
-          />
+      <section className='bg-card border-border/80 overflow-hidden rounded-2xl border'>
+        <div className='space-y-3 p-4 sm:p-5'>
+          <div className='flex flex-wrap items-center justify-between gap-3'>
+            <h2 className='font-semibold'>{t('Model routes')}</h2>
+            <SearchBar
+              className='w-full sm:w-80'
+              value={search}
+              onChange={setSearch}
+              onClear={() => setSearch('')}
+            />
+          </div>
+          {availableModalities.length > 1 && (
+            <div className='hover-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'>
+              <Button
+                size='sm'
+                variant={selectedModality === 'all' ? 'secondary' : 'ghost'}
+                className='h-7 shrink-0 rounded-full px-3 text-xs'
+                aria-pressed={selectedModality === 'all'}
+                onClick={() => setSelectedModality('all')}
+              >
+                {t('All')} · {models.length}
+              </Button>
+              {availableModalities.map(({ modality, count }) => (
+                <Button
+                  key={modality}
+                  size='sm'
+                  variant={
+                    selectedModality === modality ? 'secondary' : 'ghost'
+                  }
+                  className='h-7 shrink-0 rounded-full px-3 text-xs'
+                  aria-pressed={selectedModality === modality}
+                  onClick={() => setSelectedModality(modality)}
+                >
+                  {t(modality)} · {count}
+                </Button>
+              ))}
+            </div>
+          )}
+          {availableProviders.length > 1 && (
+            <div className='hover-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'>
+              <Button
+                size='sm'
+                variant={selectedProvider === 'all' ? 'outline' : 'ghost'}
+                className='h-7 shrink-0 rounded-full px-2.5 text-xs'
+                aria-pressed={selectedProvider === 'all'}
+                onClick={() => setSelectedProvider('all')}
+              >
+                {t('All Vendors')}
+              </Button>
+              {availableProviders.map(({ name, count }) => (
+                <Button
+                  key={name}
+                  size='sm'
+                  variant={selectedProvider === name ? 'outline' : 'ghost'}
+                  className='h-7 shrink-0 rounded-full px-2.5 text-xs'
+                  aria-pressed={selectedProvider === name}
+                  onClick={() => setSelectedProvider(name)}
+                >
+                  {name === 'Other' ? t('Other') : name} · {count}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
         {invalid.map(([name]) => (
           <div
@@ -306,66 +386,97 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
           </div>
         ))}
         {!visible.length && <EmptyState title={t('No models found')} />}
-        {visible.map((model) => {
-          const name = model.model_name
-          const routes = pool.filter((o) =>
-            model.enable_groups.includes(o.value)
-          )
-          const override = rules.get(name)
-          const open = expanded === name
-          return (
-            <div key={name} className='scroll-mb-20 border-t'>
-              <Button
-                className='h-auto w-full flex-wrap justify-start gap-3 rounded-none px-4 py-3 text-left whitespace-normal'
-                variant='ghost'
-                aria-expanded={open}
-                onClick={() => setExpanded(open ? undefined : name)}
-              >
-                <span className='min-w-44 flex-1 wrap-anywhere'>
-                  {name}
-                  <span className='text-muted-foreground block text-xs'>
-                    {model.vendor_name}
+        {groupedVisible.map((providerGroup) => (
+          <div key={providerGroup.providerName}>
+            {(groupedVisible.length > 1 ||
+              providerGroup.providerName !== 'Other') && (
+              <div className='bg-muted/40 border-border/60 text-muted-foreground flex items-center gap-2 border-t px-4 py-2 text-xs font-medium'>
+                {providerGroup.providerIcon && (
+                  <span className='flex shrink-0' aria-hidden='true'>
+                    {getLobeIcon(providerGroup.providerIcon, 14)}
                   </span>
-                </span>
-                <span className='text-muted-foreground max-w-full truncate text-xs'>
-                  {(override ?? routes.map((o) => o.value))
-                    .map((g) => memberGroupLabel(g, t))
-                    .join(dynamic && !override ? ' · ' : ' → ') ||
-                    t('No available routes')}
-                </span>
-                <span className='bg-muted rounded-md px-2 py-1 text-xs'>
-                  {override ? t('Custom') : selected.label}
-                </span>
-                <ChevronDown className={cn(open && 'rotate-180')} />
-              </Button>
-              {open && routes.length === 1 && !override && (
-                <p className='text-muted-foreground px-4 pb-4 text-sm'>
-                  {t(
-                    'Only one group serves this model. All strategies use it.'
-                  )}
-                </p>
-              )}
-              {open &&
-                (routes.length > 1 || (override && routes.length > 0)) && (
-                  <AutoGroupOrderEditor
-                    className='bg-muted/25 p-4'
-                    options={routes}
-                    globalOptions={routes}
-                    mode={override ? 'custom' : 'inherit'}
-                    value={override ?? []}
-                    maxCount={config.max_count}
-                    onChange={(v) => changeRule(name, v.groups)}
-                  />
                 )}
-            </div>
-          )
-        })}
+                <span>
+                  {providerGroup.providerName === 'Other'
+                    ? t('Other')
+                    : providerGroup.providerName}
+                </span>
+                <span className='bg-background/70 rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums'>
+                  {providerGroup.items.length}
+                </span>
+              </div>
+            )}
+            {providerGroup.items.map((model) => {
+              const name = model.model_name
+              const modality = getModelCategory(model)
+              const routes = pool.filter((o) =>
+                model.enable_groups.includes(o.value)
+              )
+              const override = rules.get(name)
+              const open = expanded === name
+              return (
+                <div key={name} className='border-border/50 scroll-mb-20 border-t'>
+                  <Button
+                    className='h-auto w-full flex-wrap justify-start gap-3 rounded-none px-4 py-3 text-left whitespace-normal'
+                    variant='ghost'
+                    aria-expanded={open}
+                    onClick={() => setExpanded(open ? undefined : name)}
+                  >
+                    <span className='min-w-44 flex-1 wrap-anywhere'>
+                      <span className='flex flex-wrap items-center gap-2'>
+                        <span>{name}</span>
+                        <span className='bg-muted text-muted-foreground rounded-md px-1.5 py-0.5 text-[10px] font-medium'>
+                          {t(modality)}
+                        </span>
+                      </span>
+                      {model.vendor_name && (
+                        <span className='text-muted-foreground block text-xs'>
+                          {model.vendor_name}
+                        </span>
+                      )}
+                    </span>
+                    <span className='text-muted-foreground max-w-full truncate text-xs'>
+                      {(override ?? routes.map((o) => o.value))
+                        .map((g) => memberGroupLabel(g, t))
+                        .join(dynamic && !override ? ' · ' : ' → ') ||
+                        t('No available routes')}
+                    </span>
+                    <span className='bg-muted rounded-full px-2.5 py-0.5 text-xs'>
+                      {override ? t('Custom') : selected.label}
+                    </span>
+                    <ChevronDown className={cn('size-4', open && 'rotate-180')} />
+                  </Button>
+                  {open && routes.length === 1 && !override && (
+                    <p className='text-muted-foreground px-4 pb-4 text-sm'>
+                      {t(
+                        'Only one group serves this model. All strategies use it.'
+                      )}
+                    </p>
+                  )}
+                  {open &&
+                    (routes.length > 1 || (override && routes.length > 0)) && (
+                      <AutoGroupOrderEditor
+                        className='bg-muted/25 p-4'
+                        options={routes}
+                        globalOptions={routes}
+                        mode={override ? 'custom' : 'inherit'}
+                        value={override ?? []}
+                        maxCount={config.max_count}
+                        onChange={(v) => changeRule(name, v.groups)}
+                      />
+                    )}
+                </div>
+              )
+            })}
+          </div>
+        ))}
       </section>
-      <div className='bg-card sticky bottom-0 z-10 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 shadow-sm'>
+      <div className='bg-card border-border/80 sticky bottom-0 z-10 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-sm'>
         <span className='text-muted-foreground min-w-0 truncate text-sm'>
           {token.name} · {dynamic ? selected.label : order.join(' → ')}
         </span>
         <Button
+          className='rounded-full px-5'
           disabled={
             save.isPending ||
             !order.length ||

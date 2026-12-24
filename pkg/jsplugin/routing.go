@@ -102,7 +102,7 @@ func DiscardsImmediateResult(c *gin.Context) bool {
 		return true
 	}
 	endpoint, _ := common.GetContextKeyType[PinnedEndpoint](c, ContextKeyPinnedEndpoint)
-	return endpoint.Protocol == ProtocolOpenAIImage
+	return endpoint.Protocol == ProtocolOpenAIImage || endpoint.Protocol == ProtocolOpenAIAudio
 }
 
 // RoutingGeneration is an immutable, request-pinnable view of all effective

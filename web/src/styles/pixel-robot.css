@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 @utility pixel-grid {
-  --grid-line: color-mix(in oklch, var(--foreground) 7%, transparent);
+  --grid-line: color-mix(in srgb, var(--foreground) 6%, transparent);
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
@@ -25,9 +25,9 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @utility pixel-glass {
-  background-color: color-mix(in oklch, var(--card) 90%, transparent);
-  box-shadow: inset 0 1px color-mix(in oklch, var(--foreground) 7%, transparent);
-  backdrop-filter: blur(10px);
+  background-color: color-mix(in srgb, var(--card) 86%, transparent);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--foreground) 6%, transparent);
+  backdrop-filter: blur(18px) saturate(1.35);
 }
 
 @layer components {
@@ -35,22 +35,22 @@ For commercial licensing, please contact support@quantumnous.com
     background:
       radial-gradient(
         ellipse at 18% 80%,
-        color-mix(in srgb, var(--primary) 9%, transparent),
-        transparent 40%
+        color-mix(in srgb, var(--brand-accent) 12%, transparent),
+        transparent 44%
       ),
       radial-gradient(
         ellipse at 85% 10%,
-        color-mix(in srgb, var(--secondary) 8%, transparent),
-        transparent 45%
+        color-mix(in srgb, var(--brand-accent-strong) 14%, transparent),
+        transparent 48%
       ),
-      rgb(12 12 12 / 97%);
+      rgb(9 9 11 / 97%);
   }
 
   .home-agent.pixel-grid {
-    --grid-line: color-mix(in srgb, var(--primary) 7.5%, transparent);
+    --grid-line: color-mix(in srgb, var(--brand-accent) 8%, transparent);
     color-scheme: dark;
-    color: #f4f4f2;
-    background-color: #0c0c0c;
+    color: #f4f4f5;
+    background-color: #09090b;
     background-position: center;
     background-size: 16px 22px;
   }
@@ -59,28 +59,17 @@ For commercial licensing, please contact support@quantumnous.com
     background:
       radial-gradient(
         120% 150% at 9% 52%,
-        var(--secondary) 0%,
-        #85a828 22%,
-        transparent 56%
+        #b35d27 0%,
+        #7c3b15 28%,
+        transparent 58%
       ),
       radial-gradient(
         120% 150% at 95% 50%,
-        #64a3a2 0%,
-        #4d9494 34%,
-        rgb(70 140 140 / 0%) 64%
+        #e8a87c 0%,
+        #d9854f 34%,
+        rgb(179 93 39 / 0%) 64%
       ),
-      radial-gradient(
-        80% 110% at 42% 6%,
-        rgb(150 160 55 / 55%) 0%,
-        rgb(150 160 60 / 0%) 42%
-      ),
-      linear-gradient(
-        96deg,
-        var(--secondary) 0%,
-        #7e9b2a 32%,
-        #7ba184 62%,
-        #509393 100%
-      );
+      linear-gradient(108deg, #2a170c 0%, #7c3b15 48%, #b35d27 100%);
   }
 
   .home-reasoning-panel::after {
@@ -162,36 +151,43 @@ For commercial licensing, please contact support@quantumnous.com
   .home-prompt-glow {
     background: linear-gradient(
       90deg,
-      var(--primary),
-      var(--secondary) 40%,
-      #86ca8a 76%,
-      #78d0cd
+      #e8a87c,
+      #d9854f 40%,
+      #f3be99 76%,
+      #fbbf24
     );
   }
 
   .home-topology__canvas {
-    --node: #536f96;
-    --signal: #008478;
-    --packet: #00645e;
-    mask-image: linear-gradient(90deg, black 12%, #0008 40% 60%, black 88%);
+    --node: #78716c;
+    --signal: #b35d27;
+    --packet: #9c4e1f;
+    opacity: 0.22;
+    mask-image: radial-gradient(
+      ellipse 68% 60% at 50% 44%,
+      transparent 0%,
+      transparent 56%,
+      black 92%
+    );
   }
 
   .dark .home-topology__canvas {
-    --node: #9ba7db;
-    --signal: #70d9ca;
-    --packet: var(--primary);
+    --node: #8c7b70;
+    --signal: #d9854f;
+    --packet: #e8a87c;
+    opacity: 0.32;
   }
 
   .home-topology {
     background: radial-gradient(
-      ellipse 48% 42% at 50% 43%,
-      var(--background) 16%,
+      ellipse 52% 44% at 50% 42%,
+      var(--background) 18%,
       transparent 100%
     );
   }
 
   .home-topology__cluster {
-    opacity: 0.62;
+    opacity: 0.48;
   }
 
   .home-topology__packet {
@@ -216,41 +212,47 @@ For commercial licensing, please contact support@quantumnous.com
     z-index: -1;
     background: radial-gradient(
       ellipse at 50% 49%,
-      #222916 0%,
+      rgba(217, 133, 79, 0.14) 0%,
       transparent 64%
     );
     content: '';
   }
 
   .home-prompt[data-slot='input-group'] {
-    --foreground: #f4f4f2;
-    --muted-foreground: #a2a29e;
-    --ring: var(--primary);
-    min-height: 7.25rem;
-    border-color: color-mix(in srgb, var(--primary) 23%, transparent);
-    background: linear-gradient(145deg, #222813a6, #151513e6);
+    --ring: var(--brand-accent);
+    min-height: 0;
+    border-color: rgba(20, 20, 24, 0.1);
+    background: #ffffff;
+    box-shadow: 0 16px 40px -16px rgba(15, 23, 42, 0.14);
+    backdrop-filter: blur(14px) saturate(1.25);
+  }
+
+  .dark .home-prompt[data-slot='input-group'] {
+    --foreground: #f4f4f5;
+    --muted-foreground: #8e8e97;
+    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(20, 20, 25, 0.86);
     box-shadow:
-      inset 0 1px #f4f4f218,
-      0 14px 40px #03050e99;
-    backdrop-filter: blur(14px) saturate(145%);
+      inset 0 1px rgba(255, 255, 255, 0.08),
+      0 24px 64px -16px rgba(0, 0, 0, 0.72);
   }
 
   .home-prompt[data-slot='input-group']:focus-within {
-    border-color: var(--primary);
+    border-color: color-mix(in srgb, var(--brand-accent) 65%, transparent);
     box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent),
-      0 14px 40px #03050e99;
+      0 0 0 3px color-mix(in srgb, var(--brand-accent) 18%, transparent),
+      0 24px 64px -16px rgba(0, 0, 0, 0.52);
   }
 
   .home-motion-toggle[data-slot='button'] {
-    color: #dce4c6;
-    border-color: color-mix(in srgb, var(--primary) 23%, transparent);
-    background-color: #1c1c19b3;
+    color: var(--muted-foreground);
+    border-color: color-mix(in srgb, var(--brand-accent) 25%, transparent);
+    background-color: color-mix(in srgb, var(--card) 75%, transparent);
     backdrop-filter: blur(8px);
   }
 
   .home-motion-toggle[data-slot='button']:hover {
-    background-color: #26291f;
+    background-color: var(--surface-hover);
   }
 
   .pixel-robot-avatar {

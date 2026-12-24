@@ -132,7 +132,7 @@ export function ProductsConfigTab() {
     <div className='space-y-6'>
       <Card>
         <CardHeader>
-          <CardTitle>{t('MouliMouli Desktop downloads')}</CardTitle>
+          <CardTitle>{t('MouliMouli Agent downloads')}</CardTitle>
           <CardDescription>
             {t(
               'Displayed on the public /products/desktop page. Leave a URL blank to mark that platform as Coming Soon.'

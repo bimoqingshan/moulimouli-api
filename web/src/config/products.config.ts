@@ -42,8 +42,8 @@ export const PRODUCT_CATALOG: readonly ProductCatalogItem[] = [
   {
     id: 'moulimouli-desktop',
     slug: 'desktop',
-    titleKey: 'MouliMouli Desktop',
-    titleZh: 'MouliMouli 桌面端',
+    titleKey: 'MouliMouli Agent',
+    titleZh: 'MouliMouli Agent',
     descriptionKey:
       'Local-first AI agent desktop workspace for macOS, Windows, and Linux',
     descriptionZh:

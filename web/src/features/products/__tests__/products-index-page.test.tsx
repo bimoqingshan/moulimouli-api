@@ -163,7 +163,28 @@ describe('ProductsIndexPage', () => {
 
     renderPage()
 
-    const openLink = await screen.findByRole('button', { name: /Open product/i })
+    const openLink = await screen.findByRole('button', {
+      name: /Open product/i,
+    })
     expect(openLink).toHaveAttribute('href', 'https://tool.moulimouli.example')
+  })
+
+  it('presents the catalog as a product suite with a product preview for each configured item', async () => {
+    vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('offline'))
+
+    const { container } = renderPage()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Products' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Explore desktop clients, unified AI gateways, and hosted capabilities powered by one account.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Explore' })).toHaveLength(2)
+    expect(screen.getByText('MouliMouli Agent')).toBeInTheDocument()
+    expect(screen.getByText('MouliMouli AIGC')).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
   })
 })

@@ -1636,7 +1636,37 @@ export const protocols = {
       } else throw new Error("JSON or multipart body required");
       if (!req || typeof req !== "object" || Array.isArray(req)) throw new Error("request body must be an object");
       if (req.images !== undefined && !Array.isArray(req.images)) throw new Error("images must be an array");
-      const requestBody = normalizeRequest(Object.assign({}, req, { model: ctx.model }));
+      const normalized = Object.assign({}, req, { model: ctx.model });
+      let firstFrame = trimmed(normalized.first_frame || normalized.first_frame_image || normalized.first_frame_url);
+      let lastFrame = trimmed(normalized.last_frame || normalized.last_frame_image || normalized.last_frame_url || normalized.image_tail);
+      if (Array.isArray(normalized.images)) {
+        const plainImages = [];
+        for (const entry of normalized.images) {
+          if (typeof entry === "string") {
+            if (trimmed(entry)) plainImages.push(trimmed(entry));
+          } else if (entry && typeof entry === "object" && !Array.isArray(entry) && trimmed(entry.url)) {
+            const url = trimmed(entry.url);
+            const role = trimmed(entry.role || entry.type);
+            if (role === "first_frame") {
+              if (!firstFrame) firstFrame = url;
+            } else if (role === "last_frame") {
+              if (!lastFrame) lastFrame = url;
+            } else {
+              plainImages.push(url);
+            }
+          }
+        }
+        if (plainImages.length) normalized.images = plainImages;
+        else delete normalized.images;
+      }
+      if (firstFrame) normalized.first_frame_url = firstFrame;
+      if (lastFrame) normalized.last_frame_url = lastFrame;
+      delete normalized.first_frame;
+      delete normalized.first_frame_image;
+      delete normalized.last_frame;
+      delete normalized.last_frame_image;
+      delete normalized.image_tail;
+      const requestBody = normalizeRequest(normalized);
       // native records what a native client asked for; clients of this protocol cannot set it.
       delete requestBody.native;
       return {
