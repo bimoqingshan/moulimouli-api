@@ -129,6 +129,23 @@ export function DesktopProductPage() {
     },
   ]
 
+  const mobilePlatforms = [
+    {
+      id: 'android-apk',
+      label: t('Android'),
+      arch: 'arm64 / .apk',
+      hint: t('Scan the desktop QR code for remote control and live chat.'),
+      url: desktop?.downloads.androidApk ?? '',
+    },
+    {
+      id: 'ios-ipa',
+      label: t('iOS'),
+      arch: t('Unsigned / .ipa'),
+      hint: t('Not on the App Store yet. Sideload with Sideloadly or AltStore.'),
+      url: desktop?.downloads.iosIpa ?? '',
+    },
+  ]
+
   const features = [
     {
       icon: Monitor,
@@ -239,6 +256,50 @@ export function DesktopProductPage() {
                   <p className='text-sm font-medium'>{platform.label}</p>
                   <p className='text-muted-foreground mt-0.5 text-xs'>
                     {platform.arch}
+                  </p>
+                </div>
+                {platform.url ? (
+                  <Button
+                    size='sm'
+                    className='w-full'
+                    render={
+                      <a
+                        href={platform.url}
+                        target='_blank'
+                        rel='noopener noreferrer'
+                      />
+                    }
+                  >
+                    <Download className='mr-2 size-3.5' aria-hidden='true' />
+                    {t('Download')}
+                  </Button>
+                ) : (
+                  <Badge variant='outline' className='w-fit'>
+                    {t('Coming Soon')}
+                  </Badge>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <h3 className='mt-8 mb-3 text-base font-medium'>
+            {t('Mobile Companion Apps')}
+          </h3>
+          <div className='grid gap-3 sm:grid-cols-2'>
+            {mobilePlatforms.map((platform) => (
+              <div
+                key={platform.id}
+                className='border-border bg-card flex flex-col justify-between gap-4 rounded-xl border p-4'
+              >
+                <div>
+                  <div className='flex items-baseline justify-between gap-2'>
+                    <p className='text-sm font-medium'>{platform.label}</p>
+                    <p className='text-muted-foreground text-xs'>
+                      {platform.arch}
+                    </p>
+                  </div>
+                  <p className='text-muted-foreground mt-1.5 text-xs leading-relaxed'>
+                    {platform.hint}
                   </p>
                 </div>
                 {platform.url ? (

@@ -404,7 +404,8 @@ func TestLogTaskConsumptionMarksInlineResultsAndDiscardedArtifacts(t *testing.T)
 	}{
 		{"asynchronous job", model.TaskStatusNotStart, false, "", false, true},
 		{"immediate result on a discarding route", model.TaskStatusSuccess, true, "", true, false},
-		{"openai image request waits for an asynchronous upstream task", model.TaskStatusNotStart, false, jsplugin.ProtocolOpenAIImage, true, true},
+		{"async openai image task is not marked sync", model.TaskStatusNotStart, false, jsplugin.ProtocolOpenAIImage, false, true},
+		{"immediate openai image task is not marked sync", model.TaskStatusSuccess, false, jsplugin.ProtocolOpenAIImage, false, true},
 		{"immediate failure", model.TaskStatusFailure, false, "", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

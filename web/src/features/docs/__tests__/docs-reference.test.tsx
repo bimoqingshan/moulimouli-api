@@ -126,4 +126,30 @@ describe('unified API reference groups', () => {
       expect(imageDoc).toContain(field)
     }
   })
+
+  it('documents async task lifecycle endpoints for images and audio', () => {
+    const quickStart = readFileSync(
+      resolve(referenceDir, 'quick-start.md'),
+      'utf8'
+    )
+    const imageDoc = readFileSync(
+      resolve(referenceDir, 'openai-image.md'),
+      'utf8'
+    )
+    const audioDoc = readFileSync(resolve(referenceDir, 'audio.md'), 'utf8')
+
+    expect(quickStart).toContain('GET /v1/images/{id}')
+    expect(quickStart).toContain('GET /v1/images/{id}/content')
+    expect(quickStart).toContain('GET /v1/audio/{id}')
+    expect(quickStart).toContain('GET /v1/audio/{id}/content')
+    expect(quickStart).toContain('异步接口（图片、视频、音频、音乐）')
+
+    expect(imageDoc).toContain('GET /v1/images/{id}')
+    expect(imageDoc).toContain('/v1/images/$IMAGE_ID/content?index=0')
+    expect(imageDoc).toContain('"object": "image"')
+
+    expect(audioDoc).toContain('GET /v1/audio/{id}')
+    expect(audioDoc).toContain('/v1/audio/$AUDIO_ID/content?index=0')
+    expect(audioDoc).toContain('"object": "audio"')
+  })
 })

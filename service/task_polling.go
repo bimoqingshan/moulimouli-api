@@ -176,6 +176,11 @@ func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) 
 	summary.UnfinishedTasks = len(allTasks)
 	platformTask := make(map[constant.TaskPlatform][]*model.Task)
 	for _, t := range allTasks {
+		if t.Platform == constant.TaskPlatformAsyncImage || t.Platform == constant.TaskPlatformAsyncAudio {
+			// In-process ordinary relay tasks settle in their own goroutine;
+			// sweepTimedOutTasks still catches crashed in-flight rows.
+			continue
+		}
 		platformTask[t.Platform] = append(platformTask[t.Platform], t)
 	}
 
@@ -239,8 +244,10 @@ func DispatchPlatformUpdate(ctx context.Context, platform constant.TaskPlatform,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if platform == constant.TaskPlatformMidjourney {
-		// MJ 轮询由其自身处理，这里预留入口
+	if platform == constant.TaskPlatformMidjourney ||
+		platform == constant.TaskPlatformAsyncImage ||
+		platform == constant.TaskPlatformAsyncAudio {
+		// MJ 轮询由其自身处理；relay_image/relay_audio 由请求内后台协程结算。
 		return
 	}
 	adaptor := GetTaskAdaptorFunc(platform)

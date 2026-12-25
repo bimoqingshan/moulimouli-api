@@ -201,20 +201,19 @@ func setTaskImageCount(other *model.LogOther, value any) {
 }
 
 // taskDeliveredInline reports whether the submitting HTTP request itself
-// returns the task deliverable: the upstream completed immediately, or the
-// request came through the synchronous OpenAI Images protocol, where the host
-// waits for an asynchronous upstream task before answering. The usage log
-// presents such requests as synchronous instead of as asynchronous jobs.
+// returns the task deliverable: the upstream completed immediately on a native
+// route. Async media protocol endpoints (images, video, audio, music) only
+// return the task envelope on POST, so they are never inline.
 func taskDeliveredInline(c *gin.Context, task *model.Task) bool {
-	if task != nil && (task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure) {
-		return true
+	if pinnedValue, exists := c.Get(jsplugin.ContextKeyPinnedEndpoint); exists {
+		if pinned, ok := pinnedValue.(jsplugin.PinnedEndpoint); ok {
+			switch pinned.Protocol {
+			case jsplugin.ProtocolOpenAIImage, jsplugin.ProtocolOpenAIAudio, "openai_video", jsplugin.ProtocolOpenAIMusic:
+				return false
+			}
+		}
 	}
-	pinnedValue, exists := c.Get(jsplugin.ContextKeyPinnedEndpoint)
-	if !exists {
-		return false
-	}
-	pinned, ok := pinnedValue.(jsplugin.PinnedEndpoint)
-	return ok && pinned.Protocol == jsplugin.ProtocolOpenAIImage
+	return task != nil && (task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure)
 }
 
 func appendTaskLogInfo(task *model.Task, other *model.LogOther) {

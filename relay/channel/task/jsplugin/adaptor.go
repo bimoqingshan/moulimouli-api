@@ -486,10 +486,15 @@ func relaysSubmitEvents(c *gin.Context) bool {
 	return native
 }
 
-// submitReplyLimit allows inline Base64 images in the submit reply and its
-// SSE events on routes that discard immediate results.
+// submitReplyLimit allows inline Base64 media in the submit reply and its
+// SSE events on routes that discard immediate results and on async image/audio
+// endpoints whose immediate terminal replies are stored for later retrieval.
 func submitReplyLimit(c *gin.Context) int64 {
 	if pluginruntime.DiscardsImmediateResult(c) {
+		return max(maxInlineFileBytes(), maxTaskPluginPersistedJSONBytes)
+	}
+	if pinned, ok := common.GetContextKeyType[pluginruntime.PinnedEndpoint](c, pluginruntime.ContextKeyPinnedEndpoint); ok &&
+		(pinned.Protocol == pluginruntime.ProtocolOpenAIImage || pinned.Protocol == pluginruntime.ProtocolOpenAIAudio) {
 		return max(maxInlineFileBytes(), maxTaskPluginPersistedJSONBytes)
 	}
 	return maxTaskPluginPersistedJSONBytes
@@ -1127,6 +1132,193 @@ func (a *TaskAdaptor) ConvertToOpenAIMusic(task *model.Task) ([]byte, error) {
 				}
 				item["audio_url"] = fmt.Sprintf("/v1/music/%s/content?index=%d", url.PathEscape(host.ID), i)
 			}
+		}
+	}
+	return common.Marshal(rendered)
+}
+
+func (a *TaskAdaptor) RenderOpenAIImageRaw(task *model.Task) (map[string]any, error) {
+	if task == nil {
+		return nil, fmt.Errorf("task is required")
+	}
+	claimed := slices.ContainsFunc(a.plugin.Meta.Protocols, func(claim pluginruntime.ProtocolClaim) bool {
+		return claim.Name == pluginruntime.ProtocolOpenAIImage
+	})
+	if !claimed {
+		return nil, fmt.Errorf("plugin does not claim openai_image")
+	}
+	if task.Status != model.TaskStatusSuccess {
+		return map[string]any{}, nil
+	}
+	view, err := service.BuildTaskPluginView(task)
+	if err != nil {
+		return nil, err
+	}
+	encodedView, err := common.Marshal(view)
+	if err != nil {
+		return nil, err
+	}
+	var value any
+	err = a.plugin.Engine.CallPathInto(context.Background(), &value, "protocols", []string{pluginruntime.ProtocolOpenAIImage, "render"}, map[string]any{"protocol": pluginruntime.ProtocolOpenAIImage, "operation": "retrieve"}, pluginruntime.RawJSON(encodedView))
+	if err != nil {
+		return nil, err
+	}
+	rendered, _ := value.(map[string]any)
+	if rendered == nil {
+		return nil, fmt.Errorf("plugin returned an invalid OpenAI image object")
+	}
+	return rendered, nil
+}
+
+func (a *TaskAdaptor) ConvertToOpenAIImage(task *model.Task) ([]byte, error) {
+	if task == nil {
+		return nil, fmt.Errorf("task is required")
+	}
+	claimed := slices.ContainsFunc(a.plugin.Meta.Protocols, func(claim pluginruntime.ProtocolClaim) bool {
+		return claim.Name == pluginruntime.ProtocolOpenAIImage
+	})
+	if !claimed {
+		return nil, fmt.Errorf("plugin does not claim openai_image")
+	}
+	host := task.ToOpenAIVideo()
+	var rendered map[string]any
+	if task.Status == model.TaskStatusSuccess {
+		var err error
+		rendered, err = a.RenderOpenAIImageRaw(task)
+		if err != nil {
+			return nil, err
+		}
+		if rawData, ok := rendered["data"].([]any); ok {
+			for i, entry := range rawData {
+				item, isMap := entry.(map[string]any)
+				if !isMap {
+					continue
+				}
+				if _, hasIdx := item["index"]; !hasIdx {
+					item["index"] = i
+				}
+				item["url"] = fmt.Sprintf("/v1/images/%s/content?index=%d", url.PathEscape(host.ID), i)
+				delete(item, "b64_json")
+			}
+		}
+	} else {
+		rendered = map[string]any{}
+	}
+	rendered["id"] = host.ID
+	rendered["object"] = "image"
+	delete(rendered, "task_id")
+	delete(rendered, "created")
+	rendered["status"] = host.Status
+	rendered["progress"] = host.Progress
+	rendered["created_at"] = host.CreatedAt
+	rendered["model"] = host.Model
+	if host.CompletedAt != 0 {
+		rendered["completed_at"] = host.CompletedAt
+	} else {
+		delete(rendered, "completed_at")
+	}
+	if task.Status == model.TaskStatusFailure {
+		reason := strings.TrimSpace(task.FailReason)
+		if reason == "" {
+			reason = "image generation failed"
+		}
+		rendered["error"] = map[string]any{
+			"code":    "image_generation_failed",
+			"message": reason,
+		}
+	}
+	return common.Marshal(rendered)
+}
+
+func (a *TaskAdaptor) RenderOpenAIAudioRaw(task *model.Task) (map[string]any, error) {
+	if task == nil {
+		return nil, fmt.Errorf("task is required")
+	}
+	claimed := slices.ContainsFunc(a.plugin.Meta.Protocols, func(claim pluginruntime.ProtocolClaim) bool {
+		return claim.Name == pluginruntime.ProtocolOpenAIAudio
+	})
+	if !claimed {
+		return nil, fmt.Errorf("plugin does not claim openai_audio")
+	}
+	if task.Status != model.TaskStatusSuccess {
+		return map[string]any{}, nil
+	}
+	view, err := service.BuildTaskPluginView(task)
+	if err != nil {
+		return nil, err
+	}
+	encodedView, err := common.Marshal(view)
+	if err != nil {
+		return nil, err
+	}
+	var value any
+	err = a.plugin.Engine.CallPathInto(context.Background(), &value, "protocols", []string{pluginruntime.ProtocolOpenAIAudio, "render"}, map[string]any{"protocol": pluginruntime.ProtocolOpenAIAudio, "operation": "retrieve"}, pluginruntime.RawJSON(encodedView))
+	if err != nil {
+		return nil, err
+	}
+	rendered, _ := value.(map[string]any)
+	if rendered == nil {
+		return nil, fmt.Errorf("plugin returned an invalid OpenAI audio object")
+	}
+	return rendered, nil
+}
+
+func (a *TaskAdaptor) ConvertToOpenAIAudio(task *model.Task) ([]byte, error) {
+	if task == nil {
+		return nil, fmt.Errorf("task is required")
+	}
+	claimed := slices.ContainsFunc(a.plugin.Meta.Protocols, func(claim pluginruntime.ProtocolClaim) bool {
+		return claim.Name == pluginruntime.ProtocolOpenAIAudio
+	})
+	if !claimed {
+		return nil, fmt.Errorf("plugin does not claim openai_audio")
+	}
+	host := task.ToOpenAIVideo()
+	var rendered map[string]any
+	if task.Status == model.TaskStatusSuccess {
+		var err error
+		rendered, err = a.RenderOpenAIAudioRaw(task)
+		if err != nil {
+			return nil, err
+		}
+		if rawData, ok := rendered["data"].([]any); ok {
+			for i, entry := range rawData {
+				item, isMap := entry.(map[string]any)
+				if !isMap {
+					continue
+				}
+				if _, hasIdx := item["index"]; !hasIdx {
+					item["index"] = i
+				}
+				item["audio_url"] = fmt.Sprintf("/v1/audio/%s/content?index=%d", url.PathEscape(host.ID), i)
+				delete(item, "url")
+				delete(item, "b64_json")
+			}
+		}
+	} else {
+		rendered = map[string]any{}
+	}
+	rendered["id"] = host.ID
+	rendered["object"] = "audio"
+	delete(rendered, "task_id")
+	delete(rendered, "created")
+	rendered["status"] = host.Status
+	rendered["progress"] = host.Progress
+	rendered["created_at"] = host.CreatedAt
+	rendered["model"] = host.Model
+	if host.CompletedAt != 0 {
+		rendered["completed_at"] = host.CompletedAt
+	} else {
+		delete(rendered, "completed_at")
+	}
+	if task.Status == model.TaskStatusFailure {
+		reason := strings.TrimSpace(task.FailReason)
+		if reason == "" {
+			reason = "audio generation failed"
+		}
+		rendered["error"] = map[string]any{
+			"code":    "audio_generation_failed",
+			"message": reason,
 		}
 	}
 	return common.Marshal(rendered)

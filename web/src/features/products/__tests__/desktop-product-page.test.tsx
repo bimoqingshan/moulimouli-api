@@ -78,6 +78,8 @@ describe('DesktopProductPage', () => {
               macX64: '',
               winX64: '',
               linuxAppImage: '',
+              androidApk: 'https://example.com/mouli-android-arm64.apk',
+              iosIpa: 'https://example.com/mouli-ios.ipa',
             },
             highlights: ['Zero plaintext tokens'],
             highlightsZh: [],
@@ -95,11 +97,21 @@ describe('DesktopProductPage', () => {
     expect(screen.getByText('OpenAI')).toBeInTheDocument()
     expect(screen.getByText('Claude')).toBeInTheDocument()
     expect(screen.getByText('Gemini')).toBeInTheDocument()
-    const downloadLink = screen.getByRole('button', { name: /Download/i })
-    expect(downloadLink).toHaveAttribute(
+    const downloadLinks = screen.getAllByRole('button', { name: /Download/i })
+    expect(downloadLinks).toHaveLength(3)
+    expect(downloadLinks[0]).toHaveAttribute(
       'href',
       'https://example.com/mouli-arm64.dmg'
     )
+    expect(downloadLinks[1]).toHaveAttribute(
+      'href',
+      'https://example.com/mouli-android-arm64.apk'
+    )
+    expect(downloadLinks[2]).toHaveAttribute(
+      'href',
+      'https://example.com/mouli-ios.ipa'
+    )
+    expect(screen.getByText('Mobile Companion Apps')).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: /Sign In to Connect MouliMouli Agent/i })
     ).toHaveAttribute('href', '/sign-in')

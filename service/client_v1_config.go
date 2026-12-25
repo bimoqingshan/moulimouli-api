@@ -74,6 +74,8 @@ type ClientV1DesktopDownloads struct {
 	MacX64        string `json:"macX64"`
 	WinX64        string `json:"winX64"`
 	LinuxAppImage string `json:"linuxAppImage"`
+	AndroidApk    string `json:"androidApk,omitempty"`
+	IosIpa        string `json:"iosIpa,omitempty"`
 }
 
 type ClientV1DesktopProductConfig struct {
@@ -374,6 +376,8 @@ func ValidateClientV1ProductsConfig(cfg *ClientV1ProductsConfig) error {
 		d.Downloads.MacX64,
 		d.Downloads.WinX64,
 		d.Downloads.LinuxAppImage,
+		d.Downloads.AndroidApk,
+		d.Downloads.IosIpa,
 	}
 	for _, u := range urls {
 		if !IsSafeClientV1HTTPURL(u) {

@@ -214,6 +214,24 @@ export function ProductsConfigTab() {
               placeholder='https://.../MouliMouli.AppImage'
             />
           </div>
+          <div className='space-y-1.5'>
+            <Label htmlFor='dl-android'>{t('Android APK URL')}</Label>
+            <Input
+              id='dl-android'
+              value={draft.desktop.downloads.androidApk ?? ''}
+              onChange={(e) => updateDownloads({ androidApk: e.target.value })}
+              placeholder='https://.../MouliMouli-android-arm64.apk'
+            />
+          </div>
+          <div className='space-y-1.5'>
+            <Label htmlFor='dl-ios'>{t('iOS IPA URL')}</Label>
+            <Input
+              id='dl-ios'
+              value={draft.desktop.downloads.iosIpa ?? ''}
+              onChange={(e) => updateDownloads({ iosIpa: e.target.value })}
+              placeholder='https://.../MouliMouli-ios.ipa'
+            />
+          </div>
         </CardContent>
       </Card>
 

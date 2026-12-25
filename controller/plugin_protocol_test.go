@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	taskjsplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -1659,6 +1660,9 @@ func newImageProtocolTestContext(responseFormat string) (*gin.Context, *httptest
 
 func imageProtocolTestOutcome(info *relaycommon.RelayInfo, status model.TaskStatus, images ...string) *taskSubmissionOutcome {
 	task := &model.Task{TaskID: "task_image", Platform: constant.TaskPlatform("image-bridge"), UserId: info.UserId, ChannelId: 3, Status: status, CreatedAt: 1_710_000_000}
+	if status == model.TaskStatusSuccess || status == model.TaskStatusFailure {
+		task.Progress = "100%"
+	}
 	task.PrivateData.UpstreamTaskID = "vendor"
 	if len(images) > 0 {
 		task.SetData(map[string]any{"images": images})
@@ -1666,54 +1670,54 @@ func imageProtocolTestOutcome(info *relaycommon.RelayInfo, status model.TaskStat
 	return &taskSubmissionOutcome{Result: &relay.TaskSubmitResult{}, Task: task, RelayInfo: info}
 }
 
-// The OpenAI Images protocol answers synchronously: an immediate result is
-// rendered by the plugin, `created` is host-filled, and response_format
-// b64_json inlines each URL while keeping the URL.
+// The unified Images protocol submits asynchronously: even an immediate result
+// returns the task envelope, and ConvertToOpenAIImage rewrites data[].url to the
+// content proxy while stripping raw b64_json.
 func TestServeTaskPluginImageProtocolRendersImmediateResultAndInlinesBase64(t *testing.T) {
-	for _, tc := range []struct {
-		name, responseFormat string
-		downloadErr          error
-		wantB64              []any
-	}{
-		{"url", "", nil, []any{nil, nil}},
-		{"b64_json", "b64_json", nil, []any{"QUFB", "QUFB"}},
-		{"b64_json download failure keeps the URL", "b64_json", errors.New("blocked"), []any{nil, nil}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pinned := imageProtocolTestEndpoint(t)
-			c, recorder := newImageProtocolTestContext(tc.responseFormat)
-			deps := pluginProtocolTestDeps()
-			downloads := 0
-			deps.downloadImage = func(url string) (string, string, error) {
-				downloads++
-				if tc.downloadErr != nil {
-					return "", "", tc.downloadErr
-				}
-				return "image/png", "QUFB", nil
-			}
-			deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
-				return imageProtocolTestOutcome(info, model.TaskStatusSuccess, "https://cdn.example/1.png", "https://cdn.example/2.png"), nil
-			}
-			serveTaskPluginImageProtocol(c, pinned, deps)
-			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
-			var response map[string]any
-			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
-			assert.Equal(t, float64(1_710_000_000), response["created"])
-			assert.Equal(t, "test", response["vendor"], "plugin fields are preserved")
-			data, ok := response["data"].([]any)
-			require.True(t, ok)
-			require.Len(t, data, 2)
-			for index, entry := range data {
-				item := entry.(map[string]any)
-				assert.Equal(t, fmt.Sprintf("https://cdn.example/%d.png", index+1), item["url"])
-				assert.Equal(t, tc.wantB64[index], item["b64_json"])
-			}
-			if tc.responseFormat == "b64_json" {
-				assert.Equal(t, 2, downloads)
-			} else {
-				assert.Zero(t, downloads)
-			}
-		})
+	pinned := imageProtocolTestEndpoint(t)
+	c, recorder := newImageProtocolTestContext("b64_json")
+	deps := pluginProtocolTestDeps()
+	deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+		return imageProtocolTestOutcome(info, model.TaskStatusSuccess, "https://cdn.example/1.png", "https://cdn.example/2.png"), nil
+	}
+	serveTaskPluginImageProtocol(c, pinned, deps)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var response map[string]any
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	assert.Equal(t, "task_image", response["id"])
+	assert.Equal(t, "image", response["object"])
+	assert.Equal(t, "completed", response["status"])
+	assert.EqualValues(t, 100, response["progress"])
+	assert.EqualValues(t, 1_710_000_000, response["created_at"])
+
+	adaptor := taskjsplugin.New(pinned.Plugin)
+	task := &model.Task{
+		TaskID:     "task_image",
+		Platform:   constant.TaskPlatform("image-bridge"),
+		Status:     model.TaskStatusSuccess,
+		Progress:   "100%",
+		CreatedAt:  1_710_000_000,
+		FinishTime: 1_710_000_010,
+		Properties: model.Properties{OriginModelName: "image-model"},
+	}
+	task.SetData(map[string]any{"images": []string{"https://cdn.example/1.png", "https://cdn.example/2.png"}})
+	raw, err := adaptor.ConvertToOpenAIImage(task)
+	require.NoError(t, err)
+	var retrieved map[string]any
+	require.NoError(t, common.Unmarshal(raw, &retrieved))
+	assert.Equal(t, "task_image", retrieved["id"])
+	assert.Equal(t, "image", retrieved["object"])
+	assert.Equal(t, "completed", retrieved["status"])
+	assert.EqualValues(t, 1_710_000_010, retrieved["completed_at"])
+	assert.Equal(t, "test", retrieved["vendor"], "plugin fields are preserved")
+	data, ok := retrieved["data"].([]any)
+	require.True(t, ok)
+	require.Len(t, data, 2)
+	for index, entry := range data {
+		item := entry.(map[string]any)
+		assert.EqualValues(t, index, item["index"])
+		assert.Equal(t, fmt.Sprintf("/v1/images/task_image/content?index=%d", index), item["url"])
+		assert.NotContains(t, item, "b64_json")
 	}
 }
 
@@ -1835,12 +1839,8 @@ func TestServeTaskPluginImageProtocolAppliesChannelOverrides(t *testing.T) {
 			originalText := string(request.BodyText)
 			c.Set(pluginruntime.ContextKeyProtocolRequest, request)
 			deps := pluginProtocolTestDeps()
-			downloads, built, polls := 0, 0, 0
+			built := 0
 			var finalAdaptor *taskjsplugin.TaskAdaptor
-			deps.downloadImage = func(string) (string, string, error) {
-				downloads++
-				return "image/png", "QUFB", nil
-			}
 			deps.submit = func(c *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
 				info.PublicTaskID = "task_image"
 				for index, rawOverride := range tc.overrides {
@@ -1926,20 +1926,6 @@ func TestServeTaskPluginImageProtocolAppliesChannelOverrides(t *testing.T) {
 				}
 				return &taskSubmissionOutcome{Task: task, RelayInfo: info}, nil
 			}
-			if tc.async {
-				deps.imagePollInterval = time.Nanosecond
-				deps.pollTask = func(_ context.Context, task *model.Task) error {
-					polls++
-					assert.Equal(t, model.TaskStatusSubmitted, string(task.Status))
-					completed := []byte(`{"output":{"task_id":"upstream_image","task_status":"SUCCEEDED","results":[{"url":"https://cdn.example/image.png"}]},"usage":{"image_count":1}}`)
-					result, err := finalAdaptor.ParseTaskResult(task, &http.Response{StatusCode: http.StatusOK}, completed)
-					require.NoError(t, err)
-					assert.Equal(t, "SUCCESS", result.Status)
-					assert.EqualValues(t, 1, result.UsageFacts["image_count"])
-					task.Status, task.Data = model.TaskStatus(result.Status), completed
-					return nil
-				}
-			}
 			serveTaskPluginImageProtocol(c, pinned, deps)
 			current, err := common.Marshal(request)
 			require.NoError(t, err)
@@ -1957,42 +1943,17 @@ func TestServeTaskPluginImageProtocolAppliesChannelOverrides(t *testing.T) {
 				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 				assert.Equal(t, tc.wantCode, response.Error.Code)
 				assert.Zero(t, built)
-				assert.Zero(t, downloads)
 				return
 			}
 			assert.Equal(t, len(tc.overrides), built)
-			wantPolls := 0
+			var submitResp map[string]any
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &submitResp))
+			assert.Equal(t, "task_image", submitResp["id"])
+			assert.Equal(t, "image", submitResp["object"])
 			if tc.async {
-				wantPolls = 1
-			}
-			assert.Equal(t, wantPolls, polls)
-			var response struct {
-				Data []struct {
-					URL string `json:"url"`
-					B64 string `json:"b64_json"`
-				} `json:"data"`
-				Metadata map[string]any `json:"metadata"`
-			}
-			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
-			require.Len(t, response.Data, 1)
-			wantURL, wantB64, wantDownloads := "https://cdn.example/image.png", "", 0
-			if tc.inlineImage != "" {
-				wantURL, wantB64 = "", tc.inlineImage
-			} else if tc.wantB64 {
-				wantB64, wantDownloads = "QUFB", 1
-			}
-			assert.Equal(t, wantDownloads, downloads)
-			assert.Equal(t, wantB64, response.Data[0].B64)
-			assert.Equal(t, wantURL, response.Data[0].URL)
-			if pluginKey == "alibaba" {
-				assert.Contains(t, response.Metadata, "output", "vendor metadata remains available with Base64 output")
-				usage, ok := response.Metadata["usage"].(map[string]any)
-				require.True(t, ok)
-				countKey := "output_image_count"
-				if tc.async {
-					countKey = "image_count"
-				}
-				assert.EqualValues(t, 1, usage[countKey])
+				assert.Equal(t, "queued", submitResp["status"])
+			} else {
+				assert.Equal(t, "completed", submitResp["status"])
 			}
 		})
 	}
@@ -2026,52 +1987,41 @@ func TestImageProtocolOverridesPreservePluginJSONOrder(t *testing.T) {
 	assert.Equal(t, `{"model":"image-model","prompt":"a cat","metadata":{"zeta":1,"alpha":2},"response_format":"b64_json"}`, string(raw))
 }
 
-// An asynchronous vendor task is polled inside the request until it is
-// terminal; a failure and the protocol timeout become OpenAI error envelopes
-// while the durable task stays with the background poller.
+// An asynchronous image task returns queued immediately without in-request
+// polling; an immediate failure returns an OpenAI error envelope.
 func TestServeTaskPluginImageProtocolWaitsForAsynchronousTask(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		terminal    model.TaskStatus
+		status      model.TaskStatus
 		wantStatus  int
+		wantTask    string
 		wantCode    string
 		wantMessage string
 	}{
-		{"success", model.TaskStatusSuccess, http.StatusOK, "", ""},
-		{"failure", model.TaskStatusFailure, http.StatusBadRequest, "image_generation_failed", "DataInspectionFailed"},
-		{"timeout", "", http.StatusGatewayTimeout, "task_timeout", "still running"},
+		{"queued", model.TaskStatusSubmitted, http.StatusOK, "queued", "", ""},
+		{"immediate success", model.TaskStatusSuccess, http.StatusOK, "completed", "", ""},
+		{"immediate failure", model.TaskStatusFailure, http.StatusBadRequest, "", "image_generation_failed", "DataInspectionFailed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pinned := imageProtocolTestEndpoint(t)
 			c, recorder := newImageProtocolTestContext("")
 			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, "https://private.example.com")
 			deps := pluginProtocolTestDeps()
-			deps.imagePollInterval = time.Millisecond
-			deps.submissionTimeout = 50 * time.Millisecond
-			polls := 0
-			deps.pollTask = func(_ context.Context, task *model.Task) error {
-				polls++
-				if polls == 1 {
-					return errors.New("transient poll failure")
-				}
-				if polls < 3 || tc.terminal == "" {
-					return nil
-				}
-				task.Status = tc.terminal
-				task.FailReason = "DataInspectionFailed: see https://private.example.com/jobs/1"
-				task.SetData(map[string]any{"images": []string{"https://cdn.example/polled.png"}})
-				return nil
-			}
 			deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
-				return imageProtocolTestOutcome(info, model.TaskStatusSubmitted), nil
+				outcome := imageProtocolTestOutcome(info, tc.status)
+				if tc.status == model.TaskStatusFailure {
+					outcome.Task.FailReason = "DataInspectionFailed: see https://private.example.com/jobs/1"
+				}
+				return outcome, nil
 			}
 			serveTaskPluginImageProtocol(c, pinned, deps)
 			require.Equal(t, tc.wantStatus, recorder.Code, recorder.Body.String())
 			var response map[string]any
 			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 			if tc.wantStatus == http.StatusOK {
-				assert.GreaterOrEqual(t, polls, 3)
-				assert.Equal(t, []any{map[string]any{"url": "https://cdn.example/polled.png"}}, response["data"])
+				assert.Equal(t, "task_image", response["id"])
+				assert.Equal(t, "image", response["object"])
+				assert.Equal(t, tc.wantTask, response["status"])
 				return
 			}
 			errorBody := response["error"].(map[string]any)
@@ -2123,13 +2073,7 @@ func TestServeTaskPluginImageProtocolDisconnectDuringSubmissionKeepsDurableSettl
 	submitStarted := make(chan struct{})
 	releaseSubmit := make(chan struct{})
 	done := make(chan struct{})
-	polls := 0
-
 	deps := pluginProtocolTestDeps()
-	deps.pollTask = func(context.Context, *model.Task) error {
-		polls++
-		return nil
-	}
 	deps.submit = func(c *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
 		info.Billing = billing
 		info.TaskRelayInfo.PublicTaskID = "task_image_disconnect"
@@ -2176,10 +2120,8 @@ func TestServeTaskPluginImageProtocolDisconnectDuringSubmissionKeepsDurableSettl
 	require.NoError(t, database.Where("task_id = ?", "task_image_disconnect").First(&persisted).Error)
 	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), persisted.Status)
 	assert.Equal(t, 7, persisted.Quota)
-	assert.True(t, persisted.PrivateData.ResultDiscarded, "the inline image result is not retained after the barrier")
-	assert.Empty(t, persisted.Data)
-	assert.Empty(t, persisted.PrivateData.ResultURL)
-	assert.Zero(t, polls, "an immediate result is never polled")
+	assert.False(t, persisted.PrivateData.ResultDiscarded, "async image results are retained for retrieve and content proxy")
+	assert.NotEmpty(t, persisted.Data)
 	assert.False(t, c.Writer.Written())
 	assert.Empty(t, recorder.Body.String())
 }
@@ -2215,12 +2157,11 @@ func TestAudioAndMusicProtocolBridge(t *testing.T) {
 		gen := &pluginruntime.RoutingGeneration{Number: 1}
 
 		for _, op := range []struct {
-			name     string
-			path     string
-			wantType string
+			name string
+			path string
 		}{
-			{name: "generate", path: "/v1/audio/generations", wantType: "application/json"},
-			{name: "speech", path: "/v1/audio/speech", wantType: "audio/mpeg"},
+			{name: "generate", path: "/v1/audio/generations"},
+			{name: "speech", path: "/v1/audio/speech"},
 		} {
 			t.Run(op.name, func(t *testing.T) {
 				recorder := httptest.NewRecorder()
@@ -2251,7 +2192,9 @@ func TestAudioAndMusicProtocolBridge(t *testing.T) {
 								TaskID:     "task_audio_1",
 								Platform:   constant.TaskPlatform(plugin.Meta.Key),
 								Status:     model.TaskStatusSuccess,
+								Progress:   "100%",
 								CreatedAt:  1700000000,
+								FinishTime: 1700000010,
 								Properties: model.Properties{OriginModelName: "probe-audio"},
 								Data:       []byte(`{"ok":true}`),
 							},
@@ -2260,19 +2203,39 @@ func TestAudioAndMusicProtocolBridge(t *testing.T) {
 				}
 				serveTaskPluginAudioProtocol(c, pinned, deps)
 				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
-				assert.Contains(t, recorder.Header().Get("Content-Type"), op.wantType)
-				if op.name == "generate" {
-					var body map[string]any
-					require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &body))
-					assert.Equal(t, "audio.generation", body["object"])
-					assert.Equal(t, "task_audio_1", body["id"])
-					assert.Equal(t, "probe-audio", body["model"])
-					data, ok := body["data"].([]any)
-					require.True(t, ok)
-					require.Len(t, data, 1)
-				} else {
-					assert.Equal(t, []byte("ABC"), recorder.Body.Bytes())
-				}
+				var body map[string]any
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &body))
+				assert.Equal(t, "audio", body["object"])
+				assert.Equal(t, "task_audio_1", body["id"])
+				assert.Equal(t, "probe-audio", body["model"])
+				assert.Equal(t, "completed", body["status"])
+				assert.EqualValues(t, 100, body["progress"])
+				assert.EqualValues(t, 1700000010, body["completed_at"])
+
+				adaptor := taskjsplugin.New(plugin)
+				raw, err := adaptor.ConvertToOpenAIAudio(&model.Task{
+					TaskID:     "task_audio_1",
+					Platform:   constant.TaskPlatform(plugin.Meta.Key),
+					Status:     model.TaskStatusSuccess,
+					Progress:   "100%",
+					CreatedAt:  1700000000,
+					FinishTime: 1700000010,
+					Properties: model.Properties{OriginModelName: "probe-audio"},
+					Data:       []byte(`{"ok":true}`),
+				})
+				require.NoError(t, err)
+				var retrieved map[string]any
+				require.NoError(t, common.Unmarshal(raw, &retrieved))
+				assert.Equal(t, "audio", retrieved["object"])
+				assert.Equal(t, "completed", retrieved["status"])
+				data, ok := retrieved["data"].([]any)
+				require.True(t, ok)
+				require.Len(t, data, 1)
+				item := data[0].(map[string]any)
+				assert.EqualValues(t, 0, item["index"])
+				assert.Equal(t, "/v1/audio/task_audio_1/content?index=0", item["audio_url"])
+				assert.NotContains(t, item, "b64_json")
+				assert.NotContains(t, item, "url")
 			})
 		}
 	})
@@ -2343,5 +2306,211 @@ func TestAudioAndMusicProtocolBridge(t *testing.T) {
 		assert.EqualValues(t, 0, track["index"])
 		assert.Equal(t, "/v1/music/task_music_42/content?index=0", track["audio_url"])
 		assert.Equal(t, "Track 1", track["title"])
+	})
+}
+
+func TestAsyncOrdinaryRelayImageAndAudio(t *testing.T) {
+	database := setupTaskSubmissionDatabase(t, true, &[]string{})
+	prevLaunch := launchAsyncRelayTask
+	prevRunner := asyncRelayRunner
+	t.Cleanup(func() {
+		launchAsyncRelayTask = prevLaunch
+		asyncRelayRunner = prevRunner
+	})
+	launchAsyncRelayTask = func(fn func()) { fn() }
+
+	t.Run("image rejects stream synchronously", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"gpt-image-2","prompt":"cat","stream":true}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "gpt-image-2")
+		RelayAsyncImage(c)
+		require.Equal(t, http.StatusBadRequest, recorder.Code)
+		assert.Contains(t, recorder.Body.String(), "stream_not_supported")
+	})
+
+	t.Run("image async submit retrieve and proxy base64", func(t *testing.T) {
+		asyncRelayRunner = func(bg *gin.Context, format types.RelayFormat) {
+			assert.Equal(t, types.RelayFormat(types.RelayFormatOpenAIImage), format)
+			bg.JSON(http.StatusOK, gin.H{
+				"created": 1760000000,
+				"data":    []gin.H{{"b64_json": "QUJD", "revised_prompt": "a cat"}},
+			})
+		}
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"gpt-image-2","prompt":"cat"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", 7)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "gpt-image-2")
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		RelayAsyncImage(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+		var createResp map[string]any
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &createResp))
+		taskID := createResp["id"].(string)
+		assert.Equal(t, "image", createResp["object"])
+		assert.Equal(t, "queued", createResp["status"])
+
+		var stored model.Task
+		require.NoError(t, database.Where("task_id = ?", taskID).First(&stored).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), stored.Status)
+		assert.Equal(t, constant.TaskPlatformAsyncImage, stored.Platform)
+		assert.Zero(t, stored.Quota)
+
+		raw, err := relay.ConvertAsyncRelayImageTask(&stored)
+		require.NoError(t, err)
+		var pollResp map[string]any
+		require.NoError(t, common.Unmarshal(raw, &pollResp))
+		assert.Equal(t, "completed", pollResp["status"])
+		data := pollResp["data"].([]any)
+		require.Len(t, data, 1)
+		item := data[0].(map[string]any)
+		assert.Equal(t, "/v1/images/"+taskID+"/content?index=0", item["url"])
+		assert.NotContains(t, item, "b64_json")
+
+		proxyRec := httptest.NewRecorder()
+		pc, _ := gin.CreateTestContext(proxyRec)
+		pc.Request = httptest.NewRequest(http.MethodGet, "/v1/images/"+taskID+"/content?index=0", nil)
+		pc.Params = gin.Params{{Key: "task_id", Value: taskID}}
+		pc.Set("id", 7)
+		ImageProxy(pc)
+		require.Equal(t, http.StatusOK, proxyRec.Code)
+		assert.Equal(t, []byte("ABC"), proxyRec.Body.Bytes())
+	})
+
+	t.Run("audio speech rejects sse synchronously", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/speech", strings.NewReader(`{"model":"tts-1","input":"hi","stream_format":"sse"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "tts-1")
+		RelayAsyncAudio(c)
+		require.Equal(t, http.StatusBadRequest, recorder.Code)
+		assert.Contains(t, recorder.Body.String(), "stream_not_supported")
+	})
+
+	t.Run("audio speech async submit retrieve and proxy", func(t *testing.T) {
+		asyncRelayRunner = func(bg *gin.Context, format types.RelayFormat) {
+			assert.Equal(t, types.RelayFormat(types.RelayFormatOpenAIAudio), format)
+			bg.Data(http.StatusOK, "audio/mpeg", []byte("MP3DATA"))
+		}
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/speech", strings.NewReader(`{"model":"tts-1","input":"hello","response_format":"mp3"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", 7)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "tts-1")
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		RelayAsyncAudio(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+		var createResp map[string]any
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &createResp))
+		taskID := createResp["id"].(string)
+		assert.Equal(t, "audio", createResp["object"])
+
+		var stored model.Task
+		require.NoError(t, database.Where("task_id = ?", taskID).First(&stored).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), stored.Status)
+
+		raw, err := relay.ConvertAsyncRelayAudioTask(&stored)
+		require.NoError(t, err)
+		var pollResp map[string]any
+		require.NoError(t, common.Unmarshal(raw, &pollResp))
+		assert.Equal(t, "completed", pollResp["status"])
+		item := pollResp["data"].([]any)[0].(map[string]any)
+		assert.Equal(t, "/v1/audio/"+taskID+"/content?index=0", item["audio_url"])
+
+		proxyRec := httptest.NewRecorder()
+		pc, _ := gin.CreateTestContext(proxyRec)
+		pc.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/"+taskID+"/content?index=0", nil)
+		pc.Params = gin.Params{{Key: "task_id", Value: taskID}}
+		pc.Set("id", 7)
+		AudioProxy(pc)
+		require.Equal(t, http.StatusOK, proxyRec.Code)
+		assert.Contains(t, proxyRec.Header().Get("Content-Type"), "audio/mpeg")
+		assert.Equal(t, []byte("MP3DATA"), proxyRec.Body.Bytes())
+	})
+
+	t.Run("audio transcription async submit retrieve and proxy", func(t *testing.T) {
+		asyncRelayRunner = func(bg *gin.Context, _ types.RelayFormat) {
+			bg.JSON(http.StatusOK, gin.H{"text": "good morning"})
+		}
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		require.NoError(t, w.WriteField("model", "whisper-1"))
+		fw, err := w.CreateFormFile("file", "sample.mp3")
+		require.NoError(t, err)
+		_, err = fw.Write([]byte("AUDIO"))
+		require.NoError(t, err)
+		require.NoError(t, w.Close())
+
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/transcriptions", &buf)
+		c.Request.Header.Set("Content-Type", w.FormDataContentType())
+		c.Set("id", 7)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "whisper-1")
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		RelayAsyncAudio(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+		var createResp map[string]any
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &createResp))
+		taskID := createResp["id"].(string)
+
+		var stored model.Task
+		require.NoError(t, database.Where("task_id = ?", taskID).First(&stored).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), stored.Status)
+
+		raw, err := relay.ConvertAsyncRelayAudioTask(&stored)
+		require.NoError(t, err)
+		var pollResp map[string]any
+		require.NoError(t, common.Unmarshal(raw, &pollResp))
+		assert.Equal(t, "good morning", pollResp["text"])
+		assert.Equal(t, "/v1/audio/"+taskID+"/content", pollResp["content_url"])
+
+		proxyRec := httptest.NewRecorder()
+		pc, _ := gin.CreateTestContext(proxyRec)
+		pc.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/"+taskID+"/content", nil)
+		pc.Params = gin.Params{{Key: "task_id", Value: taskID}}
+		pc.Set("id", 7)
+		AudioProxy(pc)
+		require.Equal(t, http.StatusOK, proxyRec.Code)
+		assert.Contains(t, proxyRec.Body.String(), "good morning")
+	})
+
+	t.Run("failure envelope is captured on task", func(t *testing.T) {
+		asyncRelayRunner = func(bg *gin.Context, _ types.RelayFormat) {
+			bg.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"code": "upstream_down", "message": "upstream unavailable"}})
+		}
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"gpt-image-2","prompt":"cat"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", 7)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "gpt-image-2")
+		RelayAsyncImage(c)
+		require.Equal(t, http.StatusOK, recorder.Code)
+
+		var createResp map[string]any
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &createResp))
+		taskID := createResp["id"].(string)
+
+		var stored model.Task
+		require.NoError(t, database.Where("task_id = ?", taskID).First(&stored).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+
+		raw, err := relay.ConvertAsyncRelayImageTask(&stored)
+		require.NoError(t, err)
+		var pollResp map[string]any
+		require.NoError(t, common.Unmarshal(raw, &pollResp))
+		assert.Equal(t, "failed", pollResp["status"])
+		errBody := pollResp["error"].(map[string]any)
+		assert.Equal(t, "upstream_down", errBody["code"])
+		assert.Equal(t, "upstream unavailable", errBody["message"])
 	})
 }

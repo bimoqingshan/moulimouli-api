@@ -42,6 +42,9 @@ const (
 	RelayModeMusicFetchByID
 	RelayModeMusicSubmit
 
+	RelayModeImageFetchByID
+	RelayModeAudioFetchByID
+
 	RelayModeRerank
 
 	RelayModeResponses

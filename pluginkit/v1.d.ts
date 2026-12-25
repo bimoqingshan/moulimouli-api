@@ -145,9 +145,9 @@ export declare const native: Record<string, ((ctx: NativeDecodeContext) => TaskI
 export declare const protocols: {
   openai_responses?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; renderEvents?(ctx: unknown, task: TaskView, previousState: unknown): unknown; renderFinal?(ctx: unknown, task: TaskView): unknown};
   openai_video?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): unknown};
-  /** The final decode and render receive the current channel's parameter overrides. render returns the OpenAI ImageResponse; the host adds `created` when absent and resolves the effective response_format b64_json. */
+  /** Unified asynchronous Images API (`POST /v1/images/generations`, `POST /v1/images/edits`, `GET /v1/images/:task_id`, `GET|HEAD /v1/images/:task_id/content`). */
   openai_image?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): {created?: number; data: readonly ImageResponseEntry[]} & Record<string, unknown>};
-  /** Unified synchronous Audio API (`POST /v1/audio/generations` JSON and `POST /v1/audio/speech` binary audio bytes). */
+  /** Unified asynchronous Audio API (`POST /v1/audio/generations`, `POST /v1/audio/speech`, `GET /v1/audio/:task_id`, `GET|HEAD /v1/audio/:task_id/content`). */
   openai_audio?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): {id?: string; object?: string; model?: string; created_at?: number; data: readonly AudioResponseEntry[]} & Record<string, unknown>};
   /** Unified asynchronous Music API (`POST /v1/music`, `GET /v1/music/:task_id`, `GET|HEAD /v1/music/:task_id/content`). */
   openai_music?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): {data?: readonly MusicTrackEntry[]; error?: {code?: string; message?: string}} & Record<string, unknown>};

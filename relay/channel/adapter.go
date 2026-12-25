@@ -105,6 +105,22 @@ type OpenAIMusicConverter interface {
 	ConvertToOpenAIMusic(originTask *model.Task) ([]byte, error)
 }
 
+type OpenAIImageConverter interface {
+	ConvertToOpenAIImage(originTask *model.Task) ([]byte, error)
+}
+
+type OpenAIAudioConverter interface {
+	ConvertToOpenAIAudio(originTask *model.Task) ([]byte, error)
+}
+
+type OpenAIImageRawRenderer interface {
+	RenderOpenAIImageRaw(originTask *model.Task) (map[string]any, error)
+}
+
+type OpenAIAudioRawRenderer interface {
+	RenderOpenAIAudioRaw(originTask *model.Task) (map[string]any, error)
+}
+
 type TaskArtifact = hosttypes.TaskArtifact
 
 type TaskArtifactClientRequest struct {

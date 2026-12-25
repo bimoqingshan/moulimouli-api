@@ -7,7 +7,7 @@ export const meta = {
     en: "Doubao seed-audio TTS via unified Audio API",
     zh: "豆包音频生成统一协议适配",
   },
-  version: "1.0.0",
+  version: "1.0.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://token.xinhankr.com",
   models: ["seed-audio-1.0"],
@@ -164,6 +164,26 @@ export function parseTaskResult() {
 
 export function extractUsageOnComplete() {
   return { count: 1 };
+}
+
+export function listArtifacts(task) {
+  if (task.status !== "SUCCESS") return [];
+  const data = task.data && typeof task.data === "object" ? task.data : {};
+  if (!trimmed(data.url)) return [];
+  const format = trimmed(data._format) || "mp3";
+  return [{ key: "audio-0", type: "audio", mimeType: mimeForFormat(format) }];
+}
+
+export function buildContentRequest(ctx) {
+  if (ctx.artifactKey !== "audio-0") throw new Error("artifact_not_found");
+  const data = ctx.data && typeof ctx.data === "object" ? ctx.data : {};
+  const url = trimmed(data.url);
+  if (!url) throw new Error("artifact_not_found");
+  return {
+    url: url,
+    method: ctx.clientRequest.method,
+    credentialless: true,
+  };
 }
 
 export const protocols = {

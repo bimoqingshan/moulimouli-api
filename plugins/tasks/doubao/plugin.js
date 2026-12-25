@@ -1385,6 +1385,19 @@ function artifactData(ctx) {
 export function listArtifacts(task) {
   if (task.status !== "SUCCESS") return [];
   const data = artifactData(task);
+  if (audioTask(task)) {
+    const content = data.content || {};
+    const audios = Array.isArray(content.audios) ? content.audios : [];
+    const format = trimmed(data.output_format) || "wav";
+    const mimeType = format === "mp3" ? "audio/mpeg" : format === "pcm" ? "audio/pcm" : format === "ogg_opus" || format === "opus" ? "audio/ogg" : "audio/wav";
+    const artifacts = [];
+    for (let i = 0; i < audios.length; i++) {
+      if (audios[i] && typeof audios[i] === "object" && trimmed(audios[i].url)) {
+        artifacts.push({ key: "audio-" + i, type: "audio", mimeType: mimeType });
+      }
+    }
+    return artifacts;
+  }
   if (imageTask(task) || Array.isArray(data.data)) {
     return imageURLEntries(data).map(function (item, index) {
       const artifact = { key: "image-" + (index + 1), type: "image" };
@@ -1403,7 +1416,15 @@ export function listArtifacts(task) {
 export function buildContentRequest(ctx) {
   const data = artifactData(ctx);
   let url = "";
-  if (String(ctx.artifactKey || "").startsWith("image-")) {
+  if (String(ctx.artifactKey || "").startsWith("audio-")) {
+    const match = /^audio-(\d+)$/.exec(String(ctx.artifactKey || ""));
+    const content = data.content || {};
+    const audios = Array.isArray(content.audios) ? content.audios : [];
+    const index = match ? Number(match[1]) : -1;
+    if (Number.isInteger(index) && index >= 0 && index < audios.length && audios[index] && typeof audios[index] === "object") {
+      url = trimmed(audios[index].url);
+    }
+  } else if (String(ctx.artifactKey || "").startsWith("image-")) {
     const entries = imageURLEntries(data);
     const index = entries.findIndex(function (_, position) {
       return ctx.artifactKey === "image-" + (position + 1);

@@ -15,21 +15,21 @@
 | 模态 | 宿主机协议名 | `models.endpoints` 键 | 对外端点 | 调用模式 |
 | --- | --- | --- | --- | --- |
 | 文本 | — | `openai` / `openai-response` / `anthropic` / `gemini` | `/v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1beta/models/{model}:generateContent` | 同步 / 流式 |
-| 图片 | `openai_image` | `image-generation` | `POST /v1/images/generations`、`POST /v1/images/edits` | 同步 JSON（异步上游由网关内部轮询） |
+| 图片 | `openai_image` | `image-generation` | `POST /v1/images/generations`、`POST /v1/images/edits`、`GET /v1/images/{id}`、`GET\|HEAD /v1/images/{id}/content?index=N` | 异步任务 |
 | 视频 | `openai_video` | `openai-video` | `POST /v1/videos`、`GET /v1/videos/{id}`、`GET\|HEAD /v1/videos/{id}/content` | 异步任务 |
-| 音频 | `openai_audio` | `openai-audio` | `POST /v1/audio/generations`（统一 JSON）、`POST /v1/audio/speech`（二进制音频）、`POST /v1/audio/transcriptions`、`POST /v1/audio/translations` | 同步（异步上游由网关内部轮询） |
+| 音频 | `openai_audio` | `openai-audio` | `POST /v1/audio/generations`、`POST /v1/audio/speech`、`POST /v1/audio/transcriptions`、`POST /v1/audio/translations`、`GET /v1/audio/{id}`、`GET\|HEAD /v1/audio/{id}/content?index=N` | 异步任务 |
 | 音乐 | `openai_music` | `openai-music` | `POST /v1/music`、`GET /v1/music/{id}`、`GET\|HEAD /v1/music/{id}/content?index=N` | 异步任务 |
 
 ### 统一响应与状态契约
 
-- **图片（`openai_image`）**：返回 `{ created, data: [{ url?, b64_json?, revised_prompt? }], usage? }`。若客户传 `response_format: "b64_json"`，由宿主统一安全下载并内联 Base64。
+- **图片（`openai_image`）**：创建返回 `{ id, object: "image", model, status, progress, created_at }`（拒绝 `stream: true`）；查询状态固定为 `queued | in_progress | completed | failed`，完成后返回 `data: [{ index, url: "/v1/images/{id}/content?index={i}", revised_prompt?, ... }]`（不直接内联 `b64_json`），图片统一经 `GET /v1/images/{id}/content?index=N` 代理下载（Bearer 鉴权）。普通 Type 1 / Type 60 渠道由网关包装为 `relay_image` 异步任务。
   - **图片分层 / 图层拆分**：统一支持 `layer_decomposition`（boolean）与 `layer_decomposition_options`（`max_images`: `2–128` 含底图、`text_recognition`: boolean；拆层时允许省略 `prompt`、支持 `size: "auto"`）；响应 `data[]` 统一保留 `size`、`z_index`、`name`、`description`、`bounding_box`、`text_recognition` 等图层元数据。
 - **视频（`openai_video`）**：创建返回 `{ id, object: "video", model, status, progress, created_at }`；查询状态固定为 `queued | in_progress | completed | failed`；成片统一经 `GET /v1/videos/{id}/content` 代理下载（Bearer 鉴权）。
   - **首尾帧与尾帧返回**：统一支持 `first_frame`（兼容 `first_frame_image`、`first_frame_url`）、`last_frame`（兼容 `last_frame_image`、`last_frame_url`、`image_tail`）以及 `images: [{ url, role: "first_frame" | "last_frame" | "reference_image" }]`；支持 `return_last_frame: true` 时在完成态响应中返回 `last_frame_url`。
   - **样片模式**：统一支持 `draft: true`（生成样片）与 `draft_task_id`（基于样片任务网关 `id` 生成正式成片，禁止与 `draft: true` 同传；通过 `originTaskIds` / `ctx.originTasks` 固定原渠道并替换为上游任务 ID）。
-- **音频（`openai_audio`）**：
-  - `/v1/audio/generations` 返回 `{ id, object: "audio.generation", model, created_at, data: [{ url?, b64_json?, format?, duration_ms?, type? }], usage? }`。
-  - `/v1/audio/speech` 直接返回音频二进制字节流（如 `audio/mpeg`、`audio/wav`、`audio/ogg`、`audio/pcm`）；未被插件声明的模型自动回落到内置 Go OpenAI Audio relay。
+- **音频（`openai_audio`）**：四个提交端点均返回 `{ id, object: "audio", model, status, progress, created_at }`（拒绝 `stream_format: "sse"`）；查询状态固定为 `queued | in_progress | completed | failed`。
+  - 音频生成 / 语音合成完成后返回 `data: [{ index, audio_url: "/v1/audio/{id}/content?index={i}", format?, duration_ms?, type? }]`，经 `GET /v1/audio/{id}/content?index=N` 代理下载；未被插件声明的 `/v1/audio/speech` 模型由网关包装为 `relay_audio` 异步任务。
+  - 语音转写（`/v1/audio/transcriptions`）与语音翻译（`/v1/audio/translations`）由网关包装为 `relay_audio` 异步任务，完成后在 `GET /v1/audio/{id}` 返回 `text`、`result`（JSON 响应时）与 `content_url: "/v1/audio/{id}/content"`。
 - **音乐（`openai_music`）**：创建返回 `{ id, object: "music", model, status, progress, created_at }`；查询状态固定为 `queued | in_progress | completed | failed`，完成后返回 `data: [{ index, id?, title?, audio_url: "/v1/music/{id}/content?index={i}", image_url?, duration?, lyrics? }]`；音轨统一经 `GET /v1/music/{id}/content?index=N` 代理下载。
 
 ---

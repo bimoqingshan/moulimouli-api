@@ -7,7 +7,7 @@ export const meta = {
     en: "Cangyuan image generation via unified OpenAI Images API",
     zh: "沧元图片生成统一协议适配",
   },
-  version: "1.0.0",
+  version: "1.0.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://direct-api.cangyuansuanli.cn",
   models: [
@@ -301,6 +301,34 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const count = countImagePayloads(body);
   if (count > 0) return { image_count: Math.min(count, 128) };
   return {};
+}
+
+export function listArtifacts(task) {
+  if (task.status !== "SUCCESS") return [];
+  const artifacts = [];
+  let index = 0;
+  for (const item of extractEntries(task.data)) {
+    if (trimmed(item.url)) {
+      artifacts.push({ key: "image-" + index, type: "image" });
+    }
+    index++;
+  }
+  return artifacts;
+}
+
+export function buildContentRequest(ctx) {
+  const match = /^image-(\d+)$/.exec(String(ctx.artifactKey || ""));
+  if (!match) throw new Error("artifact_not_found");
+  const index = Number(match[1]);
+  const entries = extractEntries(ctx.data);
+  if (!Number.isInteger(index) || index < 0 || index >= entries.length) throw new Error("artifact_not_found");
+  const url = trimmed(entries[index].url);
+  if (!url) throw new Error("artifact_not_found");
+  return {
+    url: url,
+    method: ctx.clientRequest.method,
+    credentialless: true,
+  };
 }
 
 export const protocols = {

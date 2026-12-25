@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/relay"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -204,6 +205,336 @@ func MusicProxy(c *gin.Context) {
 	if err := proxyTaskMedia(c, task, descriptor); err != nil {
 		writeTaskMediaProxyError(c, err)
 	}
+}
+
+func parseMediaArtifactIndex(c *gin.Context) (int, bool) {
+	rawIndex := strings.TrimSpace(c.Query("index"))
+	if rawIndex == "" {
+		return 0, true
+	}
+	parsed, err := strconv.Atoi(rawIndex)
+	if err != nil || parsed < 0 {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "index must be a non-negative integer")
+		return 0, false
+	}
+	return parsed, true
+}
+
+func ImageProxy(c *gin.Context) {
+	taskID := c.Param("task_id")
+	if taskID == "" {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "task_id is required")
+		return
+	}
+	index, ok := parseMediaArtifactIndex(c)
+	if !ok {
+		return
+	}
+	task, exists, err := getTaskForArtifactRequest(c, taskID)
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("Failed to query task %s: %s", taskID, err.Error()))
+		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to query task")
+		return
+	}
+	if !exists || task == nil || !task.ResultRetrievable() {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
+		return
+	}
+	if task.Platform == constant.TaskPlatformAsyncAudio {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact not found")
+		return
+	}
+	if task.Status != model.TaskStatusSuccess {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error",
+			fmt.Sprintf("Task is not completed yet, current status: %s", task.Status))
+		return
+	}
+	if task.Platform == constant.TaskPlatformAsyncImage {
+		var payload relay.AsyncRelayImagePayload
+		if err := common.Unmarshal(task.Data, &payload); err != nil {
+			videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to read image result")
+			return
+		}
+		if index >= len(payload.Data) {
+			videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact index not found")
+			return
+		}
+		entry := payload.Data[index]
+		if b64, _ := entry["b64_json"].(string); strings.TrimSpace(b64) != "" {
+			if err := writeImageOrDataURLBase64(c, strings.TrimSpace(b64)); err != nil {
+				writeTaskMediaProxyError(c, &taskMediaProxyError{
+					status: http.StatusBadGateway, code: "artifact_upstream_error",
+					message: "Failed to decode image content", err: err,
+				})
+			}
+			return
+		}
+		rawURL, _ := entry["url"].(string)
+		if strings.TrimSpace(rawURL) == "" {
+			videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact content unavailable")
+			return
+		}
+		if err := proxyTaskMedia(c, task, &relaychannel.TaskContentRequest{
+			URL:            strings.TrimSpace(rawURL),
+			Method:         c.Request.Method,
+			Credentialless: true,
+		}); err != nil {
+			writeTaskMediaProxyError(c, err)
+		}
+		return
+	}
+	if !taskHasPluginExecution(task) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact not found")
+		return
+	}
+	if artifacts, projectionErr := projectTaskArtifacts(task); projectionErr == nil {
+		imageArtifacts := make([]relaychannel.TaskArtifact, 0, len(artifacts))
+		for _, artifact := range artifacts {
+			if artifact.Type == "image" {
+				imageArtifacts = append(imageArtifacts, artifact)
+			}
+		}
+		if index < len(imageArtifacts) {
+			adaptor, adaptorErr := initTaskArtifactAdaptor(task)
+			if adaptorErr == nil {
+				if provider, ok := adaptor.(relaychannel.TaskContentRequestProvider); ok {
+					descriptor, buildErr := provider.BuildContentRequest(c.Request.Context(), task, imageArtifacts[index].Key, relaychannel.TaskArtifactClientRequest{
+						Method:  c.Request.Method,
+						Headers: taskArtifactClientHeaders(c.Request.Header),
+					})
+					if buildErr == nil {
+						if err := proxyTaskMedia(c, task, descriptor); err != nil {
+							writeTaskMediaProxyError(c, err)
+						}
+						return
+					}
+					logger.LogWarn(c.Request.Context(), common.LogText("Failed to resolve plugin image content for task %s: %v", taskID, buildErr))
+				}
+			}
+		}
+	}
+	adaptor := relay.GetTaskAdaptor(task.Platform)
+	rawRenderer, ok := adaptor.(relaychannel.OpenAIImageRawRenderer)
+	if !ok {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact not found")
+		return
+	}
+	rendered, err := rawRenderer.RenderOpenAIImageRaw(task)
+	if err != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to render plugin image content for task %s: %v", taskID, err))
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact content unavailable")
+		return
+	}
+	rawData, _ := rendered["data"].([]any)
+	if index >= len(rawData) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact index not found")
+		return
+	}
+	entry, ok := rawData[index].(map[string]any)
+	if !ok {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact content unavailable")
+		return
+	}
+	if b64, _ := entry["b64_json"].(string); strings.TrimSpace(b64) != "" {
+		if err := writeImageOrDataURLBase64(c, strings.TrimSpace(b64)); err != nil {
+			writeTaskMediaProxyError(c, &taskMediaProxyError{
+				status: http.StatusBadGateway, code: "artifact_upstream_error",
+				message: "Failed to decode image content", err: err,
+			})
+		}
+		return
+	}
+	rawURL, _ := entry["url"].(string)
+	if strings.TrimSpace(rawURL) == "" {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Image artifact content unavailable")
+		return
+	}
+	if err := proxyTaskMedia(c, task, &relaychannel.TaskContentRequest{
+		URL:            strings.TrimSpace(rawURL),
+		Method:         c.Request.Method,
+		Credentialless: true,
+	}); err != nil {
+		writeTaskMediaProxyError(c, err)
+	}
+}
+
+func AudioProxy(c *gin.Context) {
+	taskID := c.Param("task_id")
+	if taskID == "" {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "task_id is required")
+		return
+	}
+	index, ok := parseMediaArtifactIndex(c)
+	if !ok {
+		return
+	}
+	task, exists, err := getTaskForArtifactRequest(c, taskID)
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("Failed to query task %s: %s", taskID, err.Error()))
+		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to query task")
+		return
+	}
+	if !exists || task == nil || !task.ResultRetrievable() {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
+		return
+	}
+	if task.Platform == constant.TaskPlatformAsyncImage {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact not found")
+		return
+	}
+	if task.Status != model.TaskStatusSuccess {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error",
+			fmt.Sprintf("Task is not completed yet, current status: %s", task.Status))
+		return
+	}
+	if task.Platform == constant.TaskPlatformAsyncAudio {
+		if index != 0 {
+			videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact index not found")
+			return
+		}
+		var payload relay.AsyncRelayAudioPayload
+		if err := common.Unmarshal(task.Data, &payload); err != nil {
+			videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to read audio result")
+			return
+		}
+		switch payload.Kind {
+		case "audio_speech":
+			contentType := strings.TrimSpace(payload.ContentType)
+			if contentType == "" {
+				contentType = audioMimeTypeForFormat(payload.Format)
+			}
+			if err := writeTaskMediaBase64(c, contentType, payload.AudioBase64); err != nil {
+				writeTaskMediaProxyError(c, &taskMediaProxyError{
+					status: http.StatusBadGateway, code: "artifact_upstream_error",
+					message: "Failed to decode audio content", err: err,
+				})
+			}
+		case "audio_text":
+			contentType := strings.TrimSpace(payload.ContentType)
+			if contentType == "" {
+				if len(payload.Result) > 0 {
+					contentType = "application/json; charset=utf-8"
+				} else {
+					contentType = "text/plain; charset=utf-8"
+				}
+			}
+			if err := writeTaskMediaBase64(c, contentType, payload.BodyBase64); err != nil {
+				writeTaskMediaProxyError(c, &taskMediaProxyError{
+					status: http.StatusBadGateway, code: "artifact_upstream_error",
+					message: "Failed to decode audio transcript content", err: err,
+				})
+			}
+		default:
+			videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
+		}
+		return
+	}
+	if !taskHasPluginExecution(task) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact not found")
+		return
+	}
+	if artifacts, projectionErr := projectTaskArtifacts(task); projectionErr == nil {
+		audioArtifacts := make([]relaychannel.TaskArtifact, 0, len(artifacts))
+		for _, artifact := range artifacts {
+			if artifact.Type == "audio" {
+				audioArtifacts = append(audioArtifacts, artifact)
+			}
+		}
+		if index < len(audioArtifacts) {
+			adaptor, adaptorErr := initTaskArtifactAdaptor(task)
+			if adaptorErr == nil {
+				if provider, ok := adaptor.(relaychannel.TaskContentRequestProvider); ok {
+					descriptor, buildErr := provider.BuildContentRequest(c.Request.Context(), task, audioArtifacts[index].Key, relaychannel.TaskArtifactClientRequest{
+						Method:  c.Request.Method,
+						Headers: taskArtifactClientHeaders(c.Request.Header),
+					})
+					if buildErr == nil {
+						if err := proxyTaskMedia(c, task, descriptor); err != nil {
+							writeTaskMediaProxyError(c, err)
+						}
+						return
+					}
+					logger.LogWarn(c.Request.Context(), common.LogText("Failed to resolve plugin audio content for task %s: %v", taskID, buildErr))
+				}
+			}
+		}
+	}
+	adaptor := relay.GetTaskAdaptor(task.Platform)
+	rawRenderer, ok := adaptor.(relaychannel.OpenAIAudioRawRenderer)
+	if !ok {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact not found")
+		return
+	}
+	rendered, err := rawRenderer.RenderOpenAIAudioRaw(task)
+	if err != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to render plugin audio content for task %s: %v", taskID, err))
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
+		return
+	}
+	rawData, _ := rendered["data"].([]any)
+	if index >= len(rawData) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact index not found")
+		return
+	}
+	entry, ok := rawData[index].(map[string]any)
+	if !ok {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
+		return
+	}
+	format, _ := entry["format"].(string)
+	if b64, _ := entry["b64_json"].(string); strings.TrimSpace(b64) != "" {
+		raw := strings.TrimSpace(b64)
+		if strings.HasPrefix(raw, "data:") {
+			if err := writeVideoDataURL(c, raw); err != nil {
+				writeTaskMediaProxyError(c, &taskMediaProxyError{
+					status: http.StatusBadGateway, code: "artifact_upstream_error",
+					message: "Failed to decode audio content", err: err,
+				})
+			}
+			return
+		}
+		if err := writeTaskMediaBase64(c, audioMimeTypeForFormat(format), raw); err != nil {
+			writeTaskMediaProxyError(c, &taskMediaProxyError{
+				status: http.StatusBadGateway, code: "artifact_upstream_error",
+				message: "Failed to decode audio content", err: err,
+			})
+		}
+		return
+	}
+	rawURL, _ := entry["url"].(string)
+	if strings.TrimSpace(rawURL) == "" {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
+		return
+	}
+	if err := proxyTaskMedia(c, task, &relaychannel.TaskContentRequest{
+		URL:            strings.TrimSpace(rawURL),
+		Method:         c.Request.Method,
+		Credentialless: true,
+	}); err != nil {
+		writeTaskMediaProxyError(c, err)
+	}
+}
+
+func writeImageOrDataURLBase64(c *gin.Context, raw string) error {
+	if strings.HasPrefix(raw, "data:") {
+		return writeVideoDataURL(c, raw)
+	}
+	mimeType := "image/png"
+	sample := raw
+	if len(sample) > 512 {
+		sample = sample[:512]
+		sample = sample[:len(sample)/4*4]
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if decoded, err := enc.DecodeString(sample); err == nil && len(decoded) > 0 {
+			detected := http.DetectContentType(decoded)
+			if strings.HasPrefix(detected, "image/") {
+				mimeType = detected
+			}
+			break
+		}
+	}
+	return writeTaskMediaBase64(c, mimeType, raw)
 }
 
 func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.TaskContentRequest) error {
@@ -687,7 +1018,11 @@ func isSelfTaskMediaURL(c *gin.Context, target *url.URL) bool {
 }
 
 func isTaskMediaProxyPath(path string) bool {
-	if strings.HasPrefix(path, "/v1/videos/") && strings.HasSuffix(path, "/content") {
+	if strings.HasSuffix(path, "/content") &&
+		(strings.HasPrefix(path, "/v1/videos/") ||
+			strings.HasPrefix(path, "/v1/images/") ||
+			strings.HasPrefix(path, "/v1/audio/") ||
+			strings.HasPrefix(path, "/v1/music/")) {
 		return true
 	}
 	return strings.HasPrefix(path, "/v1/tasks/") &&
@@ -704,7 +1039,11 @@ func isTaskMediaFallbackLoop(rawURL, taskID string) bool {
 	if err != nil {
 		path = parsedURL.Path
 	}
-	if path == "/v1/videos/"+taskID+"/content" {
+	switch path {
+	case "/v1/videos/" + taskID + "/content",
+		"/v1/images/" + taskID + "/content",
+		"/v1/audio/" + taskID + "/content",
+		"/v1/music/" + taskID + "/content":
 		return true
 	}
 	artifactPrefix := "/v1/tasks/" + taskID + "/artifacts/"

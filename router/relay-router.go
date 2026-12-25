@@ -126,10 +126,8 @@ func SetRelayRouter(router *gin.Engine) {
 
 		// image related routes. /images/generations and /images/edits are
 		// host protocol endpoints (openai_image) registered by
-		// SetTaskPluginProtocolRouter; unclaimed models fall back to Relay.
-		httpRouter.POST("/edits", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAIImage)
-		})
+		// SetTaskPluginProtocolRouter; unclaimed models fall back to RelayAsyncImage.
+		httpRouter.POST("/edits", controller.RelayAsyncImage)
 
 		// embedding related routes
 		httpRouter.POST("/embeddings", func(c *gin.Context) {
@@ -139,13 +137,9 @@ func SetRelayRouter(router *gin.Engine) {
 		// audio related routes. /audio/speech and /audio/generations are host
 		// protocol endpoints (openai_audio) registered by
 		// SetTaskPluginProtocolRouter; unclaimed /audio/speech models fall back
-		// to Relay(RelayFormatOpenAIAudio).
-		httpRouter.POST("/audio/transcriptions", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAIAudio)
-		})
-		httpRouter.POST("/audio/translations", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAIAudio)
-		})
+		// to RelayAsyncAudio.
+		httpRouter.POST("/audio/transcriptions", controller.RelayAsyncAudio)
+		httpRouter.POST("/audio/translations", controller.RelayAsyncAudio)
 
 		// rerank related routes
 		httpRouter.POST("/rerank", func(c *gin.Context) {

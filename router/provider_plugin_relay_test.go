@@ -199,15 +199,32 @@ func TestDoubaoAudioGenerationThroughGateway(t *testing.T) {
 	require.Equal(t, http.StatusOK, got.status, got.body)
 	var unified map[string]any
 	require.NoError(t, common.UnmarshalJsonStr(got.body, &unified))
-	assert.Equal(t, "audio.generation", unified["object"])
+	assert.Equal(t, "audio", unified["object"])
 	assert.Equal(t, audioModel, unified["model"])
-	assert.NotEmpty(t, unified["id"])
-	data, ok := unified["data"].([]any)
+	assert.Equal(t, "completed", unified["status"])
+	taskID, _ := unified["id"].(string)
+	require.NotEmpty(t, taskID)
+
+	pollReq, err := http.NewRequest(http.MethodGet, h.gateway.URL+"/v1/audio/"+taskID, nil)
+	require.NoError(t, err)
+	pollReq.Header.Set("Authorization", "Bearer "+relayTestToken)
+	pollHTTPResp, err := http.DefaultClient.Do(pollReq)
+	require.NoError(t, err)
+	defer pollHTTPResp.Body.Close()
+	pollBody, err := io.ReadAll(pollHTTPResp.Body)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, pollHTTPResp.StatusCode, string(pollBody))
+	var polled map[string]any
+	require.NoError(t, common.Unmarshal(pollBody, &polled))
+	assert.Equal(t, "audio", polled["object"])
+	assert.Equal(t, "completed", polled["status"])
+	data, ok := polled["data"].([]any)
 	require.True(t, ok)
 	require.Len(t, data, 1)
 	entry, ok := data[0].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "https://cdn.example/audio.wav", entry["url"])
+	assert.Equal(t, "/v1/audio/"+taskID+"/content?index=0", entry["audio_url"])
+	assert.NotContains(t, entry, "url")
 	assert.Equal(t, "wav", entry["format"])
 	assert.Equal(t, "speaker", entry["type"])
 	assert.Equal(t, common.QuotaRound(1.25*0.01*common.QuotaPerUnit), got.quota)
@@ -287,6 +304,107 @@ func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayO
 	outcome.quota = before.RemainQuota - after.RemainQuota
 	_ = model.LOG_DB.Where("id > ? AND type = ?", lastLog, model.LogTypeConsume).Order("id DESC").First(&outcome.log).Error
 	return outcome
+}
+
+type asyncMediaOutcome struct {
+	createStatus  int
+	createBody    string
+	taskID        string
+	pollStatus    int
+	pollBody      string
+	taskStatus    string
+	contentStatus int
+	contentHeader http.Header
+	contentBody   []byte
+	quota         int
+	log           model.Log
+}
+
+func (o asyncMediaOutcome) billing() relayOutcome {
+	return relayOutcome{quota: o.quota, log: o.log}
+}
+
+func (h *relayHarness) getWithAuth(t *testing.T, path string) (int, http.Header, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, h.gateway.URL+path, nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+relayTestToken)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, resp.Header, body
+}
+
+func (h *relayHarness) sendAsyncMedia(t *testing.T, postPath, pollBasePath, contentType, body string) asyncMediaOutcome {
+	t.Helper()
+	var before model.Token
+	require.NoError(t, model.DB.First(&before, h.tokenID).Error)
+	var lastLog int
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Select("COALESCE(MAX(id), 0)").Scan(&lastLog).Error)
+
+	request, err := http.NewRequest(http.MethodPost, h.gateway.URL+postPath, strings.NewReader(body))
+	require.NoError(t, err)
+	request.Header.Set("Authorization", "Bearer "+relayTestToken)
+	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("X-Client-Trace", "trace-1")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	received, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	require.NoError(t, err)
+
+	outcome := asyncMediaOutcome{
+		createStatus: response.StatusCode,
+		createBody:   string(received),
+	}
+	require.Equal(t, http.StatusOK, outcome.createStatus, outcome.createBody)
+	var created struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(received, &created), outcome.createBody)
+	require.NotEmpty(t, created.ID, outcome.createBody)
+	outcome.taskID = created.ID
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status, _, pollBytes := h.getWithAuth(t, pollBasePath+outcome.taskID)
+		outcome.pollStatus = status
+		outcome.pollBody = string(pollBytes)
+		require.Equal(t, http.StatusOK, status, outcome.pollBody)
+		var polled struct {
+			Status string `json:"status"`
+		}
+		require.NoError(t, json.Unmarshal(pollBytes, &polled), outcome.pollBody)
+		outcome.taskStatus = polled.Status
+		if polled.Status == "completed" || polled.Status == "failed" {
+			break
+		}
+		require.True(t, time.Now().Before(deadline), "async task %s timed out in status %q: %s", outcome.taskID, polled.Status, outcome.pollBody)
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	if outcome.taskStatus == "completed" {
+		status, header, contentBytes := h.getWithAuth(t, pollBasePath+outcome.taskID+"/content?index=0")
+		outcome.contentStatus = status
+		outcome.contentHeader = header
+		outcome.contentBody = contentBytes
+	}
+
+	h.waitIdle(t)
+	var after model.Token
+	require.NoError(t, model.DB.First(&after, h.tokenID).Error)
+	outcome.quota = before.RemainQuota - after.RemainQuota
+	_ = model.LOG_DB.Where("id > ? AND type = ?", lastLog, model.LogTypeConsume).Order("id DESC").First(&outcome.log).Error
+	return outcome
+}
+
+var asyncTimestampFields = regexp.MustCompile(`"(created_at|completed_at)":\d+`)
+
+func normalizeAsyncMediaPollBody(body, taskID string) string {
+	replaced := strings.ReplaceAll(body, taskID, "<task_id>")
+	return asyncTimestampFields.ReplaceAllString(replaced, `"$1":0`)
 }
 
 func registerRelayPlugin(t *testing.T, source string) *jsplugin.LoadedPlugin {
@@ -1646,7 +1764,6 @@ func TestPluginConverterEndpointsBillLikeAdvancedCustom(t *testing.T) {
 		"alpha search": {path: "/v1/alpha/search", body: `{"model":"` + relayTestModel + `","query":"weather"}`, standard: `{"results":[{"title":"Weather","url":"https://w.example"}]}`},
 		"deepseek tools search": {path: "/v1/tools/search", body: `{"query":"weather"}`, model: constant.DeepSeekSearchModel,
 			standard: `{"results":[{"title":"Weather","url":"https://w.example"}]}`},
-		"speech stream": {path: "/v1/audio/speech", body: `{"model":"` + relayTestModel + `","input":"hello there","voice":"alloy","stream_format":"sse"}`, standard: speech, stream: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			harness := newRelayHarness(t)
@@ -1668,6 +1785,32 @@ func TestPluginConverterEndpointsBillLikeAdvancedCustom(t *testing.T) {
 					reply = vendor
 				}
 				_, _ = io.WriteString(w, reply)
+			}
+			if tc.path == "/v1/images/generations" {
+				runAsync := func(channel *model.Channel) (capturedRequest, asyncMediaOutcome) {
+					harness.install(t, channel)
+					harness.upstream.reset()
+					outcome := harness.sendAsyncMedia(t, tc.path, "/v1/images/", "application/json", tc.body)
+					require.Equal(t, "completed", outcome.taskStatus, outcome.pollBody)
+					requests := harness.upstream.captured()
+					require.Len(t, requests, 1)
+					return requests[0], outcome
+				}
+				wantRequest, want := runAsync(advanced)
+				gotRequest, got := runAsync(provider)
+				var converted struct {
+					Input  json.RawMessage `json:"input"`
+					Stream bool            `json:"stream"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(gotRequest.Body), &converted))
+				assert.JSONEq(t, wantRequest.Body, string(converted.Input), "convertRequest gets the body the native route sends")
+				assert.Equal(t, tc.stream, converted.Stream)
+				assert.JSONEq(t, normalizeAsyncMediaPollBody(want.pollBody, want.taskID), normalizeAsyncMediaPollBody(got.pollBody, got.taskID))
+				if !tc.unbilled {
+					assert.Positive(t, want.quota)
+				}
+				assertBilledAlike(t, want.billing(), got.billing())
+				return
 			}
 			run := func(channel *model.Channel) (capturedRequest, relayOutcome) {
 				harness.install(t, channel)
@@ -1697,6 +1840,15 @@ func TestPluginConverterEndpointsBillLikeAdvancedCustom(t *testing.T) {
 			assertBilledAlike(t, want, got)
 		})
 	}
+	t.Run("speech stream rejected synchronously", func(t *testing.T) {
+		harness := newRelayHarness(t)
+		provider, _ := harness.pluginAndAdvancedCustom(t, "relay-endpoints", wrappingConverters, "/v1/audio/speech")
+		harness.install(t, provider)
+		outcome := harness.post(t, "/v1/audio/speech", `{"model":"`+relayTestModel+`","input":"hello there","voice":"alloy","stream_format":"sse"}`)
+		require.Equal(t, http.StatusBadRequest, outcome.status, outcome.body)
+		assert.Contains(t, outcome.body, "stream_not_supported")
+		assert.Zero(t, outcome.quota)
+	})
 }
 
 // speechConverters connect a speech vendor that answers with audio as hex or
@@ -1741,21 +1893,23 @@ func TestPluginConverterBinaryReplies(t *testing.T) {
 				_, _ = w.Write(audio)
 			}
 			harness.install(t, advanced)
-			want := harness.post(t, "/v1/audio/speech", speechBody)
+			want := harness.sendAsyncMedia(t, "/v1/audio/speech", "/v1/audio/", "application/json", speechBody)
+			require.Equal(t, "completed", want.taskStatus, want.pollBody)
 			harness.install(t, provider)
 			harness.upstream.reset()
 
-			got := harness.post(t, "/v1/audio/speech", speechBody)
+			got := harness.sendAsyncMedia(t, "/v1/audio/speech", "/v1/audio/", "application/json", speechBody)
 
-			require.Equal(t, http.StatusOK, got.status, got.body)
-			assert.Equal(t, audio, []byte(got.body))
-			assert.Equal(t, "audio/mpeg", got.header.Get("Content-Type"))
+			require.Equal(t, "completed", got.taskStatus, got.pollBody)
+			require.Equal(t, http.StatusOK, got.contentStatus, string(got.contentBody))
+			assert.Equal(t, audio, got.contentBody)
+			assert.Equal(t, "audio/mpeg", got.contentHeader.Get("Content-Type"))
 			requests := harness.upstream.captured()
 			require.Len(t, requests, 1)
 			assert.JSONEq(t, `{"text":"hello there","model":"`+relayTestModel+`"}`, requests[0].Body)
-			assert.Equal(t, audio, []byte(want.body))
+			assert.Equal(t, audio, want.contentBody)
 			assert.Positive(t, got.quota)
-			assertBilledAlike(t, want, got)
+			assertBilledAlike(t, want.billing(), got.billing())
 		})
 	}
 }
@@ -1845,11 +1999,12 @@ func TestPluginConverterMultipartRequests(t *testing.T) {
 	provider, advanced := harness.pluginAndAdvancedCustom(t, "relay-forms", formConverters, "/v1/audio/transcriptions", "/v1/images/edits")
 	harness.upstream.respond = transcriptionVendor
 	harness.install(t, advanced)
-	want := map[string]relayOutcome{}
+	want := map[string]asyncMediaOutcome{}
 	for _, format := range []string{"json", "text"} {
 		contentType, body := transcription("form", format)
-		want[format] = harness.send(t, "/v1/audio/transcriptions", contentType, body)
-		require.Equal(t, http.StatusOK, want[format].status, want[format].body)
+		want[format] = harness.sendAsyncMedia(t, "/v1/audio/transcriptions", "/v1/audio/", contentType, body)
+		require.Equal(t, "completed", want[format].taskStatus, want[format].pollBody)
+		require.Equal(t, http.StatusOK, want[format].contentStatus, string(want[format].contentBody))
 	}
 	assert.Positive(t, want["json"].quota, "settled on the usage of the reply")
 	harness.install(t, provider)
@@ -1894,22 +2049,23 @@ func TestPluginConverterMultipartRequests(t *testing.T) {
 			harness.upstream.reset()
 
 			contentType, body := transcription(tc.shape, tc.format)
-			got := harness.send(t, "/v1/audio/transcriptions", contentType, body)
+			got := harness.sendAsyncMedia(t, "/v1/audio/transcriptions", "/v1/audio/", contentType, body)
 
-			require.Equal(t, http.StatusOK, got.status, got.body)
+			require.Equal(t, "completed", got.taskStatus, got.pollBody)
+			require.Equal(t, http.StatusOK, got.contentStatus, string(got.contentBody))
 			requests := harness.upstream.captured()
 			require.Len(t, requests, 1)
 			if tc.sent != nil {
 				tc.sent(t, requests[0])
 			}
 			if tc.reply == "" {
-				assert.JSONEq(t, want[tc.format].body, got.body)
-				assert.Equal(t, "application/json", got.header.Get("Content-Type"))
+				assert.JSONEq(t, string(want[tc.format].contentBody), string(got.contentBody))
+				assert.Equal(t, "application/json", got.contentHeader.Get("Content-Type"))
 			} else {
-				assert.Equal(t, tc.reply, got.body)
-				assert.Equal(t, tc.replyType, got.header.Get("Content-Type"))
+				assert.Equal(t, tc.reply, string(got.contentBody))
+				assert.Equal(t, tc.replyType, got.contentHeader.Get("Content-Type"))
 			}
-			assertBilledAlike(t, want[tc.format], got)
+			assertBilledAlike(t, want[tc.format].billing(), got.billing())
 		})
 	}
 
@@ -1928,21 +2084,23 @@ func TestPluginConverterMultipartRequests(t *testing.T) {
 			_, _ = io.WriteString(w, `{"images":["aW1n"]}`)
 		}
 		harness.install(t, advanced)
-		want := harness.send(t, "/v1/images/edits", contentType, body)
-		require.Equal(t, http.StatusOK, want.status, want.body)
+		want := harness.sendAsyncMedia(t, "/v1/images/edits", "/v1/images/", contentType, body)
+		require.Equal(t, "completed", want.taskStatus, want.pollBody)
 		harness.install(t, provider)
 		harness.upstream.reset()
 
-		got := harness.send(t, "/v1/images/edits", contentType, body)
+		got := harness.sendAsyncMedia(t, "/v1/images/edits", "/v1/images/", contentType, body)
 
-		require.Equal(t, http.StatusOK, got.status, got.body)
+		require.Equal(t, "completed", got.taskStatus, got.pollBody)
+		require.Equal(t, http.StatusOK, got.contentStatus, string(got.contentBody))
+		assert.Equal(t, "img", string(got.contentBody))
 		requests := harness.upstream.captured()
 		require.Len(t, requests, 1)
 		assert.Equal(t, `{"prompt":"a hat","model":"`+relayTestModel+`","images":["data:image/png;base64,`+
 			base64.StdEncoding.EncodeToString(images[0].content)+`","`+base64.StdEncoding.EncodeToString(images[1].content)+`"]}`, requests[0].Body)
-		assert.Equal(t, normalizedReply(want.body), normalizedReply(got.body))
+		assert.JSONEq(t, normalizeAsyncMediaPollBody(want.pollBody, want.taskID), normalizeAsyncMediaPollBody(got.pollBody, got.taskID))
 		assert.Positive(t, got.quota)
-		assertBilledAlike(t, want, got)
+		assertBilledAlike(t, want.billing(), got.billing())
 	})
 }
 
@@ -1963,13 +2121,13 @@ func TestPluginConverterRequestFailures(t *testing.T) {
 			harness.upstream.reset()
 			contentType, body := multipartRequest(t, map[string]string{"model": relayTestModel, "shape": name}, speechFile)
 
-			outcome := harness.send(t, "/v1/audio/transcriptions", contentType, body)
+			outcome := harness.sendAsyncMedia(t, "/v1/audio/transcriptions", "/v1/audio/", contentType, body)
 
-			assert.GreaterOrEqual(t, outcome.status, http.StatusBadRequest, outcome.body)
+			assert.Equal(t, "failed", outcome.taskStatus, outcome.pollBody)
 			var reply struct {
 				Error struct{ Message string } `json:"error"`
 			}
-			require.NoError(t, json.Unmarshal([]byte(outcome.body), &reply))
+			require.NoError(t, json.Unmarshal([]byte(outcome.pollBody), &reply))
 			assert.Contains(t, reply.Error.Message, message)
 			assert.Empty(t, harness.upstream.captured())
 			assert.Zero(t, outcome.quota)
@@ -2019,9 +2177,9 @@ export function signRequest(ctx, req) { return {headers: {"X-Body-Sha256": req.b
 	harness.install(t, harness.pluginChannel("relay-form-sign", credentialFor(t, "relay-form-sign", 0)))
 	contentType, body := multipartRequest(t, map[string]string{"model": relayTestModel, "shape": "base64"}, speechFile)
 
-	outcome := harness.send(t, "/v1/audio/transcriptions", contentType, body)
+	outcome := harness.sendAsyncMedia(t, "/v1/audio/transcriptions", "/v1/audio/", contentType, body)
 
-	require.Equal(t, http.StatusOK, outcome.status, outcome.body)
+	require.Equal(t, "completed", outcome.taskStatus, outcome.pollBody)
 	var sent []capturedRequest
 	for _, request := range harness.upstream.captured() {
 		if strings.HasPrefix(request.URL, "/vendor/asr") {

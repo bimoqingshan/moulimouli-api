@@ -44,6 +44,8 @@ export interface PublicDesktopDownloads {
   macX64: string
   winX64: string
   linuxAppImage: string
+  androidApk?: string
+  iosIpa?: string
 }
 
 export interface PublicDesktopProductConfig {
@@ -89,6 +91,8 @@ export const DEFAULT_PUBLIC_PRODUCTS_CONFIG: PublicProductsConfig = {
       macX64: '',
       winX64: '',
       linuxAppImage: '',
+      androidApk: '',
+      iosIpa: '',
     },
     highlights: [
       'One-click browser OAuth PKCE sign-in with zero plaintext token leaks',

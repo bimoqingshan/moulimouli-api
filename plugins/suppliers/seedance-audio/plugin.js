@@ -7,7 +7,7 @@ export const meta = {
     en: "Seedance async audio generation via unified Audio API",
     zh: "Seedance 异步音频生成统一协议适配",
   },
-  version: "1.0.0",
+  version: "1.0.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://api.seedance.nz",
   models: ["doubao-seed-audio-1.0"],
@@ -196,6 +196,26 @@ export function parseTaskResult(ctx, body) {
 
 export function extractUsageOnComplete() {
   return { count: 1 };
+}
+
+export function listArtifacts(task) {
+  if (task.status !== "SUCCESS") return [];
+  return extractAudioURLs(task.data).map(function (_, index) {
+    return { key: "audio-" + index, type: "audio", mimeType: "audio/wav" };
+  });
+}
+
+export function buildContentRequest(ctx) {
+  const urls = extractAudioURLs(ctx.data);
+  const match = /^audio-(\d+)$/.exec(String(ctx.artifactKey || ""));
+  if (!match) throw new Error("artifact_not_found");
+  const index = Number(match[1]);
+  if (!Number.isInteger(index) || index < 0 || index >= urls.length) throw new Error("artifact_not_found");
+  return {
+    url: urls[index],
+    method: ctx.clientRequest.method,
+    credentialless: true,
+  };
 }
 
 export const protocols = {

@@ -936,6 +936,35 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 			})
 			return
 		}
+		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && (pinned.Protocol == pluginruntime.ProtocolOpenAIImage || pinned.Protocol == pluginruntime.ProtocolOpenAIAudio) {
+			objectName := "image"
+			if pinned.Protocol == pluginruntime.ProtocolOpenAIAudio {
+				objectName = "audio"
+			}
+			diagnostics.present(outcome.Task, pinned.Protocol+"_create")
+			host := outcome.Task.ToOpenAIVideo()
+			createdAt := host.CreatedAt
+			if createdAt == 0 {
+				createdAt = outcome.Task.SubmitTime
+			}
+			modelName := strings.TrimSpace(host.Model)
+			if modelName == "" {
+				modelName = outcome.RelayInfo.OriginModelName
+			}
+			resp := map[string]any{
+				"id":         host.ID,
+				"object":     objectName,
+				"model":      modelName,
+				"status":     host.Status,
+				"progress":   host.Progress,
+				"created_at": createdAt,
+			}
+			if host.CompletedAt != 0 {
+				resp["completed_at"] = host.CompletedAt
+			}
+			c.JSON(http.StatusOK, resp)
+			return
+		}
 	}
 	createdAt := outcome.Task.CreatedAt
 	if createdAt == 0 {

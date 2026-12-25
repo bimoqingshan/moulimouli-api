@@ -98,11 +98,7 @@ type PinnedEndpoint struct {
 // result inline and omits its task data from storage.
 func DiscardsImmediateResult(c *gin.Context) bool {
 	route, _ := common.GetContextKeyType[PinnedRoute](c, ContextKeyPinnedRoute)
-	if route.Route.RetainResult != nil && !*route.Route.RetainResult {
-		return true
-	}
-	endpoint, _ := common.GetContextKeyType[PinnedEndpoint](c, ContextKeyPinnedEndpoint)
-	return endpoint.Protocol == ProtocolOpenAIImage || endpoint.Protocol == ProtocolOpenAIAudio
+	return route.Route.RetainResult != nil && !*route.Route.RetainResult
 }
 
 // RoutingGeneration is an immutable, request-pinnable view of all effective

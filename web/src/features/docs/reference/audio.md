@@ -1,8 +1,23 @@
 # 统一音频 API（Audio）
 
-音频能力对外统一为以下标准接口，异步任务由网关内部自动轮询完成。
+所有音频能力（音频生成、语音合成、语音转写、语音翻译）统一通过以下异步任务协议接入：创建任务 → 轮询状态 → 下载产物内容。
 
-## 1. 音频生成（统一 JSON）
+## 1. 创建任务
+
+以下四个提交端点均返回统一的异步任务对象（HTTP `200` 仅代表已受理，不支持 `stream_format: "sse"`）：
+
+```json
+{
+  "id": "task_01j...",
+  "object": "audio",
+  "model": "your-audio-model",
+  "status": "queued",
+  "progress": 0,
+  "created_at": 1760000000
+}
+```
+
+### 音频生成
 
 `POST /v1/audio/generations` · `Content-Type: application/json` · `Authorization: Bearer $API_KEY`
 
@@ -10,10 +25,10 @@
 curl --fail-with-body "$BASE_URL/v1/audio/generations" \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"model":"your-audio-model","prompt":"雨声渐缓，远处传来温暖的钢琴旋律","format":"wav","sample_rate":44100,"response_format":"url"}'
+  -d '{"model":"your-audio-model","prompt":"雨声渐缓，远处传来温暖的钢琴旋律","format":"wav","sample_rate":44100}'
 ```
 
-### 请求字段
+#### 请求字段
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -29,45 +44,22 @@ curl --fail-with-body "$BASE_URL/v1/audio/generations" \
 | `reference_images` | string[] / object[] | 否 | 参考图片 URL 或 Data URL（依模型互斥规则）。 |
 | `reference_video` | string / string[] | 否 | 参考或翻配视频 URL（依模型支持）。 |
 | `mode` | enum | 否 | 任务模式：`generate`（默认）、`separate_audio`（分轨）、`dub_video`（视频翻配）。 |
-| `response_format` | enum | 否 | `url`（默认）或 `b64_json`（网关自动内联 Base64）。 |
 | `watermark` | boolean | 否 | 是否添加水印。 |
 
-### 统一响应结构
+### 语音合成（TTS）
 
-```json
-{
-  "id": "task_01j...",
-  "object": "audio.generation",
-  "model": "your-audio-model",
-  "created_at": 1760000000,
-  "data": [
-    {
-      "url": "https://cdn.example.com/output.wav",
-      "format": "wav",
-      "type": "composite"
-    }
-  ],
-  "usage": {
-    "duration_ms": 12500
-  }
-}
-```
-
-## 2. 语音合成（OpenAI SDK 兼容 · 二进制音频流）
-
-`POST /v1/audio/speech` · `Content-Type: application/json` · 成功直接返回音频字节流（非 JSON）。
+`POST /v1/audio/speech` · `Content-Type: application/json` · `Authorization: Bearer $API_KEY`
 
 ```bash
 curl --fail-with-body "$BASE_URL/v1/audio/speech" \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"model":"tts-1","input":"Good morning. The meeting starts in five minutes.","voice":"alloy","response_format":"mp3","speed":1}' \
-  --output speech.mp3
+  -d '{"model":"tts-1","input":"Good morning. The meeting starts in five minutes.","voice":"alloy","response_format":"mp3","speed":1}'
 ```
 
-## 3. 语音转写（STT）
+### 语音转写（STT）
 
-`POST /v1/audio/transcriptions` · `multipart/form-data`
+`POST /v1/audio/transcriptions` · `multipart/form-data` · `Authorization: Bearer $API_KEY`
 
 ```bash
 curl --fail-with-body "$BASE_URL/v1/audio/transcriptions" \
@@ -79,9 +71,9 @@ curl --fail-with-body "$BASE_URL/v1/audio/transcriptions" \
   -F 'timestamp_granularities[]=segment'
 ```
 
-## 4. 语音翻译
+### 语音翻译
 
-`POST /v1/audio/translations` · `multipart/form-data`
+`POST /v1/audio/translations` · `multipart/form-data` · `Authorization: Bearer $API_KEY`
 
 ```bash
 curl --fail-with-body "$BASE_URL/v1/audio/translations" \
@@ -90,3 +82,69 @@ curl --fail-with-body "$BASE_URL/v1/audio/translations" \
   -F model=whisper-1 \
   -F response_format=json
 ```
+
+## 2. 查询任务状态
+
+`GET /v1/audio/{id}` · `Authorization: Bearer $API_KEY`
+
+```bash
+curl --fail-with-body "$BASE_URL/v1/audio/$AUDIO_ID" \
+  -H "Authorization: Bearer $API_KEY"
+```
+
+统一状态枚举：`queued`、`in_progress`、`completed`、`failed`。
+
+- **音频生成 / 语音合成**完成后返回 `data[]` 音轨列表：
+
+```json
+{
+  "id": "task_01j...",
+  "object": "audio",
+  "model": "your-audio-model",
+  "status": "completed",
+  "progress": 100,
+  "created_at": 1760000000,
+  "completed_at": 1760000012,
+  "data": [
+    {
+      "index": 0,
+      "audio_url": "/v1/audio/task_01j.../content?index=0",
+      "format": "wav"
+    }
+  ]
+}
+```
+
+- **语音转写 / 语音翻译**完成后返回 `text`、原始结构化结果 `result`（JSON 响应时）与 `content_url`：
+
+```json
+{
+  "id": "task_01j...",
+  "object": "audio",
+  "model": "whisper-1",
+  "status": "completed",
+  "progress": 100,
+  "created_at": 1760000000,
+  "completed_at": 1760000008,
+  "text": "Good morning, everyone.",
+  "result": {
+    "text": "Good morning, everyone."
+  },
+  "content_url": "/v1/audio/task_01j.../content"
+}
+```
+
+失败时检查 `error.code` 与 `error.message`。
+
+## 3. 下载产物内容
+
+任务状态变为 `completed` 后，携带同一网关密钥请求代理端点下载对应音频字节流或转写结果（默认 `index=0`）：
+
+```bash
+curl --fail-with-body -L "$BASE_URL/v1/audio/$AUDIO_ID/content?index=0" \
+  -H "Authorization: Bearer $API_KEY" \
+  -o output.mp3
+```
+
+- 多音轨任务请按 `data[].index` 遍历下载。
+- 网关自动完成鉴权、跳转与字节流代理；请按任务耗时做退避轮询，不要高频轮询或因连接超时盲目重复创建任务。

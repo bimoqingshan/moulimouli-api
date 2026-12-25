@@ -5,6 +5,8 @@ type TaskPlatform string
 const (
 	TaskPlatformSuno       TaskPlatform = "suno"
 	TaskPlatformMidjourney              = "mj"
+	TaskPlatformAsyncImage TaskPlatform = "relay_image"
+	TaskPlatformAsyncAudio TaskPlatform = "relay_audio"
 )
 
 const (

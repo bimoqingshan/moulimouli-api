@@ -475,12 +475,14 @@ func noteTaskQuotaClamp(info *relaycommon.RelayInfo, clamp *common.QuotaClamp) {
 var fetchRespBuilders = map[int]func(c *gin.Context) (respBody []byte, taskResp *dto.TaskError){
 	relayconstant.RelayModeVideoFetchByID: videoFetchByIDRespBodyBuilder,
 	relayconstant.RelayModeMusicFetchByID: musicFetchByIDRespBodyBuilder,
+	relayconstant.RelayModeImageFetchByID: imageFetchByIDRespBodyBuilder,
+	relayconstant.RelayModeAudioFetchByID: audioFetchByIDRespBodyBuilder,
 }
 
 func RelayTaskFetch(c *gin.Context, relayMode int) (taskResp *dto.TaskError) {
 	respBuilder, ok := fetchRespBuilders[relayMode]
 	if !ok {
-		taskResp = service.TaskErrorWrapperLocal(errors.New("invalid_relay_mode"), "invalid_relay_mode", http.StatusBadRequest)
+		return service.TaskErrorWrapperLocal(errors.New("invalid_relay_mode"), "invalid_relay_mode", http.StatusBadRequest)
 	}
 
 	respBody, taskErr := respBuilder(c)
@@ -588,6 +590,94 @@ func musicFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 		return
 	}
 	respBody = openAIMusicData
+	return
+}
+
+func imageFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *dto.TaskError) {
+	taskId := c.Param("task_id")
+	if taskId == "" {
+		taskId = c.GetString("task_id")
+	}
+	userId := c.GetInt("id")
+
+	originTask, exist, err := model.GetByTaskId(userId, taskId)
+	if err != nil {
+		taskResp = service.TaskErrorWrapper(err, "get_task_failed", http.StatusInternalServerError)
+		return
+	}
+	if !exist || !originTask.ResultRetrievable() {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	if originTask.Platform == constant.TaskPlatformAsyncAudio {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	if originTask.Platform == constant.TaskPlatformAsyncImage {
+		respBody, err = ConvertAsyncRelayImageTask(originTask)
+		if err != nil {
+			taskResp = service.TaskErrorWrapper(err, "convert_to_openai_image_failed", http.StatusInternalServerError)
+		}
+		return
+	}
+	adaptor := GetTaskAdaptor(originTask.Platform)
+	if adaptor == nil {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	converter, ok := adaptor.(channel.OpenAIImageConverter)
+	if !ok {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	respBody, err = converter.ConvertToOpenAIImage(originTask)
+	if err != nil {
+		taskResp = service.TaskErrorWrapper(err, "convert_to_openai_image_failed", http.StatusInternalServerError)
+	}
+	return
+}
+
+func audioFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *dto.TaskError) {
+	taskId := c.Param("task_id")
+	if taskId == "" {
+		taskId = c.GetString("task_id")
+	}
+	userId := c.GetInt("id")
+
+	originTask, exist, err := model.GetByTaskId(userId, taskId)
+	if err != nil {
+		taskResp = service.TaskErrorWrapper(err, "get_task_failed", http.StatusInternalServerError)
+		return
+	}
+	if !exist || !originTask.ResultRetrievable() {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	if originTask.Platform == constant.TaskPlatformAsyncImage {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	if originTask.Platform == constant.TaskPlatformAsyncAudio {
+		respBody, err = ConvertAsyncRelayAudioTask(originTask)
+		if err != nil {
+			taskResp = service.TaskErrorWrapper(err, "convert_to_openai_audio_failed", http.StatusInternalServerError)
+		}
+		return
+	}
+	adaptor := GetTaskAdaptor(originTask.Platform)
+	if adaptor == nil {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	converter, ok := adaptor.(channel.OpenAIAudioConverter)
+	if !ok {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusNotFound)
+		return
+	}
+	respBody, err = converter.ConvertToOpenAIAudio(originTask)
+	if err != nil {
+		taskResp = service.TaskErrorWrapper(err, "convert_to_openai_audio_failed", http.StatusInternalServerError)
+	}
 	return
 }
 

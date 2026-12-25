@@ -578,4 +578,85 @@ func TestUnifiedImageLayerDecomposition(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []any{layerItem}, renderedRaw.(map[string]any)["data"])
 	})
+
+	t.Run("image and audio plugins expose listArtifacts and buildContentRequest", func(t *testing.T) {
+		for _, tc := range []struct {
+			key      string
+			data     map[string]any
+			wantKey  string
+			wantType string
+			wantURL  string
+		}{
+			{
+				key:      "cangyuan-image",
+				data:     map[string]any{"data": []any{map[string]any{"url": "https://cdn.example/img.png"}}},
+				wantKey:  "image-0",
+				wantType: "image",
+				wantURL:  "https://cdn.example/img.png",
+			},
+			{
+				key:      "seedance-audio",
+				data:     map[string]any{"audio_urls": []any{"https://cdn.example/a.wav"}},
+				wantKey:  "audio-0",
+				wantType: "audio",
+				wantURL:  "https://cdn.example/a.wav",
+			},
+			{
+				key:      "doubao-tts",
+				data:     map[string]any{"url": "https://cdn.example/tts.mp3", "_format": "mp3"},
+				wantKey:  "audio-0",
+				wantType: "audio",
+				wantURL:  "https://cdn.example/tts.mp3",
+			},
+		} {
+			t.Run(tc.key, func(t *testing.T) {
+				plugin := loadSupplierPlugin(t, tc.key)
+				artifacts, err := plugin.CallListArtifacts(t.Context(), map[string]any{
+					"taskId": "task_1", "status": "SUCCESS", "data": tc.data,
+				})
+				require.NoError(t, err)
+				require.Len(t, artifacts, 1)
+				assert.Equal(t, tc.wantKey, artifacts[0].Key)
+				assert.Equal(t, tc.wantType, artifacts[0].Type)
+
+				desc, err := plugin.CallRequestDescriptor(t.Context(), "buildContentRequest", map[string]any{
+					"artifactKey": tc.wantKey, "data": tc.data, "clientRequest": map[string]any{"method": "GET"},
+				})
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantURL, desc.URL)
+				assert.True(t, desc.Credentialless)
+			})
+		}
+
+		// doubao-tts inline base64 yields no external artifact (served via render fallback).
+		tts := loadSupplierPlugin(t, "doubao-tts")
+		artifacts, err := tts.CallListArtifacts(t.Context(), map[string]any{
+			"taskId": "task_2", "status": "SUCCESS", "data": map[string]any{"audio": "QUJD", "_format": "mp3"},
+		})
+		require.NoError(t, err)
+		assert.Empty(t, artifacts)
+
+		// Built-in doubao plugin projects audio artifacts for seed-audio tasks.
+		doubaoRaw, err := os.ReadFile(filepath.Join("tasks", "doubao", "plugin.js"))
+		require.NoError(t, err)
+		doubaoPlugin, err := jsplugin.CompilePlugin(string(doubaoRaw), jsplugin.Options{Key: "doubao"})
+		require.NoError(t, err)
+		audioData := map[string]any{
+			"output_format": "wav",
+			"content":       map[string]any{"audios": []any{map[string]any{"url": "https://cdn.example/doubao.wav"}}},
+		}
+		audioArtifacts, err := doubaoPlugin.CallListArtifacts(t.Context(), map[string]any{
+			"taskId": "task_3", "status": "SUCCESS", "action": "generate_audio", "data": audioData,
+		})
+		require.NoError(t, err)
+		require.Len(t, audioArtifacts, 1)
+		assert.Equal(t, "audio-0", audioArtifacts[0].Key)
+		assert.Equal(t, "audio", audioArtifacts[0].Type)
+		audioDesc, err := doubaoPlugin.CallRequestDescriptor(t.Context(), "buildContentRequest", map[string]any{
+			"artifactKey": "audio-0", "action": "generate_audio", "data": audioData, "clientRequest": map[string]any{"method": "GET"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "https://cdn.example/doubao.wav", audioDesc.URL)
+		assert.True(t, audioDesc.Credentialless)
+	})
 }
