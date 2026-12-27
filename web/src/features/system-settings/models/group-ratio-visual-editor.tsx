@@ -82,7 +82,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
-  isMemberGroup,
   isRouteGroup,
   memberGroupLabel,
 } from '@/lib/member-group'
@@ -100,6 +99,7 @@ type GroupRatioVisualEditorProps = {
   section: GroupSettingsSection
   onSectionChange: (section: GroupSettingsSection) => void
   defaultUseAutoGroupField: ReactNode
+  defaultRoutingStrategyField?: ReactNode
   groupRatio: string
   topupGroupRatio: string
   userUsableGroups: string
@@ -193,13 +193,15 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
   for (const row of rows) {
     const name = row.name.trim()
     if (!name) continue
-    groupRatio[name] = normalizeRatio(row.ratio)
+    if (name !== 'auto') {
+      groupRatio[name] = normalizeRatio(row.ratio)
+      const topup = row.topupRatio.trim()
+      if (topup !== '' && Number.isFinite(Number(topup))) {
+        topupGroupRatio[name] = Number(topup)
+      }
+    }
     if (row.selectable) {
       userUsableGroups[name] = row.description
-    }
-    const topup = row.topupRatio.trim()
-    if (topup !== '' && Number.isFinite(Number(topup))) {
-      topupGroupRatio[name] = Number(topup)
     }
   }
 
@@ -279,6 +281,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   section,
   onSectionChange,
   defaultUseAutoGroupField,
+  defaultRoutingStrategyField,
   groupRatio,
   topupGroupRatio,
   userUsableGroups,
@@ -460,6 +463,12 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
             </div>
             <div className='bg-muted/20 flex min-w-0 flex-col gap-4 self-start rounded-lg border p-4'>
               {defaultUseAutoGroupField}
+              {defaultRoutingStrategyField && (
+                <>
+                  <Separator />
+                  {defaultRoutingStrategyField}
+                </>
+              )}
               <Separator />
               {maxTokenAutoGroupsField}
             </div>
@@ -672,7 +681,7 @@ function GroupPricingTable({
                 cell: (row) => (
                   <Input
                     value={memberGroupLabel(row.name, t)}
-                    readOnly={isMemberGroup(row.name)}
+                    readOnly={row.name === 'default' || row.name === 'auto'}
                     aria-label={t('Group name')}
                     onChange={(event) =>
                       updateRow(row._id, 'name', event.target.value)
@@ -685,36 +694,46 @@ function GroupPricingTable({
                 id: 'ratio',
                 header: t('Ratio'),
                 className: 'w-28',
-                cell: (row) => (
-                  <Input
-                    type='number'
-                    min={0}
-                    step={0.0001}
-                    value={row.ratio}
-                    aria-label={t('Ratio')}
-                    onChange={(event) =>
-                      updateRow(row._id, 'ratio', event.target.value)
-                    }
-                  />
-                ),
+                cell: (row) =>
+                  row.name === 'auto' ? (
+                    <span className='text-muted-foreground px-3 text-sm'>
+                      -
+                    </span>
+                  ) : (
+                    <Input
+                      type='number'
+                      min={0}
+                      step={0.0001}
+                      value={row.ratio}
+                      aria-label={t('Ratio')}
+                      onChange={(event) =>
+                        updateRow(row._id, 'ratio', event.target.value)
+                      }
+                    />
+                  ),
               },
               {
                 id: 'topup-ratio',
                 header: t('Top-up ratio'),
                 className: 'w-28',
-                cell: (row) => (
-                  <Input
-                    type='number'
-                    min={0}
-                    step={0.0001}
-                    value={row.topupRatio}
-                    aria-label={t('Top-up ratio')}
-                    placeholder={t('Not set')}
-                    onChange={(event) =>
-                      updateRow(row._id, 'topupRatio', event.target.value)
-                    }
-                  />
-                ),
+                cell: (row) =>
+                  row.name === 'auto' ? (
+                    <span className='text-muted-foreground px-3 text-sm'>
+                      -
+                    </span>
+                  ) : (
+                    <Input
+                      type='number'
+                      min={0}
+                      step={0.0001}
+                      value={row.topupRatio}
+                      aria-label={t('Top-up ratio')}
+                      placeholder={t('Not set')}
+                      onChange={(event) =>
+                        updateRow(row._id, 'topupRatio', event.target.value)
+                      }
+                    />
+                  ),
               },
               {
                 id: 'selectable',
@@ -723,7 +742,6 @@ function GroupPricingTable({
                 cell: (row) => (
                   <div className='flex justify-center'>
                     <Checkbox
-                      disabled={!isRouteGroup(row.name)}
                       checked={row.selectable}
                       onCheckedChange={(checked) =>
                         updateRow(row._id, 'selectable', checked === true)
@@ -772,7 +790,7 @@ function GroupPricingTable({
                     <Button
                       variant='ghost'
                       size='sm'
-                      disabled={isMemberGroup(row.name)}
+                      disabled={row.name === 'default'}
                       onClick={() => removeRow(row._id)}
                       aria-label={t('Delete')}
                     >

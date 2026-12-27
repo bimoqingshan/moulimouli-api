@@ -46,14 +46,29 @@ export function getGroupFallback(
   groups: GroupOption[],
   currentGroup: string
 ): string | null {
+  if (groups.length === 0) {
+    return null
+  }
+
+  const hasAuto = groups.some((group) => group.value === 'auto')
+  const routeGroupCount = groups.filter(
+    (group) => group.value !== 'auto'
+  ).length
+
+  if (hasAuto && routeGroupCount <= 1) {
+    return currentGroup === 'auto' ? null : 'auto'
+  }
+
   const hasCurrentGroup = groups.some((group) => group.value === currentGroup)
 
-  if (hasCurrentGroup || groups.length === 0) {
+  if (hasCurrentGroup) {
     return null
   }
 
   return (
-    groups.find((group) => group.value === 'default')?.value ?? groups[0].value
+    groups.find((group) => group.value === 'auto')?.value ??
+    groups.find((group) => group.value === 'default')?.value ??
+    groups[0].value
   )
 }
 

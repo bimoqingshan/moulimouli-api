@@ -17,6 +17,8 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/shopspring/decimal"
 )
 
 const ClientV1OptionTransferConfig = "ClientV1TransferConfig"
@@ -278,22 +280,46 @@ var clientV1BridgeHTTPClient = &http.Client{
 
 // ExecuteClientV1QuotaTransfer deducts quota from the user's main wallet and
 // delivers an HMAC-signed idempotent credit grant to the target product.
-func ExecuteClientV1QuotaTransfer(ctx context.Context, userID int, targetID string, usdAmount float64, issuer string) (*model.ClientV1QuotaTransfer, error) {
+// In CNY display mode, amount and target limits/rate are denominated in CNY yuan.
+func ExecuteClientV1QuotaTransfer(ctx context.Context, userID int, targetID string, amount float64, issuer string) (*model.ClientV1QuotaTransfer, error) {
 	target, err := FindEnabledClientV1TransferTarget(targetID)
 	if err != nil {
 		return nil, err
 	}
-	if math.IsNaN(usdAmount) || math.IsInf(usdAmount, 0) || usdAmount < target.MinUSD || usdAmount > target.MaxUSD {
-		return nil, fmt.Errorf("amount must be between %.2f and %.2f USD", target.MinUSD, target.MaxUSD)
+	isCNY := operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY
+	if math.IsNaN(amount) || math.IsInf(amount, 0) || amount < target.MinUSD || amount > target.MaxUSD {
+		currencyUnit := "USD"
+		if isCNY {
+			currencyUnit = "CNY"
+		}
+		return nil, fmt.Errorf("amount must be between %.2f and %.2f %s", target.MinUSD, target.MaxUSD, currencyUnit)
 	}
 
-	rawQuota := usdAmount * common.QuotaPerUnit
-	quotaAmount, clamp := common.QuotaRoundChecked(rawQuota)
+	var (
+		quotaAmount int
+		clamp       *common.QuotaClamp
+		storedUSD   float64
+	)
+	if isCNY {
+		exchangeRate := operation_setting.USDExchangeRate
+		if exchangeRate <= 0 || math.IsNaN(exchangeRate) || math.IsInf(exchangeRate, 0) {
+			return nil, errors.New("invalid exchange rate configuration")
+		}
+		quotaDecimal := decimal.NewFromFloat(amount).
+			Mul(decimal.NewFromFloat(common.QuotaPerUnit)).
+			Div(decimal.NewFromFloat(exchangeRate))
+		quotaAmount, clamp = common.QuotaFromDecimalChecked(quotaDecimal)
+		storedUSD = math.Round((amount/exchangeRate)*100) / 100
+	} else {
+		rawQuota := amount * common.QuotaPerUnit
+		quotaAmount, clamp = common.QuotaRoundChecked(rawQuota)
+		storedUSD = math.Round(amount*100) / 100
+	}
 	if clamp != nil || quotaAmount <= 0 {
 		return nil, errors.New("transfer amount is out of safe quota range")
 	}
 
-	targetCredits := math.Round(usdAmount*target.CreditsPerUSD*100) / 100
+	targetCredits := math.Round(amount*target.CreditsPerUSD*100) / 100
 	targetMicro := int64(math.Round(targetCredits * 1_000_000))
 	if targetMicro <= 0 {
 		return nil, errors.New("converted target credits must be positive")
@@ -310,7 +336,7 @@ func ExecuteClientV1QuotaTransfer(ctx context.Context, userID int, targetID stri
 		TargetProduct:      target.ID,
 		TargetUserSub:      strconv.Itoa(userID),
 		QuotaAmount:        quotaAmount,
-		USDAmount:          math.Round(usdAmount*100) / 100,
+		USDAmount:          storedUSD,
 		TargetCredits:      targetCredits,
 		TargetMicrocredits: targetMicro,
 	}
@@ -324,13 +350,18 @@ func ExecuteClientV1QuotaTransfer(ctx context.Context, userID int, targetID stri
 // transfer to the downstream platform. Deterministic 4xx rejections trigger an
 // immediate atomic refund; 5xx/network failures keep the record pending for retry.
 func DispatchClientV1QuotaTransfer(ctx context.Context, entry *model.ClientV1QuotaTransfer, target *ClientV1TransferTarget, issuer string) (*model.ClientV1QuotaTransfer, error) {
+	note := fmt.Sprintf("MouliMouli 主站算力划转 ($%.2f -> %.2f %s)", entry.USDAmount, entry.TargetCredits, target.UnitLabelZh)
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY && operation_setting.USDExchangeRate > 0 && common.QuotaPerUnit > 0 {
+		cnyAmount := math.Round((float64(entry.QuotaAmount)/common.QuotaPerUnit)*operation_setting.USDExchangeRate*100) / 100
+		note = fmt.Sprintf("MouliMouli 主站算力划转 (¥%.2f -> %.2f %s)", cnyAmount, entry.TargetCredits, target.UnitLabelZh)
+	}
 	payload := clientV1BridgeGrantPayload{
 		TransferID:         entry.TransferID,
 		Issuer:             strings.TrimRight(strings.TrimSpace(issuer), "/"),
 		ExternalUserID:     entry.TargetUserSub,
 		AmountMicrocredits: entry.TargetMicrocredits,
 		USDAmount:          entry.USDAmount,
-		Note:               fmt.Sprintf("MouliMouli 主站算力划转 ($%.2f -> %.2f %s)", entry.USDAmount, entry.TargetCredits, target.UnitLabelZh),
+		Note:               note,
 	}
 	bodyBytes, err := common.Marshal(payload)
 	if err != nil {

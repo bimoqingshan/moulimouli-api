@@ -19,6 +19,7 @@ import (
 func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
+	service.RegisterSystemTaskHandler(channelPriceSyncHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
@@ -100,17 +101,54 @@ type channelBalanceHandler struct{}
 func (channelBalanceHandler) Type() string { return model.SystemTaskTypeChannelBalance }
 
 func (channelBalanceHandler) Enabled() bool {
-	return common.GetEnvOrDefault("CHANNEL_UPDATE_FREQUENCY", 0) > 0
+	return operation_setting.GetMonitorSetting().BalanceCheckEnabled || common.GetEnvOrDefault("CHANNEL_UPDATE_FREQUENCY", 0) > 0
 }
 
 func (channelBalanceHandler) Interval() time.Duration {
-	return time.Duration(common.GetEnvOrDefault("CHANNEL_UPDATE_FREQUENCY", 0)) * time.Minute
+	if envFreq := common.GetEnvOrDefault("CHANNEL_UPDATE_FREQUENCY", 0); envFreq > 0 {
+		return time.Duration(envFreq) * time.Minute
+	}
+	minutes := operation_setting.GetMonitorSetting().BalanceCheckMinutes
+	if minutes < 1 {
+		minutes = operation_setting.DefaultBalanceCheckMinutes
+	}
+	return time.Duration(minutes * float64(time.Minute))
 }
 
 func (channelBalanceHandler) NewPayload() any { return nil }
 
 func (channelBalanceHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
 	summary, err := updateAllChannelsBalance(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+// channelPriceSyncHandler periodically probes upstream cost prices (passively,
+// never spending tokens) and updates selling prices for unlocked models from
+// the highest-priority enabled channel.
+type channelPriceSyncHandler struct{}
+
+func (channelPriceSyncHandler) Type() string { return model.SystemTaskTypeChannelPriceSync }
+
+func (channelPriceSyncHandler) Enabled() bool {
+	return operation_setting.GetMonitorSetting().PriceAutoSyncEnabled
+}
+
+func (channelPriceSyncHandler) Interval() time.Duration {
+	minutes := operation_setting.GetMonitorSetting().PriceAutoSyncMinutes
+	if minutes < operation_setting.MinPriceAutoSyncMinutes {
+		minutes = operation_setting.DefaultPriceAutoSyncMinutes
+	}
+	return time.Duration(minutes * float64(time.Minute))
+}
+
+func (channelPriceSyncHandler) NewPayload() any { return nil }
+
+func (channelPriceSyncHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	summary, err := runScheduledChannelPriceSync(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
 	if err != nil {
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
 		return

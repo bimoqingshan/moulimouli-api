@@ -101,6 +101,18 @@ const createChannelHealthSchema = (
             t('Channel test concurrency must be between 1 and 32')
           ),
         channel_test_mode: z.enum(channelTestModes),
+        balance_check_enabled: z.boolean(),
+        balance_check_minutes: z.coerce
+          .number()
+          .min(1, t('Interval must be at least 1 minute')),
+        balance_alert_cooldown_minutes: z.coerce
+          .number()
+          .int(t('Enter a positive integer'))
+          .min(5, t('Alert cooldown must be at least 5 minutes')),
+        price_auto_sync_enabled: z.boolean(),
+        price_auto_sync_minutes: z.coerce
+          .number()
+          .min(5, t('Price sync interval must be at least 5 minutes')),
       }),
     })
     .superRefine((values, ctx) => {
@@ -140,6 +152,11 @@ type NormalizedChannelHealthValues = {
   'monitor_setting.auto_test_channel_minutes': number
   'monitor_setting.channel_test_concurrency': number
   'monitor_setting.channel_test_mode': ChannelTestMode
+  'monitor_setting.balance_check_enabled': boolean
+  'monitor_setting.balance_check_minutes': number
+  'monitor_setting.balance_alert_cooldown_minutes': number
+  'monitor_setting.price_auto_sync_enabled': boolean
+  'monitor_setting.price_auto_sync_minutes': number
 }
 
 function normalizeChannelTestMode(value?: string): ChannelTestMode {
@@ -169,6 +186,16 @@ const buildFormDefaults = (
     channel_test_mode: normalizeChannelTestMode(
       defaults['monitor_setting.channel_test_mode']
     ),
+    balance_check_enabled:
+      defaults['monitor_setting.balance_check_enabled'],
+    balance_check_minutes:
+      defaults['monitor_setting.balance_check_minutes'],
+    balance_alert_cooldown_minutes:
+      defaults['monitor_setting.balance_alert_cooldown_minutes'],
+    price_auto_sync_enabled:
+      defaults['monitor_setting.price_auto_sync_enabled'],
+    price_auto_sync_minutes:
+      defaults['monitor_setting.price_auto_sync_minutes'],
   },
 })
 
@@ -193,6 +220,16 @@ const normalizeDefaults = (
   'monitor_setting.channel_test_mode': normalizeChannelTestMode(
     defaults['monitor_setting.channel_test_mode']
   ),
+  'monitor_setting.balance_check_enabled':
+    defaults['monitor_setting.balance_check_enabled'],
+  'monitor_setting.balance_check_minutes':
+    defaults['monitor_setting.balance_check_minutes'],
+  'monitor_setting.balance_alert_cooldown_minutes':
+    defaults['monitor_setting.balance_alert_cooldown_minutes'],
+  'monitor_setting.price_auto_sync_enabled':
+    defaults['monitor_setting.price_auto_sync_enabled'],
+  'monitor_setting.price_auto_sync_minutes':
+    defaults['monitor_setting.price_auto_sync_minutes'],
 })
 
 const normalizeFormValues = (
@@ -214,6 +251,16 @@ const normalizeFormValues = (
   'monitor_setting.channel_test_concurrency':
     values.monitor_setting.channel_test_concurrency,
   'monitor_setting.channel_test_mode': values.monitor_setting.channel_test_mode,
+  'monitor_setting.balance_check_enabled':
+    values.monitor_setting.balance_check_enabled,
+  'monitor_setting.balance_check_minutes':
+    values.monitor_setting.balance_check_minutes,
+  'monitor_setting.balance_alert_cooldown_minutes':
+    values.monitor_setting.balance_alert_cooldown_minutes,
+  'monitor_setting.price_auto_sync_enabled':
+    values.monitor_setting.price_auto_sync_enabled,
+  'monitor_setting.price_auto_sync_minutes':
+    values.monitor_setting.price_auto_sync_minutes,
 })
 
 export function ChannelHealthSection({
@@ -481,6 +528,124 @@ export function ChannelHealthSection({
                       />
                     </FormControl>
                   </SettingsSwitchItem>
+                )}
+              />
+            </SettingsFormGrid>
+          </div>
+
+          <Separator />
+
+          <div className='flex min-w-0 flex-col gap-4'>
+            <h4 className='text-sm font-medium'>
+              {t('Balance & Price Maintenance')}
+            </h4>
+            <SettingsFormGrid>
+              <FormField
+                control={form.control}
+                name='monitor_setting.balance_check_enabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Scheduled balance monitoring')}</FormLabel>
+                      <FormDescription>
+                        {t(
+                          'Periodically poll upstream balances and send alerts when below channel thresholds'
+                        )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='monitor_setting.balance_check_minutes'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {t('Balance check interval (minutes)')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={1}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='monitor_setting.balance_alert_cooldown_minutes'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {t('Alert cooldown (minutes)')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={5}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='monitor_setting.price_auto_sync_enabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Scheduled price sync')}</FormLabel>
+                      <FormDescription>
+                        {t(
+                          'Periodically probe upstream costs and update unlocked selling prices by channel markup'
+                        )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='monitor_setting.price_auto_sync_minutes'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {t('Price sync interval (minutes)')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={5}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
                 )}
               />
             </SettingsFormGrid>

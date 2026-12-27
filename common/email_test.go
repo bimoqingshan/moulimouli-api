@@ -2,11 +2,14 @@ package common
 
 import (
 	"bufio"
+	"crypto/hmac"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"math/big"
@@ -29,6 +32,8 @@ type fakeSMTPServer struct {
 	authMechanisms    []string
 	messages          chan string
 	authCommands      chan string
+	authResponses     chan string
+	cramChallenge     string
 	startTLSCommands  chan string
 }
 
@@ -59,6 +64,7 @@ func newFakeSMTPServerWithSTARTTLSAdvertisement(t *testing.T, advertiseSTARTTLS 
 		authMechanisms:    []string{"PLAIN", "LOGIN"},
 		messages:          make(chan string, 1),
 		authCommands:      make(chan string, 1),
+		authResponses:     make(chan string, 1),
 		startTLSCommands:  make(chan string, 1),
 	}
 	go server.serve()
@@ -88,6 +94,7 @@ func newFakeImplicitTLSSMTPServer(t *testing.T) *fakeSMTPServer {
 		authMechanisms:    []string{"PLAIN", "LOGIN"},
 		messages:          make(chan string, 1),
 		authCommands:      make(chan string, 1),
+		authResponses:     make(chan string, 1),
 		startTLSCommands:  make(chan string, 1),
 	}
 	go server.serve()
@@ -162,6 +169,28 @@ func (s *fakeSMTPServer) serve() {
 			select {
 			case s.authCommands <- command:
 			default:
+			}
+			if upperCommand == "AUTH CRAM-MD5" {
+				challenge := s.cramChallenge
+				if challenge == "" {
+					challenge = "<cram-test@fake.smtp.local>"
+				}
+				if err := writeSMTPLine(rw, "334 "+base64.StdEncoding.EncodeToString([]byte(challenge))); err != nil {
+					return
+				}
+				respLine, err := rw.ReadString('\n')
+				if err != nil {
+					return
+				}
+				decoded, err := base64.StdEncoding.DecodeString(strings.TrimRight(respLine, "\r\n"))
+				if err != nil {
+					_ = writeSMTPLine(rw, "535 5.7.0 Invalid CRAM-MD5 response")
+					return
+				}
+				select {
+				case s.authResponses <- string(decoded):
+				default:
+				}
 			}
 			if err := writeSMTPLine(rw, "235 2.7.0 Authentication successful"); err != nil {
 				return
@@ -560,4 +589,52 @@ func TestSendEmailExplicitStartTLSRejectsUntrustedCertificateByDefault(t *testin
 	err := SendEmail("Verification", "receiver@example.com", "<p>123456</p>")
 	require.Error(t, err)
 	require.Contains(t, fmt.Sprint(err), "certificate")
+}
+
+func TestSendEmailUsesCRAMMD5WhenSupported(t *testing.T) {
+	const challenge = "<cram-test@fake.smtp.local>"
+	server := newFakeSMTPServer(t)
+	server.authMechanisms = []string{"PLAIN", "LOGIN", "CRAM-MD5"}
+	server.cramChallenge = challenge
+	defer server.close()
+	withSMTPSettings(t)
+
+	SMTPServer = server.host
+	SMTPPort = server.port
+	SMTPSSLEnabled = false
+	SMTPStartTLSEnabled = true
+	SMTPInsecureSkipVerify = true
+	SMTPForceAuthLogin = false
+	SMTPAccount = "sender@example.com"
+	SMTPFrom = "sender@example.com"
+	SMTPToken = "secret"
+	SystemName = "New API"
+
+	err := SendEmail("Verification", "receiver@example.com", "<p>123456</p>")
+	require.NoError(t, err)
+
+	select {
+	case command := <-server.authCommands:
+		require.Equal(t, "AUTH CRAM-MD5", command)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SMTP AUTH")
+	}
+
+	mac := hmac.New(md5.New, []byte("secret"))
+	mac.Write([]byte(challenge))
+	expectedResponse := fmt.Sprintf("sender@example.com %x", mac.Sum(nil))
+
+	select {
+	case response := <-server.authResponses:
+		require.Equal(t, expectedResponse, response)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SMTP CRAM-MD5 response")
+	}
+
+	select {
+	case message := <-server.messages:
+		require.Contains(t, message, "<p>123456</p>")
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SMTP DATA")
+	}
 }

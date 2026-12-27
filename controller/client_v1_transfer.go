@@ -31,6 +31,7 @@ func ClientV1ListMyTransfers(c *gin.Context) {
 
 type clientV1CreateTransferRequest struct {
 	TargetProduct string  `json:"target_product"`
+	Amount        float64 `json:"amount"`
 	USDAmount     float64 `json:"usd_amount"`
 }
 
@@ -45,11 +46,15 @@ func ClientV1CreateQuotaTransfer(c *gin.Context) {
 		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "invalid request body")
 		return
 	}
+	transferAmount := req.Amount
+	if transferAmount <= 0 {
+		transferAmount = req.USDAmount
+	}
 	entry, err := service.ExecuteClientV1QuotaTransfer(
 		c.Request.Context(),
 		userID,
 		strings.TrimSpace(req.TargetProduct),
-		req.USDAmount,
+		transferAmount,
 		resolveClientV1OIDCIssuer(c),
 	)
 	if err != nil {

@@ -802,3 +802,24 @@ func (s *priceTestReservation) GetPreConsumedQuota() int { return s.held }
 func (s *priceTestReservation) Reserve(quota int) error  { s.held = max(s.held, quota); return nil }
 
 func (s *priceTestReservation) ReserveBeforeSubmit(quota int) error { return s.Reserve(quota) }
+
+func TestHasModelBillingConfigIncludesPluginBillingExpr(t *testing.T) {
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
+	})
+
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":        `{}`,
+		"billing_setting.billing_expr":        `{}`,
+		"billing_setting.plugin_billing_expr": `{"yuxibox-video::plugin-only-video":"tier(\"base\", u(\"seconds\") * 0.01)","yuxibox-video::blank-video":"   "}`,
+	}))
+
+	assert.True(t, HasModelBillingConfig("plugin-only-video"))
+	assert.False(t, HasModelBillingConfig("blank-video"))
+	assert.False(t, HasModelBillingConfig("unconfigured-video"))
+}

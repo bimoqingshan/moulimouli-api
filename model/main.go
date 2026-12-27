@@ -400,6 +400,9 @@ func migrateDB() error {
 			return err
 		}
 	}
+	if err := migrateLegacyMemberGroups(DB); err != nil {
+		return fmt.Errorf("migrate legacy member groups: %w", err)
+	}
 	return nil
 }
 

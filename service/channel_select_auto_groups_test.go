@@ -155,21 +155,80 @@ func TestSmartRoutingSelectsModelOverrideAndHonorsRevocation(t *testing.T) {
 	}
 }
 
-func TestMemberSharedChannelSelection(t *testing.T) {
+func TestIntraGroupChannelSmartRoutingAndRetryExclusion(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
-	const name = "member-shared-model"
-	createChannelSelectAutoGroupsChannel(t, db, 4601, "default", name)
+	require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
+	common.RetryTimes = 2
+	ResetChannelRoutingMetrics()
+	t.Cleanup(ResetChannelRoutingMetrics)
+	originalStrategy := setting.GetDefaultRoutingStrategy()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateDefaultRoutingStrategy(originalStrategy))
+	})
+
+	const modelName = "intra-group-smart-model"
+	// Channel 4601: fast TTFT, high success
+	createChannelSelectAutoGroupsChannel(t, db, 4601, "default", modelName)
+	// Channel 4602: slower, lower success
+	createChannelSelectAutoGroupsChannel(t, db, 4602, "default", modelName)
+	// Channel 4603: backup group
+	createChannelSelectAutoGroupsChannel(t, db, 4603, "vip", modelName)
 	model.InitChannelCache()
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"member3":0.9}`))
+
+	for range 4 {
+		RecordChannelRoutingOutcome(modelName, 4601, true, 1200, 120, true)
+		RecordChannelRoutingOutcome(modelName, 4602, true, 600, 450, true)
+	}
+	RecordChannelRoutingOutcome(modelName, 4602, false, 900, 0, false)
+	RecordChannelRoutingOutcome(modelName, 4602, false, 900, 0, false)
+
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default","vip"]`))
+	for _, strategy := range []string{"stability", "speed", "balanced"} {
+		t.Run(strategy, func(t *testing.T) {
+			require.NoError(t, setting.UpdateDefaultRoutingStrategy(strategy))
+			ctx := newRequestAutoGroupsContext()
+			common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+			common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
+			retry := 0
+			param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: modelName, Retry: &retry}
+
+			first, group, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.NotNil(t, first)
+			assert.Equal(t, "default", group)
+			assert.Equal(t, 4601, first.Id)
+
+			// Mark 4601 as used; retry must pick 4602 inside default before failing over to vip.
+			AppendUsedChannel(ctx, first.Id)
+			param.IncreaseRetry()
+			second, group, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.NotNil(t, second)
+			assert.Equal(t, "default", group)
+			assert.Equal(t, 4602, second.Id)
+
+			// Mark 4602 as used; default is exhausted, so retry must fail over to vip (4603).
+			AppendUsedChannel(ctx, second.Id)
+			param.IncreaseRetry()
+			third, group, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.NotNil(t, third)
+			assert.Equal(t, "vip", group)
+			assert.Equal(t, 4603, third.Id)
+		})
+	}
+
+	// Explicit per-token auto_groups snapshot must not be overridden by DefaultRoutingStrategy.
+	require.NoError(t, setting.UpdateDefaultRoutingStrategy("cost"))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":0.5}`))
 	ctx := newRequestAutoGroupsContext()
-	ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
-	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "member3")
-	channel, route, failure := SelectChannelForRequest(ctx, name, &RetryParam{Ctx: ctx, ModelName: name, TokenGroup: "member3"})
-	require.Nil(t, failure)
-	require.NotNil(t, channel)
-	assert.Equal(t, 4601, channel.Id)
-	assert.Equal(t, "default", route)
-	assert.Equal(t, 0.9, GetUserGroupRatio(common.GetContextKeyString(ctx, constant.ContextKeyUserGroup), route))
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"default"})
+	retry := 0
+	selected, group, err := CacheGetRandomSatisfiedChannel(&RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: modelName, Retry: &retry})
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, "default", group)
 }
 
 func TestSmartRoutingUsesWeeklyModelMetrics(t *testing.T) {

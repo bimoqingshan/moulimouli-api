@@ -75,6 +75,7 @@ interface RechargeFormCardProps {
   loading?: boolean
   priceRatio?: number
   usdExchangeRate?: number
+  isCNY?: boolean
   onOpenBilling?: () => void
   creemProducts?: CreemProduct[]
   enableCreemTopup?: boolean
@@ -107,6 +108,7 @@ export function RechargeFormCard({
   loading,
   priceRatio = 1,
   usdExchangeRate = 1,
+  isCNY = false,
   onOpenBilling,
   creemProducts,
   enableCreemTopup,
@@ -138,6 +140,7 @@ export function RechargeFormCard({
   const hasWaffoPaymentMethods =
     Array.isArray(waffoPayMethods) && waffoPayMethods.length > 0
   const minTopup = getMinTopupAmount(topupInfo)
+  const currencyPrefix = isCNY ? '¥' : ''
   const redemptionEnabled = topupInfo?.enable_redemption !== false
 
   if (loading) {
@@ -256,7 +259,8 @@ export function RechargeFormCard({
                         preset.value,
                         priceRatio,
                         discount,
-                        usdExchangeRate
+                        usdExchangeRate,
+                        isCNY
                       )
                       return (
                         <Button
@@ -274,6 +278,7 @@ export function RechargeFormCard({
                         >
                           <div className='flex w-full flex-wrap items-center justify-between gap-1'>
                             <div className='text-base font-semibold sm:text-lg'>
+                              {currencyPrefix}
                               {formatNumber(displayValue)}
                             </div>
                             {hasDiscount && (
@@ -288,8 +293,8 @@ export function RechargeFormCard({
                                 t={t}
                                 i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
                                 values={{
-                                  amount: formatCurrency(actualPrice),
-                                  saved: formatCurrency(savedAmount),
+                                  amount: `${currencyPrefix}${formatCurrency(actualPrice)}`,
+                                  saved: `${currencyPrefix}${formatCurrency(savedAmount)}`,
                                 }}
                                 components={{
                                   savings: <span className='text-green-600' />,
@@ -297,7 +302,7 @@ export function RechargeFormCard({
                               />
                             ) : (
                               t('Pay {{amount}}', {
-                                amount: formatCurrency(actualPrice),
+                                amount: `${currencyPrefix}${formatCurrency(actualPrice)}`,
                               })
                             )}
                           </div>
@@ -316,19 +321,31 @@ export function RechargeFormCard({
                   {t('Custom Amount')}
                 </Label>
                 <div className='grid gap-2 sm:grid-cols-2'>
-                  <Input
-                    id='topup-amount'
-                    type='number'
-                    inputMode='numeric'
-                    disabled={!!paymentLoading}
-                    aria-invalid={invalidAmount}
-                    aria-describedby='topup-guidance'
-                    value={topupAmount > 0 ? topupAmount : invalidDraft}
-                    onChange={(e) => handleAmountChange(e.target.value)}
-                    min={minTopup}
-                    placeholder={t('Minimum {{amount}}', { amount: minTopup })}
-                    className='h-9 text-base sm:h-10 sm:text-lg'
-                  />
+                  <div className='relative'>
+                    {isCNY && (
+                      <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-base sm:text-lg'>
+                        ¥
+                      </span>
+                    )}
+                    <Input
+                      id='topup-amount'
+                      type='number'
+                      inputMode='numeric'
+                      disabled={!!paymentLoading}
+                      aria-invalid={invalidAmount}
+                      aria-describedby='topup-guidance'
+                      value={topupAmount > 0 ? topupAmount : invalidDraft}
+                      onChange={(e) => handleAmountChange(e.target.value)}
+                      min={minTopup}
+                      placeholder={t('Minimum {{amount}}', {
+                        amount: `${currencyPrefix}${minTopup}`,
+                      })}
+                      className={cn(
+                        'h-9 text-base sm:h-10 sm:text-lg',
+                        isCNY && 'pl-7'
+                      )}
+                    />
+                  </div>
                   <div
                     aria-live='polite'
                     className='bg-primary/5 flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-1'
@@ -341,7 +358,7 @@ export function RechargeFormCard({
                     ) : (
                       <span className='text-lg font-semibold tabular-nums'>
                         {paymentAmount > 0
-                          ? formatCurrency(paymentAmount)
+                          ? `${currencyPrefix}${formatCurrency(paymentAmount)}`
                           : '—'}
                       </span>
                     )}
@@ -354,7 +371,9 @@ export function RechargeFormCard({
                     invalidAmount ? 'text-destructive' : 'text-muted-foreground'
                   )}
                 >
-                  {t('Minimum topup amount: {{amount}}', { amount: minTopup })}{' '}
+                  {t('Minimum topup amount: {{amount}}', {
+                    amount: `${currencyPrefix}${minTopup}`,
+                  })}{' '}
                   · {t('Select a payment method to review the final price.')}
                 </p>
                 {quoteError && (
@@ -378,11 +397,11 @@ export function RechargeFormCard({
                       const disabled = invalidAmount || minTopup > topupAmount
                       const disabledReason = disabled
                         ? t('Minimum topup amount: {{amount}}', {
-                            amount: minTopup,
+                            amount: `${currencyPrefix}${minTopup}`,
                           })
                         : undefined
                       const disabledLabel = disabled
-                        ? `${t('Minimum:')} ${minTopup}`
+                        ? `${t('Minimum:')} ${currencyPrefix}${minTopup}`
                         : undefined
 
                       const button = (

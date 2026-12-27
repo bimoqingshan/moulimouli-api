@@ -173,6 +173,94 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 		assert.Equal(t, "audio-0", artifacts[0].(map[string]any)["key"])
 		assert.Equal(t, "audio-1", artifacts[1].(map[string]any)["key"])
 	})
+
+	t.Run("yuxibox-video v2 usage profiles cover all 38 models", func(t *testing.T) {
+		plugin := loadSupplierPlugin(t, "yuxibox-video")
+		assert.Equal(t, "2.0.0", plugin.Meta.Version)
+		assert.Len(t, plugin.Meta.Models, 38)
+
+		profileChecks := []struct {
+			model    string
+			body     map[string]any
+			wantKeys []string
+			check    func(t *testing.T, usage map[string]any)
+		}{
+			{
+				model:    "minimax-h3-fast",
+				body:     map[string]any{"model": "minimax-h3-fast", "prompt": "cat", "seconds": 3, "resolution": "720p"},
+				wantKeys: []string{"billing_period", "resolution", "seconds"},
+				check: func(t *testing.T, usage map[string]any) {
+					assert.Equal(t, "768p", usage["resolution"])
+					assert.Equal(t, int64(3), usage["seconds"])
+					assert.Contains(t, []string{"peak", "off_peak"}, usage["billing_period"])
+				},
+			},
+			{
+				model:    "pixverse-v7",
+				body:     map[string]any{"model": "pixverse-v7", "prompt": "cat", "seconds": 5, "resolution": "1080p", "videos": []any{map[string]any{"url": "https://cdn.example/ref.mp4", "duration": 4}}},
+				wantKeys: []string{"seconds", "reference_seconds", "resolution"},
+				check: func(t *testing.T, usage map[string]any) {
+					assert.Equal(t, "1080p", usage["resolution"])
+					assert.Equal(t, int64(5), usage["seconds"])
+					assert.Equal(t, int64(4), usage["reference_seconds"])
+				},
+			},
+			{
+				model:    "seedance2.5-Y",
+				body:     map[string]any{"model": "seedance2.5-Y", "prompt": "cat", "seconds": 6, "resolution": "720p", "videos": []any{"https://cdn.example/ref.mp4"}},
+				wantKeys: []string{"reference_video", "resolution", "seconds"},
+				check: func(t *testing.T, usage map[string]any) {
+					assert.Equal(t, "yes", usage["reference_video"])
+					assert.Equal(t, "720p", usage["resolution"])
+					assert.Equal(t, int64(6), usage["seconds"])
+				},
+			},
+			{
+				model:    "muse-video-2.0-Y",
+				body:     map[string]any{"model": "muse-video-2.0-Y", "prompt": "cat", "seconds": 4},
+				wantKeys: []string{"resolution", "seconds"},
+				check: func(t *testing.T, usage map[string]any) {
+					assert.Equal(t, "720p", usage["resolution"])
+					assert.Equal(t, int64(4), usage["seconds"])
+				},
+			},
+			{
+				model:    "vidu-q4-nopeak",
+				body:     map[string]any{"model": "vidu-q4-nopeak", "prompt": "cat", "seconds": 5, "resolution": "1080p"},
+				wantKeys: []string{"count", "resolution"},
+				check: func(t *testing.T, usage map[string]any) {
+					assert.Equal(t, int64(1), usage["count"])
+					assert.Equal(t, "1080p", usage["resolution"])
+				},
+			},
+		}
+		for _, pc := range profileChecks {
+			t.Run(pc.model, func(t *testing.T) {
+				usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
+					"model":         pc.model,
+					"upstreamModel": pc.model,
+					"requestBody":   pc.body,
+				})
+				require.NoError(t, err)
+				for _, k := range pc.wantKeys {
+					_, ok := usage[k]
+					assert.True(t, ok, "missing usage key %q", k)
+				}
+				assert.Len(t, usage, len(pc.wantKeys))
+				pc.check(t, usage)
+			})
+		}
+
+		for _, m := range plugin.Meta.Models {
+			usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
+				"model":         m,
+				"upstreamModel": m,
+				"requestBody":   map[string]any{"model": m, "prompt": "hello"},
+			})
+			require.NoError(t, err, "model %s extractUsage failed", m)
+			assert.NotEmpty(t, usage, "model %s returned empty usage", m)
+		}
+	})
 }
 
 func loadBuiltInPlugin(t *testing.T, key string) *jsplugin.LoadedPlugin {
@@ -376,13 +464,15 @@ func TestUnifiedVideoFirstLastFrameAndDraftFields(t *testing.T) {
 			body := submitRaw.(map[string]any)["body"].(map[string]any)
 			switch tc.key {
 			case "yuxibox-video":
-				params := body["parameters"].(map[string]any)
-				assert.Equal(t, "adaptive", params["ratio"])
-				assert.Equal(t, true, params["return_last_frame"])
-				assert.Equal(t, true, params["draft"])
-				media := body["input"].(map[string]any)["media"].([]any)
-				assert.Equal(t, "first_frame", media[0].(map[string]any)["type"])
-				assert.Equal(t, "last_frame", media[1].(map[string]any)["type"])
+				assert.Equal(t, "adaptive", body["ratio"])
+				assert.Equal(t, true, body["return_last_frame"])
+				assert.Equal(t, true, body["draft"])
+				assert.Equal(t, startURL, body["first_frame"])
+				assert.Equal(t, endURL, body["last_frame"])
+				_, hasInput := body["input"]
+				assert.False(t, hasInput)
+				_, hasParams := body["parameters"]
+				assert.False(t, hasParams)
 			case "mili-video":
 				assert.Equal(t, "adaptive", body["ratio"])
 				assert.Equal(t, true, body["return_last_frame"])
@@ -410,11 +500,7 @@ func TestUnifiedVideoFirstLastFrameAndDraftFields(t *testing.T) {
 			})
 			require.NoError(t, err)
 			draftBody := draftSubmitRaw.(map[string]any)["body"].(map[string]any)
-			if tc.key == "yuxibox-video" {
-				assert.Equal(t, "up_draft_9", draftBody["parameters"].(map[string]any)["draft_task_id"])
-			} else {
-				assert.Equal(t, "up_draft_9", draftBody["draft_task_id"])
-			}
+			assert.Equal(t, "up_draft_9", draftBody["draft_task_id"])
 
 			// Conflict check.
 			_, err = decodeVideoRequest(t, plugin, tc.model, map[string]any{

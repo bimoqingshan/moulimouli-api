@@ -104,6 +104,20 @@ func GetPluginBillingExpr(pluginKey, model string) (string, bool) {
 	return expression, ok
 }
 
+// HasPluginBillingExprForModel reports whether any task plugin defines a
+// non-empty billing expression override for model.
+func HasPluginBillingExprForModel(model string) bool {
+	if strings.TrimSpace(model) == "" {
+		return false
+	}
+	for key, expr := range billingSetting.PluginBillingExpr {
+		if _, m, ok := SplitPluginBillingExprKey(key); ok && m == model && strings.TrimSpace(expr) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // ResolveTaskBillingExpr selects the executing plugin's override before the
 // model expression, retaining the model alias fallback and explicit modes.
 // overridden reports that the expression is the plugin's own price.

@@ -10,10 +10,6 @@ import (
 
 var defaultGroupRatio = map[string]float64{
 	"default": 1,
-	"member2": 0.95,
-	"member3": 0.90,
-	"member4": 0.85,
-	"member5": 0.80,
 }
 
 var groupRatioMap = types.NewRWMap[string, float64]()
@@ -79,22 +75,11 @@ func GetGroupRatio(name string) float64 {
 	return ratio
 }
 
-// MemberRouteGroup keeps the shared channel pool independent of the account's price tier.
-func MemberRouteGroup(group string) string {
-	if _, member := defaultGroupRatio[group]; member {
-		return "default"
-	}
-	return group
-}
-
 func GetGroupGroupRatio(userGroup, usingGroup string) (float64, bool) {
 	if overrides, ok := groupGroupRatioMap.Get(userGroup); ok {
 		if ratio, found := overrides[usingGroup]; found {
 			return ratio, true
 		}
-	}
-	if usingGroup == "default" && userGroup != usingGroup && MemberRouteGroup(userGroup) == usingGroup {
-		return groupRatioMap.Get(userGroup)
 	}
 	return -1, false
 }

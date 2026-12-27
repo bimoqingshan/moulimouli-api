@@ -237,7 +237,7 @@ describe('API keys mutate drawer Auto group integration', () => {
     )
 
     const groupTrigger = getControlByLabel('Group')
-    expect(groupTrigger.textContent?.includes('auto')).toBe(true)
+    expect(groupTrigger.textContent?.includes('Smart Routing')).toBe(true)
     expect(
       document.body.textContent?.includes(
         'Using the complete global Auto order (2 groups)'
@@ -247,7 +247,7 @@ describe('API keys mutate drawer Auto group integration', () => {
       [
         ...document.querySelectorAll('[data-slot="global-auto-order-name"]'),
       ].map((item) => item.textContent)
-    ).toEqual(['vip', 'Basic member'])
+    ).toEqual(['vip', 'Default group'])
     expect(findButton('Restore global Auto', true).disabled).toBe(true)
 
     changeInput(getControlByLabel('Name'), 'batch')

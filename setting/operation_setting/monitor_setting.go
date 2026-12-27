@@ -9,10 +9,15 @@ import (
 )
 
 type MonitorSetting struct {
-	AutoTestChannelEnabled bool    `json:"auto_test_channel_enabled"`
-	AutoTestChannelMinutes float64 `json:"auto_test_channel_minutes"`
-	ChannelTestMode        string  `json:"channel_test_mode"`
-	ChannelTestConcurrency int     `json:"channel_test_concurrency"`
+	AutoTestChannelEnabled      bool    `json:"auto_test_channel_enabled"`
+	AutoTestChannelMinutes      float64 `json:"auto_test_channel_minutes"`
+	ChannelTestMode             string  `json:"channel_test_mode"`
+	ChannelTestConcurrency      int     `json:"channel_test_concurrency"`
+	BalanceCheckEnabled         bool    `json:"balance_check_enabled"`
+	BalanceCheckMinutes         float64 `json:"balance_check_minutes"`
+	BalanceAlertCooldownMinutes int     `json:"balance_alert_cooldown_minutes"`
+	PriceAutoSyncEnabled        bool    `json:"price_auto_sync_enabled"`
+	PriceAutoSyncMinutes        float64 `json:"price_auto_sync_minutes"`
 }
 
 const (
@@ -23,14 +28,25 @@ const (
 	ChannelTestConcurrencyOptionKey = "monitor_setting.channel_test_concurrency"
 	DefaultChannelTestConcurrency   = 1
 	MaxChannelTestConcurrency       = 32
+
+	DefaultBalanceCheckMinutes         = 30
+	DefaultBalanceAlertCooldownMinutes = 360
+	MinBalanceAlertCooldownMinutes     = 5
+	DefaultPriceAutoSyncMinutes        = 60
+	MinPriceAutoSyncMinutes            = 5
 )
 
 // 默认配置
 var monitorSetting = MonitorSetting{
-	AutoTestChannelEnabled: false,
-	AutoTestChannelMinutes: 10,
-	ChannelTestMode:        ChannelTestModeScheduledAll,
-	ChannelTestConcurrency: DefaultChannelTestConcurrency,
+	AutoTestChannelEnabled:      false,
+	AutoTestChannelMinutes:      10,
+	ChannelTestMode:             ChannelTestModeScheduledAll,
+	ChannelTestConcurrency:      DefaultChannelTestConcurrency,
+	BalanceCheckEnabled:         false,
+	BalanceCheckMinutes:         DefaultBalanceCheckMinutes,
+	BalanceAlertCooldownMinutes: DefaultBalanceAlertCooldownMinutes,
+	PriceAutoSyncEnabled:        false,
+	PriceAutoSyncMinutes:        DefaultPriceAutoSyncMinutes,
 }
 
 func init() {
@@ -53,12 +69,28 @@ func GetMonitorSetting() *MonitorSetting {
 			monitorSetting.AutoTestChannelEnabled = parsed
 		}
 	}
+	if os.Getenv("CHANNEL_UPDATE_FREQUENCY") != "" {
+		frequency, err := strconv.Atoi(os.Getenv("CHANNEL_UPDATE_FREQUENCY"))
+		if err == nil && frequency > 0 {
+			monitorSetting.BalanceCheckEnabled = true
+			monitorSetting.BalanceCheckMinutes = float64(frequency)
+		}
+	}
 	switch monitorSetting.ChannelTestMode {
 	case ChannelTestModeAutoBanOnly, ChannelTestModePassiveRecovery:
 	default:
 		monitorSetting.ChannelTestMode = ChannelTestModeScheduledAll
 	}
 	monitorSetting.ChannelTestConcurrency = NormalizeChannelTestConcurrency(monitorSetting.ChannelTestConcurrency)
+	if monitorSetting.BalanceCheckMinutes < 1 {
+		monitorSetting.BalanceCheckMinutes = DefaultBalanceCheckMinutes
+	}
+	if monitorSetting.BalanceAlertCooldownMinutes < MinBalanceAlertCooldownMinutes {
+		monitorSetting.BalanceAlertCooldownMinutes = DefaultBalanceAlertCooldownMinutes
+	}
+	if monitorSetting.PriceAutoSyncMinutes < MinPriceAutoSyncMinutes {
+		monitorSetting.PriceAutoSyncMinutes = DefaultPriceAutoSyncMinutes
+	}
 	return &monitorSetting
 }
 

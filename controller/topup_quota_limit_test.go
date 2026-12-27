@@ -2,6 +2,7 @@ package controller
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -200,4 +202,206 @@ func TestStripeCreditedQuotaIncludesGroupRatio(t *testing.T) {
 
 	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"free":0}`))
 	assert.True(t, decimal.NewFromInt(500000).Equal(getStripeCreditedQuota(1, "free")))
+}
+
+func TestCNYTopUpPricingQuotaAndSettlement(t *testing.T) {
+	oldQuotaPerUnit := common.QuotaPerUnit
+	oldDisplayType := operation_setting.GetGeneralSetting().QuotaDisplayType
+	oldPrice := operation_setting.Price
+	oldExchangeRate := operation_setting.USDExchangeRate
+	oldDiscount := operation_setting.GetPaymentSetting().AmountDiscount
+	oldTopupGroupRatio := common.TopupGroupRatio2JSONString()
+
+	common.QuotaPerUnit = 500000
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
+	operation_setting.Price = 7
+	operation_setting.USDExchangeRate = 7
+	operation_setting.GetPaymentSetting().AmountDiscount = map[int]float64{100: 0.9}
+	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1}`))
+
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.TopUp{}, &model.Log{}))
+
+	t.Cleanup(func() {
+		common.QuotaPerUnit = oldQuotaPerUnit
+		operation_setting.GetGeneralSetting().QuotaDisplayType = oldDisplayType
+		operation_setting.Price = oldPrice
+		operation_setting.USDExchangeRate = oldExchangeRate
+		operation_setting.GetPaymentSetting().AmountDiscount = oldDiscount
+		require.NoError(t, common.UpdateTopupGroupRatioByJSONString(oldTopupGroupRatio))
+	})
+
+	assert.Equal(t, 10.0, getPayMoney(10, "default"))
+	assert.Equal(t, 1.0, getPayMoney(1, "default"))
+	assert.Equal(t, 39.0, getPayMoney(39, "default"))
+	assert.Equal(t, 90.0, getPayMoney(100, "default"))
+
+	operation_setting.Price = 6.5
+	assert.Equal(t, 65.0, getPayMoney(70, "default"))
+
+	operation_setting.Price = 7
+	operation_setting.USDExchangeRate = 0
+	assert.Equal(t, 0.0, getPayMoney(10, "default"))
+	_, err := getTopUpQuota(10)
+	require.Error(t, err)
+
+	operation_setting.USDExchangeRate = 7
+	quota10, err := getTopUpQuota(10)
+	require.NoError(t, err)
+	assert.Equal(t, 714286, quota10)
+
+	quota1, err := getTopUpQuota(1)
+	require.NoError(t, err)
+	assert.Equal(t, 71429, quota1)
+
+	maxAmount := getMaxTopUpAmount()
+	_, err = validateTopUpQuota(maxAmount)
+	require.NoError(t, err)
+	_, err = validateTopUpQuota(maxAmount + 1)
+	require.EqualError(t, err, fmt.Sprintf("Top-up amount cannot exceed %d", maxAmount))
+
+	user := model.User{Username: "cny_wallet_user", Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&user).Error)
+
+	epayOrder := model.TopUp{
+		UserId:          user.Id,
+		Amount:          10,
+		Money:           10,
+		TradeNo:         "EPAY_CNY_10",
+		PaymentMethod:   "alipay",
+		PaymentProvider: model.PaymentProviderEpay,
+		Status:          common.TopUpStatusPending,
+	}
+	require.NoError(t, db.Create(&epayOrder).Error)
+
+	alreadyDone, err := model.RechargeEpay(epayOrder.TradeNo, "alipay", "127.0.0.1")
+	require.NoError(t, err)
+	assert.False(t, alreadyDone)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 714286, user.Quota)
+
+	alreadyDone, err = model.RechargeEpay(epayOrder.TradeNo, "alipay", "127.0.0.1")
+	require.NoError(t, err)
+	assert.True(t, alreadyDone)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 714286, user.Quota)
+
+	manualOrder := model.TopUp{
+		UserId:          user.Id,
+		Amount:          10,
+		Money:           10,
+		TradeNo:         "MANUAL_CNY_10",
+		PaymentMethod:   "wxpay",
+		PaymentProvider: model.PaymentProviderEpay,
+		Status:          common.TopUpStatusPending,
+	}
+	require.NoError(t, db.Create(&manualOrder).Error)
+	require.NoError(t, model.ManualCompleteTopUp(manualOrder.TradeNo, "127.0.0.1"))
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 714286*2, user.Quota)
+}
+
+func TestClientV1QuotaTransferCNYMode(t *testing.T) {
+	oldQuotaPerUnit := common.QuotaPerUnit
+	oldDisplayType := operation_setting.GetGeneralSetting().QuotaDisplayType
+	oldExchangeRate := operation_setting.USDExchangeRate
+
+	common.QuotaPerUnit = 500000
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
+	operation_setting.USDExchangeRate = 7
+
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.ClientV1QuotaTransfer{}, &model.Option{}))
+
+	var lastPayload map[string]any
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		require.NoError(t, common.Unmarshal(body, &lastPayload))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"granted":true,"ledger_entry_id":"led_test_1"}`))
+	}))
+	defer bridge.Close()
+
+	common.OptionMapRWMutex.Lock()
+	common.OptionMap[service.ClientV1OptionTransferConfig] = ""
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.QuotaPerUnit = oldQuotaPerUnit
+		operation_setting.GetGeneralSetting().QuotaDisplayType = oldDisplayType
+		operation_setting.USDExchangeRate = oldExchangeRate
+		common.OptionMapRWMutex.Lock()
+		delete(common.OptionMap, service.ClientV1OptionTransferConfig)
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	_, err := service.SaveClientV1TransferConfig(service.ClientV1TransferConfig{
+		Targets: []service.ClientV1TransferTarget{
+			{
+				ID:            "moulimouli-aigc",
+				Name:          "MouliMouli AIGC",
+				NameZh:        "MouliMouli AIGC",
+				EndpointURL:   bridge.URL + "/grant",
+				HMACSecret:    "0123456789abcdef0123456789abcdef",
+				CreditsPerUSD: 1,
+				UnitLabel:     "Credits",
+				UnitLabelZh:   "积分",
+				MinUSD:        1,
+				MaxUSD:        1000,
+				Enabled:       true,
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	user := model.User{
+		Username: "cny_transfer_user",
+		Group:    "default",
+		Quota:    2_000_000,
+		Status:   common.UserStatusEnabled,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	entry10, err := service.ExecuteClientV1QuotaTransfer(
+		httptest.NewRequest(http.MethodPost, "/", nil).Context(),
+		user.Id,
+		"moulimouli-aigc",
+		10,
+		"https://api.moulimouli.com",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, model.ClientV1TransferStatusCompleted, entry10.Status)
+	assert.Equal(t, 714286, entry10.QuotaAmount)
+	assert.Equal(t, 1.43, entry10.USDAmount)
+	assert.Equal(t, 10.0, entry10.TargetCredits)
+	assert.Equal(t, int64(10_000_000), entry10.TargetMicrocredits)
+	assert.Equal(t, float64(10_000_000), lastPayload["amount_microcredits"])
+	assert.Contains(t, lastPayload["note"], "¥10.00 -> 10.00 积分")
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 2_000_000-714286, user.Quota)
+
+	entry1, err := service.ExecuteClientV1QuotaTransfer(
+		httptest.NewRequest(http.MethodPost, "/", nil).Context(),
+		user.Id,
+		"moulimouli-aigc",
+		1,
+		"https://api.moulimouli.com",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, 71429, entry1.QuotaAmount)
+	assert.Equal(t, 1.0, entry1.TargetCredits)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 2_000_000-714286-71429, user.Quota)
+
+	operation_setting.USDExchangeRate = 0
+	_, err = service.ExecuteClientV1QuotaTransfer(
+		httptest.NewRequest(http.MethodPost, "/", nil).Context(),
+		user.Id,
+		"moulimouli-aigc",
+		5,
+		"https://api.moulimouli.com",
+	)
+	require.Error(t, err)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 2_000_000-714286-71429, user.Quota)
 }

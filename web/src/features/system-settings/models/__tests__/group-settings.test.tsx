@@ -42,6 +42,7 @@ const defaults = {
   AutoGroups: '["default","vip"]',
   MaxTokenAutoGroups: 5,
   DefaultUseAutoGroup: false,
+  DefaultRoutingStrategy: 'balanced',
   GroupSpecialUsableGroup: '{}',
 }
 
@@ -53,6 +54,7 @@ const schema = z.object({
   AutoGroups: z.string(),
   MaxTokenAutoGroups: positiveIntegerSchema('Enter a positive integer'),
   DefaultUseAutoGroup: z.boolean(),
+  DefaultRoutingStrategy: z.string(),
   GroupSpecialUsableGroup: z.string(),
 })
 
@@ -109,7 +111,7 @@ describe('group settings workspace', () => {
       screen
         .getAllByRole<HTMLInputElement>('textbox', { name: 'Group name' })
         .map((input) => input.value)
-    ).toEqual(['group_1', 'Basic member', 'vip'])
+    ).toEqual(['group_1', 'Default group', 'vip'])
     expect(screen.getAllByRole('spinbutton', { name: 'Ratio' })[2]).toHaveValue(
       0.6
     )
@@ -126,7 +128,7 @@ describe('group settings workspace', () => {
       screen
         .getAllByRole<HTMLInputElement>('textbox', { name: 'Group name' })
         .map((input) => input.value)
-    ).toEqual(['group_2', 'group_1', 'Basic member', 'vip'])
+    ).toEqual(['group_2', 'group_1', 'Default group', 'vip'])
 
     await user.click(
       screen.getByRole('button', { name: 'Save group settings' })
@@ -191,7 +193,7 @@ describe('group settings workspace', () => {
     await user.click(screen.getByRole('tab', { name: 'Auto group order' }))
     const list = screen.getByRole('list', { name: 'Auto group order' })
     expect(
-      screen.getByRole('button', { name: 'Move Basic member up' })
+      screen.getByRole('button', { name: 'Move Default group up' })
     ).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Move vip down' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Move vip up' }))
@@ -200,7 +202,7 @@ describe('group settings workspace', () => {
       screen.getByRole('switch', { name: 'Default to auto groups' })
     )
     await user.click(
-      screen.getByRole('button', { name: 'Remove Basic member' })
+      screen.getByRole('button', { name: 'Remove Default group' })
     )
     expect(screen.getByRole('button', { name: 'Move vip up' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Move vip down' })).toBeDisabled()
@@ -232,21 +234,21 @@ describe('group settings workspace', () => {
     await user.click(screen.getByRole('tab', { name: 'Auto group order' }))
     const list = screen.getByRole('list', { name: 'Auto group order' })
     const handle = screen.getByRole('button', {
-      name: 'Drag Basic member to reorder',
+      name: 'Drag Default group to reorder',
     })
     handle.focus()
     await user.keyboard('{ArrowUp}')
     expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(
-      'Basic member'
+      'Default group'
     )
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
     expect(within(list).getAllByRole('listitem')[2]).toHaveTextContent(
-      'Basic member'
+      'Default group'
     )
     expect(handle).toHaveFocus()
     await user.keyboard('{ArrowUp}')
     expect(within(list).getAllByRole('listitem')[1]).toHaveTextContent(
-      'Basic member'
+      'Default group'
     )
     expect(screen.getByText('Not in pricing table')).toBeVisible()
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
@@ -266,19 +268,19 @@ describe('group settings workspace', () => {
     render(<Fixture initial={{ AutoGroups: '["default"]' }} />)
     await user.click(screen.getByRole('tab', { name: 'Auto group order' }))
     const handle = screen.getByRole('button', {
-      name: 'Drag Basic member to reorder',
+      name: 'Drag Default group to reorder',
     })
     handle.focus()
     await user.keyboard('{ArrowUp}{ArrowDown}')
     const list = screen.getByRole('list', { name: 'Auto group order' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(list).getByRole('listitem')).toHaveTextContent('Basic member')
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Default group')
     expect(handle).toHaveFocus()
     expect(
-      screen.getByRole('button', { name: 'Move Basic member up' })
+      screen.getByRole('button', { name: 'Move Default group up' })
     ).toBeDisabled()
     expect(
-      screen.getByRole('button', { name: 'Move Basic member down' })
+      screen.getByRole('button', { name: 'Move Default group down' })
     ).toBeDisabled()
   })
 

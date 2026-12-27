@@ -34,15 +34,8 @@ func GetUserUsableGroups(userGroup string) map[string]string {
 				}
 			}
 		}
-		route := ratio_setting.MemberRouteGroup(userGroup)
-		if _, ok := groupsCopy[route]; !ok {
-			groupsCopy[route] = "User group"
-		}
-	}
-	// Membership price tiers are assigned to accounts, never selected as routes.
-	for group := range groupsCopy {
-		if ratio_setting.MemberRouteGroup(group) != group {
-			delete(groupsCopy, group)
+		if _, ok := groupsCopy[userGroup]; !ok {
+			groupsCopy[userGroup] = "User group"
 		}
 	}
 	return groupsCopy
@@ -99,11 +92,28 @@ func FilterUserTokenAutoGroups(userGroup string, groups []string) []string {
 	return filtered
 }
 
+// GetUserEffectiveAutoGroups returns the ordered route groups visible when
+// expanding the auto group for a user without a per-token override.
+func GetUserEffectiveAutoGroups(userGroup string) []string {
+	ordered := GetUserAutoGroup(userGroup)
+	if !(model.TokenRouting{Strategy: setting.GetDefaultRoutingStrategy()}).UsesAllGroups() {
+		return ordered
+	}
+	extra := make([]string, 0)
+	for group := range GetUserUsableGroups(userGroup) {
+		if group != "" && group != "auto" && ratio_setting.ContainsGroupRatio(group) && !slices.Contains(ordered, group) {
+			extra = append(extra, group)
+		}
+	}
+	slices.Sort(extra)
+	return append(ordered, extra...)
+}
+
 // GetRequestAutoGroups resolves the ordered Auto groups for the current token.
 // The absence of the context value means that the token inherits the complete
 // global Auto list; a present (even empty) value is an explicit token snapshot.
 func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
-	routing, _ := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting)
+	routing := EffectiveRequestRouting(c)
 	if routing.UsesAllGroups() {
 		groups := make([]string, 0)
 		ratios := make(map[string]float64)

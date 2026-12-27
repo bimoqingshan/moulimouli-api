@@ -219,7 +219,7 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 		}, nil
 	}
 
-	group := ratio_setting.MemberRouteGroup(userGroup)
+	group := userGroup
 	if tokenGroup != "" {
 		group = tokenGroup
 	}

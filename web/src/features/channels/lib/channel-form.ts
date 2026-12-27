@@ -297,6 +297,11 @@ export const channelFormSchema = z
     upstream_model_update_check_enabled: z.boolean().optional(),
     upstream_model_update_auto_sync_enabled: z.boolean().optional(),
     upstream_model_update_ignored_models: z.string().optional(),
+    // Channel price & balance maintenance settings (stored in settings JSON)
+    upstream_currency: z.enum(['USD', 'CNY']).optional(),
+    price_auto_sync_enabled: z.boolean().optional(),
+    price_markup_percent: z.number().finite().gt(-100).max(10000).optional(),
+    balance_alert_threshold: z.number().finite().min(0).nullable().optional(),
     // The bound plugin's channel settings (type 61, stored in settings JSON)
     plugin_config: z.record(z.string(), z.unknown()).optional(),
     // Switches of the bound plugin's relay routes that differ from their
@@ -502,6 +507,10 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   upstream_model_update_check_enabled: false,
   upstream_model_update_auto_sync_enabled: false,
   upstream_model_update_ignored_models: '',
+  upstream_currency: 'USD',
+  price_auto_sync_enabled: false,
+  price_markup_percent: 0,
+  balance_alert_threshold: null,
   advanced_custom: '',
   plugin_config: {},
   plugin_routes: {},
@@ -588,6 +597,10 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateCheckEnabled = false
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
+  let upstreamCurrency: 'USD' | 'CNY' = 'USD'
+  let priceAutoSyncEnabled = false
+  let priceMarkupPercent = 0
+  let balanceAlertThreshold: number | null = null
   let advancedCustom = ''
   let pluginConfig: Record<string, unknown> = {}
   let pluginRoutes: Record<string, boolean> = {}
@@ -621,6 +634,22 @@ export function transformChannelToFormDefaults(
       )
         ? parsed.upstream_model_update_ignored_models.join(',')
         : ''
+      upstreamCurrency =
+        String(parsed.upstream_currency || '').toUpperCase() === 'CNY'
+          ? 'CNY'
+          : 'USD'
+      priceAutoSyncEnabled = parsed.price_auto_sync_enabled === true
+      priceMarkupPercent =
+        typeof parsed.price_markup_percent === 'number' &&
+        Number.isFinite(parsed.price_markup_percent)
+          ? parsed.price_markup_percent
+          : 0
+      balanceAlertThreshold =
+        typeof parsed.balance_alert_threshold === 'number' &&
+        Number.isFinite(parsed.balance_alert_threshold) &&
+        parsed.balance_alert_threshold >= 0
+          ? parsed.balance_alert_threshold
+          : null
       if (parsed.advanced_custom) {
         advancedCustom = stringifyAdvancedCustomConfig(parsed.advanced_custom)
       }
@@ -688,6 +717,10 @@ export function transformChannelToFormDefaults(
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
     upstream_model_update_auto_sync_enabled: upstreamModelUpdateAutoSyncEnabled,
     upstream_model_update_ignored_models: upstreamModelUpdateIgnoredModels,
+    upstream_currency: upstreamCurrency,
+    price_auto_sync_enabled: priceAutoSyncEnabled,
+    price_markup_percent: priceMarkupPercent,
+    balance_alert_threshold: balanceAlertThreshold,
     advanced_custom: advancedCustom,
     plugin_config: pluginConfig,
     plugin_routes: pluginRoutes,
@@ -916,6 +949,32 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     settingsObj.plugin_routes = formData.plugin_routes
   } else {
     delete settingsObj.plugin_routes
+  }
+
+  if (formData.upstream_currency === 'CNY') {
+    settingsObj.upstream_currency = 'CNY'
+  } else {
+    delete settingsObj.upstream_currency
+  }
+  settingsObj.price_auto_sync_enabled =
+    formData.price_auto_sync_enabled === true
+  if (
+    typeof formData.price_markup_percent === 'number' &&
+    Number.isFinite(formData.price_markup_percent) &&
+    formData.price_markup_percent !== 0
+  ) {
+    settingsObj.price_markup_percent = formData.price_markup_percent
+  } else {
+    delete settingsObj.price_markup_percent
+  }
+  if (
+    typeof formData.balance_alert_threshold === 'number' &&
+    Number.isFinite(formData.balance_alert_threshold) &&
+    formData.balance_alert_threshold > 0
+  ) {
+    settingsObj.balance_alert_threshold = formData.balance_alert_threshold
+  } else {
+    delete settingsObj.balance_alert_threshold
   }
 
   return JSON.stringify(settingsObj)

@@ -45,6 +45,13 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -73,6 +80,7 @@ type GroupFormValues = {
   AutoGroups: string
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
+  DefaultRoutingStrategy: string
   GroupSpecialUsableGroup: string
 }
 
@@ -221,6 +229,64 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                       />
                     </FormControl>
                   </SettingsSwitchItem>
+                )}
+              />
+            }
+            defaultRoutingStrategyField={
+              <FormField
+                control={form.control}
+                name='DefaultRoutingStrategy'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Default routing strategy')}</FormLabel>
+                    <Select
+                      items={[
+                        { value: 'balanced', label: t('Smart balance') },
+                        { value: 'cost', label: t('Price first') },
+                        { value: 'stability', label: t('Stability first') },
+                        { value: 'speed', label: t('Speed first') },
+                        { value: 'all', label: t('All authorized groups') },
+                        {
+                          value: 'inherit',
+                          label: t('Inherit global Auto order'),
+                        },
+                      ]}
+                      value={field.value || 'balanced'}
+                      onValueChange={(value) => {
+                        if (value) field.onChange(value)
+                      }}
+                    >
+                      <FormControl>
+                        <SelectTrigger className='w-full'>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value='balanced'>
+                          {t('Smart balance')}
+                        </SelectItem>
+                        <SelectItem value='cost'>{t('Price first')}</SelectItem>
+                        <SelectItem value='stability'>
+                          {t('Stability first')}
+                        </SelectItem>
+                        <SelectItem value='speed'>
+                          {t('Speed first')}
+                        </SelectItem>
+                        <SelectItem value='all'>
+                          {t('All authorized groups')}
+                        </SelectItem>
+                        <SelectItem value='inherit'>
+                          {t('Inherit global Auto order')}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {t(
+                        'Site-wide strategy used when a request routes through Smart Routing without a per-key override.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
                 )}
               />
             }
@@ -432,6 +498,61 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                     />
                   </FormControl>
                 </SettingsSwitchItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='DefaultRoutingStrategy'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Default routing strategy')}</FormLabel>
+                  <Select
+                    items={[
+                      { value: 'balanced', label: t('Smart balance') },
+                      { value: 'cost', label: t('Price first') },
+                      { value: 'stability', label: t('Stability first') },
+                      { value: 'speed', label: t('Speed first') },
+                      { value: 'all', label: t('All authorized groups') },
+                      {
+                        value: 'inherit',
+                        label: t('Inherit global Auto order'),
+                      },
+                    ]}
+                    value={field.value || 'balanced'}
+                    onValueChange={(value) => {
+                      if (value) field.onChange(value)
+                    }}
+                  >
+                    <FormControl>
+                      <SelectTrigger className='w-full sm:w-72'>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value='balanced'>
+                        {t('Smart balance')}
+                      </SelectItem>
+                      <SelectItem value='cost'>{t('Price first')}</SelectItem>
+                      <SelectItem value='stability'>
+                        {t('Stability first')}
+                      </SelectItem>
+                      <SelectItem value='speed'>{t('Speed first')}</SelectItem>
+                      <SelectItem value='all'>
+                        {t('All authorized groups')}
+                      </SelectItem>
+                      <SelectItem value='inherit'>
+                        {t('Inherit global Auto order')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    {t(
+                      'Site-wide strategy used when a request routes through Smart Routing without a per-key override.'
+                    )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
               )}
             />
           </SettingsForm>

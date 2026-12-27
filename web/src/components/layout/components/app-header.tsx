@@ -26,7 +26,6 @@ import { LanguageSwitcher } from '@/components/language-switcher'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { CatalogNotifications } from '@/features/pricing/components/CatalogNotifications'
-import { SystemUpdateAction } from '@/features/system-update/system-update-action'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useSidebarView } from '@/hooks/use-sidebar-view'
 import { useStatus } from '@/hooks/use-status'
@@ -180,7 +179,6 @@ export function AppHeader({
             <SystemBrand variant='inline' />
           </div>
         )}
-        <SystemUpdateAction presentation='version' />
       </div>
 
       {leftContent ? (

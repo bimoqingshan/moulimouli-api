@@ -81,13 +81,17 @@ export function calculatePresetPricing(
   presetValue: number,
   priceRatio: number,
   discount: number,
-  usdExchangeRate: number = 1
+  usdExchangeRate: number = 1,
+  isCNY: boolean = false
 ) {
-  const originalPrice = presetValue * priceRatio
+  const effectiveRate = usdExchangeRate > 0 ? usdExchangeRate : 1
+  const originalPrice = isCNY
+    ? (presetValue * priceRatio) / effectiveRate
+    : presetValue * priceRatio
   const actualPrice = originalPrice * discount
   const savedAmount = originalPrice - actualPrice
   const hasDiscount = discount < 1.0
-  const displayValue = presetValue * usdExchangeRate
+  const displayValue = isCNY ? presetValue : presetValue * usdExchangeRate
 
   return {
     displayValue,

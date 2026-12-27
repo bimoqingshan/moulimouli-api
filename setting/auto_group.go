@@ -4,23 +4,58 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 
 	"github.com/QuantumNous/new-api/common"
 )
 
 const DefaultMaxTokenAutoGroups = 5
+const DefaultRoutingStrategyValue = "balanced"
 
 var autoGroups = []string{
 	"default",
 }
 
-var DefaultUseAutoGroup = false
+var DefaultUseAutoGroup = true
 
 var maxTokenAutoGroups atomic.Int64
 
+var (
+	defaultRoutingStrategy      = DefaultRoutingStrategyValue
+	defaultRoutingStrategyMutex sync.RWMutex
+)
+
 func init() {
 	maxTokenAutoGroups.Store(DefaultMaxTokenAutoGroups)
+}
+
+func GetDefaultRoutingStrategy() string {
+	defaultRoutingStrategyMutex.RLock()
+	defer defaultRoutingStrategyMutex.RUnlock()
+	return defaultRoutingStrategy
+}
+
+func ValidateDefaultRoutingStrategy(value string) error {
+	switch value {
+	case "", "inherit", "all", "balanced", "cost", "stability", "speed":
+		return nil
+	default:
+		return fmt.Errorf("DefaultRoutingStrategy must be one of inherit, all, balanced, cost, stability, speed")
+	}
+}
+
+func UpdateDefaultRoutingStrategy(value string) error {
+	if err := ValidateDefaultRoutingStrategy(value); err != nil {
+		return err
+	}
+	if value == "" {
+		value = "inherit"
+	}
+	defaultRoutingStrategyMutex.Lock()
+	defaultRoutingStrategy = value
+	defaultRoutingStrategyMutex.Unlock()
+	return nil
 }
 
 func ContainsAutoGroup(group string) bool {

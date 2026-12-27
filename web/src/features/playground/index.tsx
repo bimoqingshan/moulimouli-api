@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useStatus } from '@/hooks/use-status'
+
 import { PlaygroundChat } from './components/chat/playground-chat'
 import { PlaygroundInput } from './components/input/playground-input'
 import {
@@ -24,10 +26,16 @@ import {
   usePlaygroundOptions,
   usePlaygroundState,
 } from './hooks'
+import type { PlaygroundRoutingStrategy } from './types'
 
 export function Playground({
   requestedModel,
 }: { requestedModel?: string } = {}) {
+  const { status } = useStatus()
+  const defaultRoutingStrategy =
+    status?.default_routing_strategy ||
+    status?.data?.default_routing_strategy ||
+    'balanced'
   const {
     config,
     parameterEnabled,
@@ -108,6 +116,11 @@ export function Playground({
           modelValue={config.model}
           models={models}
           onGroupChange={(value) => updateConfig('group', value)}
+          routingStrategy={config.routingStrategy}
+          defaultRoutingStrategy={defaultRoutingStrategy}
+          onRoutingStrategyChange={(strategy) =>
+            updateConfig('routingStrategy', strategy as PlaygroundRoutingStrategy)
+          }
           onConfigChange={updateConfig}
           onClearMessages={handleClearMessages}
           onModelChange={(value) => updateConfig('model', value)}

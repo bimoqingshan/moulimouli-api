@@ -147,13 +147,20 @@ export function usePlaygroundOptions({
   useEffect(() => {
     if (!groupsData) return
 
+    const sortedGroups = [...groupsData].sort((a, b) => {
+      if (a.value === 'auto') return -1
+      if (b.value === 'auto') return 1
+      if (a.value === 'default') return -1
+      if (b.value === 'default') return 1
+      return a.value.localeCompare(b.value)
+    })
     setGroups(
-      groupsData.map((group) => ({
+      sortedGroups.map((group) => ({
         ...group,
-        label: memberGroupLabel(group.label, t),
+        label: memberGroupLabel(group.value, t),
       }))
     )
-    const fallback = getGroupFallback(groupsData, currentGroup)
+    const fallback = getGroupFallback(sortedGroups, currentGroup)
 
     if (fallback) {
       updateConfig('group', fallback)

@@ -619,3 +619,55 @@ func TestSharedEndpointRebindsToBoundNewAPIExtension(t *testing.T) {
 	assert.Equal(t, "alpha", c.GetString("task_plugin_key"), "the first bound candidate executes regardless of the earlier pin")
 	assert.Equal(t, "alpha", c.MustGet(jsplugin.ContextKeyPinnedEndpoint).(jsplugin.PinnedEndpoint).Plugin.Meta.Key)
 }
+
+func TestPlaygroundSmartRoutingMiddleware(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	origAutoGroups := setting.AutoGroups2JsonString()
+	origUsableGroups := setting.UserUsableGroups2JSONString()
+	origRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(origAutoGroups))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(origUsableGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(origRatios))
+	})
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default"]`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"auto":"Smart Routing","default":"Default group"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+
+	db := setupChannelRoutingTestDB(t, "sqlite")
+	channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Key: "pg-key", Group: "default", Models: "pg-model", Status: common.ChannelStatusEnabled}
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, channel.AddAbilities(db))
+	common.MemoryCacheEnabled = true
+	model.InitChannelCache()
+
+	run := func(body string) (*httptest.ResponseRecorder, *gin.Context) {
+		gin.SetMode(gin.TestMode)
+		w := httptest.NewRecorder()
+		r := gin.New()
+		var captured *gin.Context
+		r.POST("/pg/chat/completions", func(c *gin.Context) {
+			common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+			common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+			c.Next()
+		}, Distribute(), func(c *gin.Context) {
+			captured = c
+			c.Status(http.StatusNoContent)
+		})
+		req := httptest.NewRequest(http.MethodPost, "/pg/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		return w, captured
+	}
+
+	w, c := run(`{"model":"pg-model","group":"auto","routing_strategy":"speed"}`)
+	require.Equal(t, http.StatusNoContent, w.Code)
+	require.NotNil(t, c)
+	assert.True(t, common.GetContextKeyBool(c, constant.ContextKeyTokenCrossGroupRetry))
+	routing, ok := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting)
+	require.True(t, ok)
+	assert.Equal(t, "speed", routing.Strategy)
+
+	badW, _ := run(`{"model":"pg-model","group":"auto","routing_strategy":"invalid"}`)
+	assert.Equal(t, http.StatusBadRequest, badW.Code)
+}

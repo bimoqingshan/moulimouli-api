@@ -57,6 +57,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { getPaymentErrorTranslation } from '@/features/wallet/lib/payment'
+import { useSystemConfig } from '@/hooks/use-system-config'
 import { handleServerError } from '@/lib/handle-server-error'
 import { cn } from '@/lib/utils'
 
@@ -248,6 +249,8 @@ export function PaymentSettingsSection({
   complianceDefaults,
 }: PaymentSettingsSectionProps) {
   const { t } = useTranslation()
+  const { currency } = useSystemConfig()
+  const isCNY = currency?.quotaDisplayType === 'CNY'
   const queryClient = useQueryClient()
   const updateOption = useUpdateOption()
   const initialFormValues = React.useMemo<PaymentFormValues>(
@@ -1027,7 +1030,11 @@ export function PaymentSettingsSection({
                     name='MinTopUp'
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>{t('Minimum top-up (USD)')}</FormLabel>
+                        <FormLabel>
+                          {isCNY
+                            ? t('Minimum top-up (CNY)')
+                            : t('Minimum top-up (USD)')}
+                        </FormLabel>
                         <FormControl>
                           <Input
                             type='number'
@@ -1037,9 +1044,13 @@ export function PaymentSettingsSection({
                           />
                         </FormControl>
                         <FormDescription>
-                          {t(
-                            'Smallest USD amount users can recharge (Epay, XunHuPay)'
-                          )}
+                          {isCNY
+                            ? t(
+                                'Smallest CNY amount users can recharge (Epay, XunHuPay)'
+                              )
+                            : t(
+                                'Smallest USD amount users can recharge (Epay, XunHuPay)'
+                              )}
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -1146,6 +1157,7 @@ export function PaymentSettingsSection({
                             <AmountOptionsVisualEditor
                               value={field.value}
                               onChange={field.onChange}
+                              currencySymbol={isCNY ? '¥' : '$'}
                             />
                           ) : (
                             <JsonCodeEditor
@@ -1206,6 +1218,8 @@ export function PaymentSettingsSection({
                             <AmountDiscountVisualEditor
                               value={field.value}
                               onChange={field.onChange}
+                              currencySymbol={isCNY ? '¥' : '$'}
+                              isCNY={isCNY}
                             />
                           ) : (
                             <JsonCodeEditor

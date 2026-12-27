@@ -59,7 +59,7 @@ test.each([
   async (key, index) => {
     const user = userEvent.setup()
     render(<PricingFixture />)
-    const row = screen.getByDisplayValue('Basic member').closest('tr')
+    const row = screen.getByDisplayValue('Default group').closest('tr')
     assert(row)
     const input = within(row).getAllByRole('spinbutton')[
       index
@@ -88,37 +88,37 @@ test.each([
   }
 )
 
-test('editing a membership price preserves all tier IDs and group visibility', () => {
+test('keeps default group protected while allowing custom route groups to be deleted', () => {
   const prices = {
     default: 1,
-    member2: 0.95,
-    member3: 0.9,
-    member4: 0.85,
-    member5: 0.8,
+    economy: 0.8,
   }
   render(<PricingFixture prices={prices} />)
   const names = screen.getAllByRole<HTMLInputElement>('textbox', {
     name: 'Group name',
   })
   expect(names.map((input) => input.value)).toEqual([
-    'Basic member',
-    'Silver member',
-    'Gold member',
-    'Platinum member',
-    'Diamond member',
+    'Default group',
+    'economy',
   ])
-  const row = screen.getByDisplayValue('Gold member').closest('tr')
-  assert(row)
-  const selectable = within(row).getByRole('checkbox')
-  fireEvent.click(selectable)
-  expect(selectable).not.toBeChecked()
-  expect(within(row).getByRole('button', { name: 'Delete' })).toBeDisabled()
-  fireEvent.change(within(row).getByRole('spinbutton', { name: 'Ratio' }), {
-    target: { value: '0.88' },
-  })
+  const defaultRow = screen.getByDisplayValue('Default group').closest('tr')
+  assert(defaultRow)
+  expect(
+    within(defaultRow).getByRole('button', { name: 'Delete' })
+  ).toBeDisabled()
+  const economyRow = screen.getByDisplayValue('economy').closest('tr')
+  assert(economyRow)
+  expect(
+    within(economyRow).getByRole('button', { name: 'Delete' })
+  ).toBeEnabled()
+  fireEvent.change(
+    within(economyRow).getByRole('spinbutton', { name: 'Ratio' }),
+    {
+      target: { value: '0.75' },
+    }
+  )
   const saved = JSON.parse(
     screen.getByRole('status', { name: 'Saved ratios' }).textContent ?? '{}'
   )
-  expect(JSON.parse(saved.GroupRatio)).toEqual({ ...prices, member3: 0.88 })
-  expect(JSON.parse(saved.UserUsableGroups)).toEqual({})
+  expect(JSON.parse(saved.GroupRatio)).toEqual({ default: 1, economy: 0.75 })
 })

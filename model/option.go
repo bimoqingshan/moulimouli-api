@@ -1,8 +1,10 @@
 package model
 
 import (
+	"errors"
 	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,6 +138,7 @@ func InitOptionMap() {
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
 	common.OptionMap["DefaultUseAutoGroup"] = strconv.FormatBool(setting.DefaultUseAutoGroup)
+	common.OptionMap["DefaultRoutingStrategy"] = setting.GetDefaultRoutingStrategy()
 	common.OptionMap["MaxTokenAutoGroups"] = strconv.Itoa(setting.GetMaxTokenAutoGroups())
 	common.OptionMap["PayMethods"] = operation_setting.PayMethods2JsonString()
 	common.OptionMap["GitHubClientId"] = ""
@@ -313,6 +316,9 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
+	}
+	if key == "DefaultRoutingStrategy" {
+		return setting.ValidateDefaultRoutingStrategy(value)
 	}
 	return nil
 }
@@ -566,6 +572,8 @@ func updateOptionMap(key string, value string) (err error) {
 		err = setting.UpdateAutoGroupsByJsonString(value)
 	case "MaxTokenAutoGroups":
 		err = setting.UpdateMaxTokenAutoGroups(value)
+	case "DefaultRoutingStrategy":
+		err = setting.UpdateDefaultRoutingStrategy(value)
 	case "CustomCallbackAddress":
 		operation_setting.CustomCallbackAddress = value
 	case "EpayId":
@@ -788,4 +796,384 @@ func handleConfigUpdate(key, value string) bool {
 	}
 
 	return true // 已处理
+}
+
+var legacyMemberGroups = []string{"member2", "member3", "member4", "member5"}
+
+func isLegacyMemberGroup(name string) bool {
+	return slices.Contains(legacyMemberGroups, name)
+}
+
+func migrateLegacyMemberGroups(db *gorm.DB) error {
+	if db == nil {
+		return nil
+	}
+	groupCol := commonGroupCol
+	if groupCol == "" {
+		groupCol = "`group`"
+	}
+	keyCol := commonKeyCol
+	if keyCol == "" {
+		keyCol = "`key`"
+	}
+
+	if db.Migrator().HasTable(&Option{}) {
+		updateOpt := func(key string, transform func(raw string) (string, bool)) error {
+			var opt Option
+			err := db.Where(keyCol+" = ?", key).First(&opt).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			next, changed := transform(opt.Value)
+			if !changed {
+				return nil
+			}
+			return db.Model(&Option{}).Where(keyCol+" = ?", key).Update("value", next).Error
+		}
+
+		for _, key := range []string{"GroupRatio", "group_ratio_setting.group_ratio", "TopupGroupRatio"} {
+			if err := updateOpt(key, func(raw string) (string, bool) {
+				var m map[string]float64
+				if err := common.UnmarshalJsonStr(raw, &m); err != nil {
+					return raw, false
+				}
+				changed := false
+				for _, g := range legacyMemberGroups {
+					if _, ok := m[g]; ok {
+						delete(m, g)
+						changed = true
+					}
+				}
+				if !changed {
+					return raw, false
+				}
+				encoded, err := common.Marshal(m)
+				if err != nil {
+					return raw, false
+				}
+				return string(encoded), true
+			}); err != nil {
+				return err
+			}
+		}
+
+		if err := updateOpt("UserUsableGroups", func(raw string) (string, bool) {
+			var usable map[string]string
+			if err := common.UnmarshalJsonStr(raw, &usable); err != nil {
+				return raw, false
+			}
+			changed := false
+			removedMember := false
+			for _, g := range legacyMemberGroups {
+				if _, ok := usable[g]; ok {
+					delete(usable, g)
+					changed = true
+					removedMember = true
+				}
+			}
+			if desc, ok := usable["default"]; ok && (desc == "Basic member" || desc == "基础会员" || desc == "基礎會員") {
+				usable["default"] = "Default group"
+				changed = true
+			}
+			if desc, ok := usable["auto"]; ok && desc == "Auto" {
+				usable["auto"] = "Smart Routing"
+				changed = true
+			} else if !ok && (removedMember || changed) {
+				usable["auto"] = "Smart Routing"
+				changed = true
+			}
+			if !changed {
+				return raw, false
+			}
+			encoded, err := common.Marshal(usable)
+			if err != nil {
+				return raw, false
+			}
+			return string(encoded), true
+		}); err != nil {
+			return err
+		}
+
+		for _, key := range []string{"GroupGroupRatio", "group_ratio_setting.group_group_ratio"} {
+			if err := updateOpt(key, func(raw string) (string, bool) {
+				var nested map[string]map[string]float64
+				if err := common.UnmarshalJsonStr(raw, &nested); err != nil {
+					return raw, false
+				}
+				changed := false
+				for parent, child := range nested {
+					if isLegacyMemberGroup(parent) {
+						delete(nested, parent)
+						changed = true
+						continue
+					}
+					for _, g := range legacyMemberGroups {
+						if _, ok := child[g]; ok {
+							delete(child, g)
+							changed = true
+						}
+					}
+					if len(child) == 0 && changed {
+						delete(nested, parent)
+					}
+				}
+				if !changed {
+					return raw, false
+				}
+				encoded, err := common.Marshal(nested)
+				if err != nil {
+					return raw, false
+				}
+				return string(encoded), true
+			}); err != nil {
+				return err
+			}
+		}
+
+		if err := updateOpt("group_ratio_setting.group_special_usable_group", func(raw string) (string, bool) {
+			var special map[string]map[string]string
+			if err := common.UnmarshalJsonStr(raw, &special); err != nil {
+				return raw, false
+			}
+			changed := false
+			for parent, child := range special {
+				if isLegacyMemberGroup(parent) {
+					delete(special, parent)
+					changed = true
+					continue
+				}
+				childChanged := false
+				for entry := range child {
+					target := strings.TrimPrefix(strings.TrimPrefix(entry, "+:"), "-:")
+					if isLegacyMemberGroup(target) {
+						delete(child, entry)
+						childChanged = true
+						changed = true
+					}
+				}
+				if childChanged && len(child) == 0 {
+					delete(special, parent)
+				}
+			}
+			if !changed {
+				return raw, false
+			}
+			encoded, err := common.Marshal(special)
+			if err != nil {
+				return raw, false
+			}
+			return string(encoded), true
+		}); err != nil {
+			return err
+		}
+
+		if err := updateOpt("AutoGroups", func(raw string) (string, bool) {
+			var groups []string
+			if err := common.UnmarshalJsonStr(raw, &groups); err != nil {
+				return raw, false
+			}
+			filtered := make([]string, 0, len(groups))
+			changed := false
+			for _, g := range groups {
+				if isLegacyMemberGroup(g) {
+					changed = true
+					continue
+				}
+				filtered = append(filtered, g)
+			}
+			if !changed {
+				return raw, false
+			}
+			encoded, err := common.Marshal(filtered)
+			if err != nil {
+				return raw, false
+			}
+			return string(encoded), true
+		}); err != nil {
+			return err
+		}
+
+		if err := updateOpt("ModelRequestRateLimitGroup", func(raw string) (string, bool) {
+			var limits map[string]any
+			if err := common.UnmarshalJsonStr(raw, &limits); err != nil {
+				return raw, false
+			}
+			changed := false
+			for _, g := range legacyMemberGroups {
+				if _, ok := limits[g]; ok {
+					delete(limits, g)
+					changed = true
+				}
+			}
+			if !changed {
+				return raw, false
+			}
+			encoded, err := common.Marshal(limits)
+			if err != nil {
+				return raw, false
+			}
+			return string(encoded), true
+		}); err != nil {
+			return err
+		}
+	}
+
+	if db.Migrator().HasTable(&User{}) {
+		if err := db.Model(&User{}).Where(groupCol+" IN ?", legacyMemberGroups).Update(groupCol, "default").Error; err != nil {
+			return err
+		}
+	}
+
+	if db.Migrator().HasTable(&Token{}) {
+		if err := db.Model(&Token{}).Where(groupCol+" IN ?", legacyMemberGroups).Update(groupCol, "default").Error; err != nil {
+			return err
+		}
+		var tokens []Token
+		if err := db.Select("id", "auto_groups").Where("auto_groups LIKE ?", "%member%").Find(&tokens).Error; err != nil {
+			return err
+		}
+		for _, tok := range tokens {
+			trimmed := strings.TrimSpace(tok.AutoGroups)
+			switch {
+			case strings.HasPrefix(trimmed, "["):
+				var groups []string
+				if err := common.UnmarshalJsonStr(trimmed, &groups); err != nil {
+					continue
+				}
+				filtered := make([]string, 0, len(groups))
+				changed := false
+				for _, g := range groups {
+					if isLegacyMemberGroup(g) {
+						changed = true
+						continue
+					}
+					filtered = append(filtered, g)
+				}
+				if !changed {
+					continue
+				}
+				next := ""
+				if len(filtered) > 0 {
+					encoded, err := common.Marshal(filtered)
+					if err != nil {
+						return err
+					}
+					next = string(encoded)
+				}
+				if err := db.Model(&Token{}).Where("id = ?", tok.Id).Update("auto_groups", next).Error; err != nil {
+					return err
+				}
+			case strings.HasPrefix(trimmed, "{"):
+				var routing TokenRouting
+				if err := common.UnmarshalJsonStr(trimmed, &routing); err != nil {
+					continue
+				}
+				changed := false
+				if len(routing.Groups) > 0 {
+					filtered := make([]string, 0, len(routing.Groups))
+					for _, g := range routing.Groups {
+						if isLegacyMemberGroup(g) {
+							changed = true
+							continue
+						}
+						filtered = append(filtered, g)
+					}
+					routing.Groups = filtered
+				}
+				for modelName, groups := range routing.Models {
+					filtered := make([]string, 0, len(groups))
+					modelChanged := false
+					for _, g := range groups {
+						if isLegacyMemberGroup(g) {
+							modelChanged = true
+							changed = true
+							continue
+						}
+						filtered = append(filtered, g)
+					}
+					if modelChanged {
+						if len(filtered) == 0 {
+							delete(routing.Models, modelName)
+						} else {
+							routing.Models[modelName] = filtered
+						}
+					}
+				}
+				if !changed {
+					continue
+				}
+				encoded, err := common.Marshal(routing)
+				if err != nil {
+					return err
+				}
+				if err := db.Model(&Token{}).Where("id = ?", tok.Id).Update("auto_groups", string(encoded)).Error; err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	if db.Migrator().HasTable(&SubscriptionPlan{}) {
+		if err := db.Model(&SubscriptionPlan{}).Where("upgrade_group IN ?", legacyMemberGroups).Update("upgrade_group", "").Error; err != nil {
+			return err
+		}
+		if err := db.Model(&SubscriptionPlan{}).Where("downgrade_group IN ?", legacyMemberGroups).Update("downgrade_group", "").Error; err != nil {
+			return err
+		}
+	}
+
+	if db.Migrator().HasTable(&UserSubscription{}) {
+		if err := db.Model(&UserSubscription{}).Where("upgrade_group IN ?", legacyMemberGroups).Update("upgrade_group", "").Error; err != nil {
+			return err
+		}
+		if err := db.Model(&UserSubscription{}).Where("downgrade_group IN ?", legacyMemberGroups).Update("downgrade_group", "").Error; err != nil {
+			return err
+		}
+		if err := db.Model(&UserSubscription{}).Where("prev_user_group IN ?", legacyMemberGroups).Update("prev_user_group", "default").Error; err != nil {
+			return err
+		}
+	}
+
+	if db.Migrator().HasTable(&Ability{}) {
+		if err := db.Where(groupCol+" IN ?", legacyMemberGroups).Delete(&Ability{}).Error; err != nil {
+			return err
+		}
+	}
+
+	if db.Migrator().HasTable(&Channel{}) {
+		var channels []Channel
+		if err := db.Select("id", groupCol).Where(groupCol+" LIKE ?", "%member%").Find(&channels).Error; err != nil {
+			return err
+		}
+		for _, ch := range channels {
+			parts := strings.Split(ch.Group, ",")
+			filtered := make([]string, 0, len(parts))
+			changed := false
+			for _, part := range parts {
+				g := strings.TrimSpace(part)
+				if isLegacyMemberGroup(g) {
+					changed = true
+					continue
+				}
+				if g != "" {
+					filtered = append(filtered, g)
+				}
+			}
+			if !changed {
+				continue
+			}
+			next := "default"
+			if len(filtered) > 0 {
+				next = strings.Join(filtered, ",")
+			}
+			if err := db.Model(&Channel{}).Where("id = ?", ch.Id).Update(groupCol, next).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }

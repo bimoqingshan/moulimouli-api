@@ -23,6 +23,10 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { ClientManagement } from '../index'
 
@@ -37,6 +41,12 @@ vi.mock('react-i18next', () => ({
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  useSystemConfigStore.setState({
+    config: {
+      ...useSystemConfigStore.getState().config,
+      currency: { ...DEFAULT_CURRENCY_CONFIG },
+    },
+  })
 })
 
 describe('ClientManagement', () => {
@@ -345,5 +355,76 @@ describe('ClientManagement', () => {
         ],
       }
     )
+  })
+
+  it('uses CNY labels for transfer config when display mode is CNY', async () => {
+    useSystemConfigStore.setState({
+      config: {
+        ...useSystemConfigStore.getState().config,
+        currency: {
+          ...DEFAULT_CURRENCY_CONFIG,
+          quotaDisplayType: 'CNY',
+          usdExchangeRate: 7,
+        },
+      },
+    })
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/api/v1/admin/client-config/models') {
+        return {
+          data: {
+            code: 0,
+            data: {
+              providerKey: 'moulimouli-cloud',
+              displayName: 'MouliMouli Cloud',
+              syncPricingEnabled: true,
+              fallbackModel: 'deepseek-chat',
+              models: [],
+            },
+          },
+        }
+      }
+      if (url === '/api/v1/admin/client-config/transfers') {
+        return {
+          data: {
+            code: 0,
+            data: {
+              targets: [
+                {
+                  id: 'moulimouli-aigc',
+                  name: 'MouliMouli AIGC',
+                  nameZh: 'MouliMouli AIGC',
+                  endpointUrl:
+                    'https://moulimouli.com/api/linghua/internal/credits/grant',
+                  hasSecret: true,
+                  creditsPerUsd: 1,
+                  unitLabel: 'Credits',
+                  unitLabelZh: '积分',
+                  minUsd: 1,
+                  maxUsd: 1000,
+                  enabled: true,
+                },
+              ],
+            },
+          },
+        }
+      }
+      return { data: { code: 0, data: [] } }
+    })
+
+    const user = userEvent.setup()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={qc}>
+        <ClientManagement />
+      </QueryClientProvider>
+    )
+
+    await user.click(screen.getByRole('tab', { name: /Quota Transfer/i }))
+    expect(await screen.findByLabelText('Credits per 1 CNY')).toBeVisible()
+    expect(screen.getByLabelText('Min CNY')).toBeVisible()
+    expect(screen.getByLabelText('Max CNY')).toBeVisible()
+    expect(screen.queryByLabelText('Credits per 1 USD')).not.toBeInTheDocument()
   })
 })

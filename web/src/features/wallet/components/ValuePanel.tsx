@@ -58,10 +58,13 @@ export function PurchasingPower({ amount }: { amount: number }) {
   const model = models.find((m) => m.model_name === name)
   const quote = model && unitPrice(model, group)
   const perUnit = Number(status?.quota_per_unit)
+  const exchangeRate = Number(status?.usd_exchange_rate)
   const budget =
     status?.quota_display_type === 'TOKENS'
       ? Math.floor(amount / perUnit)
-      : amount
+      : status?.quota_display_type === 'CNY'
+        ? amount / (exchangeRate > 0 ? exchangeRate : 1)
+        : amount
   const units = quote && estimateUnits(budget, quote)
   const usage = useQuery({
     queryKey: ['purchase-power', user?.id],

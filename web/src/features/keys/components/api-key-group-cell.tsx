@@ -36,8 +36,16 @@ type ApiKeyGroupCellProps = {
   crossGroupRetry: boolean
   group: string
   ratio?: GroupRatio
+  routingStrategy?: string
   shouldReduceMotion: boolean
 }
+
+const ROUTING_STRATEGY_LABELS = new Map<string, string>([
+  ['balanced', 'Smart balance'],
+  ['cost', 'Price first'],
+  ['stability', 'Stability first'],
+  ['speed', 'Speed first'],
+])
 
 export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
   const { t } = useTranslation()
@@ -66,6 +74,11 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     )
   }
 
+  const autoLabelKey =
+    (props.routingStrategy
+      ? ROUTING_STRATEGY_LABELS.get(props.routingStrategy)
+      : undefined) ?? 'Smart Routing'
+
   return (
     <Tooltip>
       <TooltipTrigger
@@ -81,7 +94,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
         }
       >
         <StatusBadge
-          label={t('Cross-group')}
+          label={t(autoLabelKey)}
           variant='info'
           copyable={false}
           className='px-0'

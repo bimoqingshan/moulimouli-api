@@ -16,7 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronsUpDown, Check, CpuIcon, LayersIcon } from 'lucide-react'
+import {
+  ChevronsUpDown,
+  Check,
+  Coins,
+  Compass,
+  CpuIcon,
+  Gauge,
+  LayersIcon,
+  ShieldCheck,
+} from 'lucide-react'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -609,10 +618,21 @@ export interface ModelGroupSelectorProps {
   selectedGroup: string
   groups: GroupOption[]
   onGroupChange: (value: string) => void
+  // Smart routing strategy props (optional)
+  routingStrategy?: string
+  defaultRoutingStrategy?: string
+  onRoutingStrategyChange?: (strategy: string) => void
   // Common props
   className?: string
   disabled?: boolean
 }
+
+const ROUTING_STRATEGY_PRESETS = [
+  { id: 'balanced', labelKey: 'Smart balance', icon: Compass },
+  { id: 'cost', labelKey: 'Price first', icon: Coins },
+  { id: 'stability', labelKey: 'Stability first', icon: ShieldCheck },
+  { id: 'speed', labelKey: 'Speed first', icon: Gauge },
+] as const
 
 /**
  * Combined Model and Group Selector Component
@@ -625,6 +645,9 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
   selectedGroup,
   groups,
   onGroupChange,
+  routingStrategy,
+  defaultRoutingStrategy,
+  onRoutingStrategyChange,
   className,
   disabled = false,
 }) => {
@@ -728,6 +751,29 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
     }
   }, [open, selectedGroup, selectedModel])
 
+  const hasAutoGroup = useMemo(
+    () => groups.some((group) => group.value === 'auto'),
+    [groups]
+  )
+  const routeGroupCount = useMemo(
+    () => groups.filter((group) => group.value !== 'auto').length,
+    [groups]
+  )
+  const isSingleRouteAutoOnly =
+    Boolean(onRoutingStrategyChange) && hasAutoGroup && routeGroupCount <= 1
+
+  const effectiveStrategy =
+    routingStrategy || defaultRoutingStrategy || 'balanced'
+  const activeStrategyPreset = ROUTING_STRATEGY_PRESETS.find(
+    (preset) => preset.id === effectiveStrategy
+  )
+  const groupBadgeLabel =
+    (isSingleRouteAutoOnly || selectedGroup === 'auto') &&
+    onRoutingStrategyChange &&
+    activeStrategyPreset
+      ? t(activeStrategyPreset.labelKey)
+      : currentGroup?.label || t('Group')
+
   const renderTrigger = () => (
     <Button
       aria-expanded={open}
@@ -746,8 +792,8 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
       <span className='min-w-0 truncate text-xs'>
         {currentModel?.label || t('Model')}
       </span>
-      <span className='bg-muted text-muted-foreground hidden max-w-20 shrink-0 rounded px-1.5 py-0.5 text-[10px] sm:inline-flex'>
-        {currentGroup?.label || t('Group')}
+      <span className='bg-muted text-muted-foreground hidden max-w-24 shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] sm:inline-flex'>
+        {groupBadgeLabel}
       </span>
       <ChevronsUpDown className='text-muted-foreground ml-auto size-3.5 shrink-0 opacity-60' />
     </Button>
@@ -760,46 +806,97 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
         !isMobile && modelGroupSelectorLayoutClasses.groupColumn
       )}
     >
-      <div className='text-muted-foreground px-1 text-[11px] leading-4 font-medium'>
-        {t('Model Group')}
-      </div>
-      <div
-        className={cn(
-          'grid gap-1',
-          !isMobile && modelGroupSelectorLayoutClasses.groupScroll
-        )}
-        ref={groupScrollContainerRef}
-      >
-        {groups.map((group) => {
-          const isSelected = selectedGroup === group.value
+      {!isSingleRouteAutoOnly && (
+        <>
+          <div className='text-muted-foreground px-1 text-[11px] leading-4 font-medium'>
+            {t('Model Group')}
+          </div>
+          <div
+            className={cn(
+              'grid gap-1',
+              !isMobile && modelGroupSelectorLayoutClasses.groupScroll
+            )}
+            ref={groupScrollContainerRef}
+          >
+            {groups.map((group) => {
+              const isSelected = selectedGroup === group.value
 
-          return (
-            <button
-              className={cn(
-                'flex min-w-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[12px] leading-4 transition-colors',
-                isSelected
-                  ? 'bg-primary/10 text-foreground'
-                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-              )}
-              disabled={disabled}
-              key={group.value}
-              onClick={() => handleGroupChange(group.value)}
-              ref={isSelected ? selectedGroupOptionRef : undefined}
-              type='button'
-            >
-              <span className='min-w-0 truncate font-medium'>
-                {group.label}
-              </span>
-              <Check
-                className={cn(
-                  'size-3.5 shrink-0',
-                  isSelected ? 'opacity-100' : 'opacity-0'
-                )}
-              />
-            </button>
-          )
-        })}
-      </div>
+              return (
+                <button
+                  className={cn(
+                    'flex min-w-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[12px] leading-4 transition-colors',
+                    isSelected
+                      ? 'bg-primary/10 text-foreground'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                  )}
+                  disabled={disabled}
+                  key={group.value}
+                  onClick={() => handleGroupChange(group.value)}
+                  ref={isSelected ? selectedGroupOptionRef : undefined}
+                  type='button'
+                >
+                  <span className='min-w-0 truncate font-medium'>
+                    {group.label}
+                  </span>
+                  <Check
+                    className={cn(
+                      'size-3.5 shrink-0',
+                      isSelected ? 'opacity-100' : 'opacity-0'
+                    )}
+                  />
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {(isSingleRouteAutoOnly || selectedGroup === 'auto') &&
+        onRoutingStrategyChange && (
+          <div
+            className={cn(
+              'shrink-0 space-y-1',
+              !isSingleRouteAutoOnly && 'border-border/60 border-t pt-2'
+            )}
+          >
+            <div className='text-muted-foreground px-1 text-[11px] leading-4 font-medium'>
+              {t('Routing Strategy')}
+            </div>
+            <div className='grid gap-1'>
+              {ROUTING_STRATEGY_PRESETS.map(({ id, labelKey, icon: Icon }) => {
+                const isSelected = effectiveStrategy === id
+                return (
+                  <button
+                    key={id}
+                    type='button'
+                    disabled={disabled}
+                    aria-pressed={isSelected}
+                    onClick={() => onRoutingStrategyChange(id)}
+                    className={cn(
+                      'flex min-w-0 items-center justify-between gap-1.5 rounded-md text-left leading-4 transition-colors',
+                      isSingleRouteAutoOnly
+                        ? 'px-2.5 py-2 text-[12px]'
+                        : 'px-2 py-1.5 text-[11px]',
+                      isSelected
+                        ? 'bg-primary/10 text-foreground font-medium'
+                        : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                    )}
+                  >
+                    <span className='flex min-w-0 items-center gap-1.5'>
+                      <Icon className='size-3.5 shrink-0' aria-hidden='true' />
+                      <span className='truncate'>{t(labelKey)}</span>
+                    </span>
+                    <Check
+                      className={cn(
+                        'size-3.5 shrink-0',
+                        isSelected ? 'opacity-100' : 'opacity-0'
+                      )}
+                    />
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
     </div>
   )
 

@@ -71,27 +71,33 @@ func TestGetRequestAutoGroupsDoesNotFallBackAfterPermissionChange(t *testing.T) 
 	assert.Empty(t, groups)
 }
 
-func TestMemberPricingOnSharedRoute(t *testing.T) {
-	originalRatios := ratio_setting.GroupRatio2JSONString()
-	originalOverrides := ratio_setting.GroupGroupRatio2JSONString()
-	originalUsable := setting.UserUsableGroups2JSONString()
+func TestDefaultRoutingStrategyAndEffectiveAutoGroups(t *testing.T) {
+	configureRequestAutoGroupsTest(t)
+	originalStrategy := setting.GetDefaultRoutingStrategy()
 	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
-		require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(originalOverrides))
-		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalUsable))
+		require.NoError(t, setting.UpdateDefaultRoutingStrategy(originalStrategy))
 	})
-	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Basic member","member5":"Diamond member"}`))
-	require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString("{}"))
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"member2":0.95,"member3":0.9,"member4":0.85,"member5":0.73,"custom":2}`))
-	for group, want := range map[string]float64{"default": 1, "member2": 0.95, "member3": 0.9, "member4": 0.85, "member5": 0.73} {
-		route := ratio_setting.MemberRouteGroup(group)
-		assert.Equal(t, "default", route)
-		assert.True(t, IsUserSelectableGroup(group, route))
-		assert.False(t, IsUserSelectableGroup(group, "member5"))
-		assert.Equal(t, want, GetUserGroupRatio(group, route))
-	}
-	assert.Equal(t, 2.0, GetUserGroupRatio("member5", "custom"))
-	assert.Equal(t, "custom", ratio_setting.MemberRouteGroup("custom"))
-	require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{"member5":{"default":0.6}}`))
-	assert.Equal(t, 0.6, GetUserGroupRatio("member5", "default"))
+
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["vip"]`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":2,"svip":0.5}`))
+	require.NoError(t, setting.UpdateDefaultRoutingStrategy("inherit"))
+	assert.Equal(t, []string{"vip"}, GetUserEffectiveAutoGroups("default"))
+	ctx := newRequestAutoGroupsContext()
+	assert.Equal(t, []string{"vip"}, GetRequestAutoGroups(ctx, "default"))
+
+	require.NoError(t, setting.UpdateDefaultRoutingStrategy("balanced"))
+	assert.Equal(t, []string{"vip", "default", "svip"}, GetUserEffectiveAutoGroups("default"))
+	assert.Equal(t, []string{"svip", "default", "vip"}, GetRequestAutoGroups(ctx, "default"))
+
+	require.NoError(t, setting.UpdateDefaultRoutingStrategy("cost"))
+	assert.Equal(t, []string{"svip", "default", "vip"}, GetRequestAutoGroups(ctx, "default"))
+
+	// Explicit per-token custom group snapshots are never overridden by DefaultRoutingStrategy.
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip"})
+	assert.Equal(t, []string{"vip"}, GetRequestAutoGroups(ctx, "default"))
+
+	// Pure route groups: no hidden member group redirection.
+	assert.Equal(t, 1.0, GetUserGroupRatio("economy", "default"))
+	assert.NoError(t, setting.ValidateDefaultRoutingStrategy("balanced"))
+	assert.Error(t, setting.ValidateDefaultRoutingStrategy("unknown_strategy"))
 }

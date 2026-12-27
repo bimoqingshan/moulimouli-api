@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
 // balanceQueryTimeout bounds the balance query of one key in an update of all
@@ -219,8 +220,82 @@ func updateBalanceInRun(channel *model.Channel) {
 	result, err := withBalanceTimeout(func() (channelBalanceResult, error) {
 		return updateChannelBalance(channel)
 	})
-	if err == nil && result.RawResponse == "" && emptyBalance(jsplugin.BalanceResult{Amount: &result.Balance}) {
-		service.DisableChannel(*types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, "", channel.GetAutoBan()), "Insufficient balance")
+	if err == nil && result.RawResponse == "" {
+		checkChannelLowBalanceAlert(channel, result.Balance)
+		if emptyBalance(jsplugin.BalanceResult{Amount: &result.Balance}) {
+			service.DisableChannel(*types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, "", channel.GetAutoBan()), "Insufficient balance")
+		}
+	}
+}
+
+// checkChannelLowBalanceAlert sends a deduplicated admin notification when a
+// channel's finite USD balance drops below its configured threshold, and resets
+// the cooldown timestamp once the balance recovers above the threshold.
+func checkChannelLowBalanceAlert(channel *model.Channel, balanceUSD float64) {
+	if channel == nil || math.IsNaN(balanceUSD) || math.IsInf(balanceUSD, 0) {
+		return
+	}
+	settings := channel.GetOtherSettings()
+	if settings.BalanceAlertThreshold == nil || *settings.BalanceAlertThreshold <= 0 {
+		return
+	}
+	threshold := *settings.BalanceAlertThreshold
+	now := common.GetTimestamp()
+
+	if balanceUSD >= threshold {
+		if settings.BalanceLastAlertTime > 0 {
+			settings.BalanceLastAlertTime = 0
+			persistChannelOtherSettings(channel.Id, settings)
+		}
+		return
+	}
+
+	cooldownMinutes := max(operation_setting.GetMonitorSetting().BalanceAlertCooldownMinutes, operation_setting.MinBalanceAlertCooldownMinutes)
+	cooldownSeconds := int64(cooldownMinutes) * 60
+	if settings.BalanceLastAlertTime > 0 && now-settings.BalanceLastAlertTime < cooldownSeconds {
+		return
+	}
+
+	settings.BalanceLastAlertTime = now
+	persistChannelOtherSettings(channel.Id, settings)
+
+	isCNY := operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY && operation_setting.USDExchangeRate > 0
+	displayBalance := balanceUSD
+	displayThreshold := threshold
+	currencyLabel := "USD"
+	symbol := "$"
+	if isCNY {
+		displayBalance = balanceUSD * operation_setting.USDExchangeRate
+		displayThreshold = threshold * operation_setting.USDExchangeRate
+		currencyLabel = "CNY"
+		symbol = "¥"
+	}
+
+	channelID := channel.Id
+	channelName := channel.Name
+	service.NotifyChannelWatchers(dto.NotifyTypeBalanceAlert, func(lang string) (string, string) {
+		switch lang {
+		case "zh-CN":
+			return fmt.Sprintf("渠道低余额告警：%s (#%d)", channelName, channelID),
+				fmt.Sprintf("渠道「%s」（ID: %d）当前上游余额为 %s%.2f %s，已低于告警阈值 %s%.2f %s，请及时充值。", channelName, channelID, symbol, displayBalance, currencyLabel, symbol, displayThreshold, currencyLabel)
+		case "zh-TW":
+			return fmt.Sprintf("渠道低餘額告警：%s (#%d)", channelName, channelID),
+				fmt.Sprintf("渠道「%s」（ID: %d）當前上游餘額為 %s%.2f %s，已低於告警閾值 %s%.2f %s，請及時儲值。", channelName, channelID, symbol, displayBalance, currencyLabel, symbol, displayThreshold, currencyLabel)
+		default:
+			return fmt.Sprintf("Low Channel Balance Alert: %s (#%d)", channelName, channelID),
+				fmt.Sprintf("Channel %q (ID: %d) upstream balance is %s%.2f %s, below the alert threshold of %s%.2f %s. Please top up soon.", channelName, channelID, symbol, displayBalance, currencyLabel, symbol, displayThreshold, currencyLabel)
+		}
+	})
+}
+
+func persistChannelOtherSettings(channelID int, settings dto.ChannelOtherSettings) {
+	encoded, err := common.Marshal(settings)
+	if err != nil {
+		common.SysError(common.LogText("failed to marshal channel other settings: channel_id=%d, error=%v", channelID, err))
+		return
+	}
+	if err := model.DB.Model(&model.Channel{}).Where("id = ?", channelID).Update("settings", string(encoded)).Error; err != nil {
+		common.SysError(common.LogText("failed to persist channel other settings: channel_id=%d, error=%v", channelID, err))
 	}
 }
 

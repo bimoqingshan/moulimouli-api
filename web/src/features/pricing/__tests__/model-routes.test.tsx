@@ -22,11 +22,14 @@ import {
   createMemoryHistory,
   RouterProvider,
 } from '@tanstack/react-router'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, it, expect } from 'vitest'
 
+import type { PerfModelSummary } from '@/features/performance-metrics/types'
+
 import { ModelRoutes } from '../components/ModelRoutes'
+import { PricingTable } from '../components/pricing-table'
 import {
   getModelCategory,
   modelFamily,
@@ -62,7 +65,7 @@ it('expands one model into multiple routes and collapses them from the keyboard'
   expect(row.getAttribute('aria-expanded')).toBe('true')
   expect(screen.getByText('vip')).toBeTruthy()
   expect(screen.getByText('Lowest route price')).toBeVisible()
-  expect(screen.getByText('Basic member')).toBeTruthy()
+  expect(screen.getAllByText('Default group')).toHaveLength(2)
   row.focus()
   await user.keyboard('{Enter}')
   expect(screen.queryByText('vip')).toBeNull()
@@ -96,7 +99,7 @@ it.each([
     })
   ).toBe(expected)
 })
-it('expands a single family into both original IDs and hides missing prices', async () => {
+it('keeps distinct model IDs as separate cards and hides missing prices', async () => {
   const user = userEvent.setup()
   const models = ['seedance-2-0-fast-hc', 'seedance-2.0-fast-g'].map(
     (model_name, id) => ({
@@ -120,10 +123,15 @@ it('expands a single family into both original IDs and hides missing prices', as
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   render(<RouterProvider router={router} />)
-  const row = await screen.findByRole('button', { name: /Seedance 2.0 Fast/ })
-  await user.click(row)
-  expect(screen.getByText(models[0].model_name)).toBeTruthy()
-  expect(screen.getByText(models[1].model_name)).toBeTruthy()
+  const firstRow = await screen.findByRole('button', {
+    name: /seedance-2-0-fast-hc/,
+  })
+  const secondRow = screen.getByRole('button', {
+    name: /seedance-2\.0-fast-g/,
+  })
+  expect(screen.getAllByRole('article')).toHaveLength(2)
+  await user.click(firstRow)
+  await user.click(secondRow)
   expect(screen.queryByText('75')).toBeNull()
   expect(screen.queryByText(/highest route price/)).toBeNull()
   expect(screen.getAllByText('Unset price').length).toBeGreaterThanOrEqual(2)
@@ -197,3 +205,302 @@ it.each([
     expect(screen.queryByText('Lowest route price')).toBeNull()
   }
 )
+
+it('renders 24h success rate progress, hourly trend, and related metrics on route cards', async () => {
+  const model = {
+    id: 1,
+    model_name: 'alpha-pro',
+    quota_type: 0,
+    completion_ratio: 1,
+    model_ratio: 1,
+    enable_groups: ['default'],
+    group_ratio: { default: 1 },
+  }
+  const perfByModel = new Map<string, PerfModelSummary>([
+    [
+      'alpha-pro',
+      {
+        model_name: 'alpha-pro',
+        avg_latency_ms: 1250,
+        success_rate: 98.5,
+        avg_tps: 45.2,
+        request_count: 1500,
+        recent_success_series: [
+          { ts: 3600, success_rate: 100 },
+          { ts: 7200, success_rate: 95 },
+        ],
+      },
+    ],
+  ])
+  const routeTree = createRootRoute({
+    component: () => (
+      <ModelRoutes
+        models={[model]}
+        options={{}}
+        onDetails={() => {}}
+        perfByModel={perfByModel}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  const metrics = await screen.findByRole('group', {
+    name: 'Performance metrics for the last 24 hours',
+  })
+  const bar = within(metrics).getByRole('progressbar', {
+    name: '24h success rate',
+  })
+  expect(bar).toHaveAttribute('aria-valuenow', '98.5')
+  expect(within(metrics).getByText('98.50%')).toHaveClass('text-emerald-500')
+  expect(
+    within(metrics).getByRole('img', { name: '24h success rate' }).children
+  ).toHaveLength(2)
+  expect(within(metrics).getByText('1.25s')).toBeVisible()
+  expect(within(metrics).getByText('45.2 t/s')).toBeVisible()
+  expect(within(metrics).getByText(/1\.5K/i)).toBeVisible()
+})
+
+it('shows real 0.00% progress for zero success rate and omits progressbar when metrics are missing or NaN', async () => {
+  const models = ['zero-model', 'missing-model', 'nan-model'].map(
+    (model_name, id) => ({
+      id,
+      model_name,
+      quota_type: 0,
+      completion_ratio: 1,
+      model_ratio: 1,
+      enable_groups: ['default'],
+      group_ratio: { default: 1 },
+    })
+  )
+  const perfByModel = new Map<string, PerfModelSummary>([
+    [
+      'zero-model',
+      {
+        model_name: 'zero-model',
+        avg_latency_ms: 0,
+        success_rate: 0,
+        avg_tps: 0,
+        request_count: 3,
+      },
+    ],
+    [
+      'nan-model',
+      {
+        model_name: 'nan-model',
+        avg_latency_ms: Number.NaN,
+        success_rate: Number.NaN,
+        avg_tps: Number.NaN,
+      },
+    ],
+  ])
+  const routeTree = createRootRoute({
+    component: () => (
+      <ModelRoutes
+        models={models}
+        options={{}}
+        onDetails={() => {}}
+        perfByModel={perfByModel}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  const [zeroGroup, missingGroup, nanGroup] = await screen.findAllByRole(
+    'group',
+    { name: 'Performance metrics for the last 24 hours' }
+  )
+  const zeroBar = within(zeroGroup).getByRole('progressbar', {
+    name: '24h success rate',
+  })
+  expect(zeroBar).toHaveAttribute('aria-valuenow', '0')
+  expect(within(zeroGroup).getByText('0.00%')).toHaveClass('text-red-600')
+  expect(
+    within(missingGroup).queryByRole('progressbar')
+  ).not.toBeInTheDocument()
+  expect(within(missingGroup).queryByRole('img')).not.toBeInTheDocument()
+  expect(within(nanGroup).queryByRole('progressbar')).not.toBeInTheDocument()
+  expect(within(nanGroup).queryByRole('img')).not.toBeInTheDocument()
+  expect(within(missingGroup).getAllByText('—')).toHaveLength(4)
+  expect(within(nanGroup).getAllByText('—')).toHaveLength(4)
+})
+
+it('applies success rate color grading across excellent, warning, and critical thresholds', async () => {
+  const models = ['full', 'warn', 'crit'].map((model_name, id) => ({
+    id,
+    model_name,
+    quota_type: 0,
+    completion_ratio: 1,
+    model_ratio: 1,
+    enable_groups: ['default'],
+    group_ratio: { default: 1 },
+  }))
+  const perfByModel = new Map<string, PerfModelSummary>([
+    [
+      'full',
+      {
+        model_name: 'full',
+        avg_latency_ms: 200,
+        success_rate: 100,
+        avg_tps: 80,
+        request_count: 10,
+      },
+    ],
+    [
+      'warn',
+      {
+        model_name: 'warn',
+        avg_latency_ms: 200,
+        success_rate: 80,
+        avg_tps: 80,
+        request_count: 10,
+      },
+    ],
+    [
+      'crit',
+      {
+        model_name: 'crit',
+        avg_latency_ms: 200,
+        success_rate: 50,
+        avg_tps: 80,
+        request_count: 10,
+      },
+    ],
+  ])
+  const routeTree = createRootRoute({
+    component: () => (
+      <ModelRoutes
+        models={models}
+        options={{}}
+        onDetails={() => {}}
+        perfByModel={perfByModel}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('100.00%')).toHaveClass('text-emerald-600')
+  expect(screen.getByText('80.00%')).toHaveClass('text-amber-600')
+  expect(screen.getByText('50.00%')).toHaveClass('text-red-600')
+})
+
+it('renders expanded model metadata only when present', async () => {
+  const user = userEvent.setup()
+  const models = [
+    {
+      id: 1,
+      model_name: 'rich-model',
+      description: 'Fast reasoning model',
+      context_length: 128000,
+      max_output_tokens: 16000,
+      supported_endpoint_types: ['openai', 'anthropic'],
+      tags: 'reasoning,coding',
+      quota_type: 0,
+      completion_ratio: 1,
+      model_ratio: 1,
+      enable_groups: ['default'],
+      group_ratio: { default: 1 },
+    },
+    {
+      id: 2,
+      model_name: 'bare-model',
+      quota_type: 0,
+      completion_ratio: 1,
+      model_ratio: 1,
+      enable_groups: ['default'],
+      group_ratio: { default: 1 },
+    },
+  ]
+  const routeTree = createRootRoute({
+    component: () => (
+      <ModelRoutes models={models} options={{}} onDetails={() => {}} />
+    ),
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  const richButton = await screen.findByRole('button', { name: /rich-model/ })
+  const bareButton = screen.getByRole('button', { name: /bare-model/ })
+  expect(richButton).toHaveTextContent(/128K/i)
+  await user.click(richButton)
+  await user.click(bareButton)
+  const [richArticle, bareArticle] = screen.getAllByRole('article')
+  expect(
+    within(richArticle).getAllByText('Fast reasoning model').length
+  ).toBeGreaterThanOrEqual(2)
+  expect(within(richArticle).getByText('Max output')).toBeVisible()
+  expect(within(richArticle).getByText(/16K/i)).toBeVisible()
+  expect(within(richArticle).getByText('openai')).toBeVisible()
+  expect(within(richArticle).getByText('anthropic')).toBeVisible()
+  expect(within(richArticle).getByText('reasoning')).toBeVisible()
+  expect(within(richArticle).getByText('coding')).toBeVisible()
+  expect(within(bareArticle).queryByText('Max output')).toBeNull()
+  expect(within(bareArticle).queryByText('Endpoints')).toBeNull()
+  expect(within(bareArticle).queryByText('Tags')).toBeNull()
+})
+
+it('renders the Success rate column in PricingTable with progressbar only when data exists', () => {
+  const models = [
+    {
+      id: 1,
+      model_name: 'healthy-model',
+      quota_type: 0,
+      completion_ratio: 1,
+      model_ratio: 1,
+      enable_groups: ['default'],
+      group_ratio: { default: 1 },
+    },
+    {
+      id: 2,
+      model_name: 'idle-model',
+      quota_type: 0,
+      completion_ratio: 1,
+      model_ratio: 1,
+      enable_groups: ['default'],
+      group_ratio: { default: 1 },
+    },
+  ]
+  const perfByModel = new Map<string, PerfModelSummary>([
+    [
+      'healthy-model',
+      {
+        model_name: 'healthy-model',
+        avg_latency_ms: 450,
+        success_rate: 96.4,
+        avg_tps: 60,
+        request_count: 240,
+      },
+    ],
+  ])
+  render(<PricingTable models={models} perfByModel={perfByModel} />)
+  expect(
+    screen.getByRole('columnheader', { name: 'Success rate' })
+  ).toBeVisible()
+  const rows = screen.getAllByRole('row')
+  const healthyRow = rows.find((r) => r.textContent?.includes('healthy-model'))
+  const idleRow = rows.find((r) => r.textContent?.includes('idle-model'))
+  if (!healthyRow || !idleRow) {
+    throw new Error('Expected healthy-model and idle-model rows')
+  }
+  const bar = within(healthyRow).getByRole('progressbar', {
+    name: '24h success rate',
+  })
+  expect(bar).toHaveAttribute('aria-valuenow', '96.4')
+  expect(within(healthyRow).getByText('96.40%')).toBeVisible()
+  expect(within(healthyRow).getByText('450ms')).toBeVisible()
+  const idleMetrics = within(idleRow).getByRole('group', {
+    name: 'Performance metrics for the last 24 hours',
+  })
+  expect(within(idleMetrics).queryByRole('progressbar')).not.toBeInTheDocument()
+  expect(within(idleMetrics).getByText('—')).toBeVisible()
+})

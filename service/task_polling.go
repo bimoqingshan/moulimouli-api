@@ -714,6 +714,21 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 // finalizeTerminalTask 终态统一收尾（状态 CAS 赢家调用，恰好一次）：采样 + 结算 + 失败兜底退款。
 func finalizeTerminalTask(ctx context.Context, adaptor TaskPollingAdaptor, task *model.Task, taskResult *relaycommon.TaskInfo) {
 	perfmetrics.RecordTaskResult(task, taskResult)
+	if task != nil && task.ChannelId > 0 {
+		modelName := task.Properties.OriginModelName
+		if bc := task.PrivateData.BillingContext; bc != nil && bc.OriginModelName != "" {
+			modelName = bc.OriginModelName
+		}
+		endTs := task.FinishTime
+		if endTs <= 0 {
+			endTs = time.Now().Unix()
+		}
+		var latencyMs int64
+		if task.SubmitTime > 0 && endTs > task.SubmitTime {
+			latencyMs = (endTs - task.SubmitTime) * 1000
+		}
+		RecordChannelRoutingOutcome(modelName, task.ChannelId, task.Status == model.TaskStatusSuccess, latencyMs, 0, false)
+	}
 	billingSettled := settleTaskBillingOnComplete(ctx, adaptor, task, taskResult)
 	if task.Status == model.TaskStatusFailure && !billingSettled && task.Quota != 0 {
 		RefundTaskQuota(ctx, task, task.FailReason)

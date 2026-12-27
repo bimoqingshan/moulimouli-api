@@ -16,25 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarHeader,
   SidebarRail,
-  useSidebar,
 } from '@/components/ui/sidebar'
 import { useLayout } from '@/context/layout-provider'
-import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { useSidebarView } from '@/hooks/use-sidebar-view'
-import { formatQuota } from '@/lib/format'
 import { MOTION_TRANSITION, MOTION_VARIANTS } from '@/lib/motion'
-import { useAuthStore } from '@/stores/auth-store'
 
 import { NavGroup } from './nav-group'
 import { SidebarViewHeader } from './sidebar-view-header'
@@ -58,14 +50,9 @@ import { SystemBrand } from './system-brand'
  * in the registry; this component requires no changes.
  */
 export function AppSidebar() {
-  const { t } = useTranslation()
   const { collapsible, variant } = useLayout()
-  const { state } = useSidebar()
   const { key, view, navGroups } = useSidebarView()
   const shouldReduce = useReducedMotion()
-  const isWalletVisible = useIsSidebarModuleVisible('/wallet')
-  const quota = useAuthStore((s) => s.auth.user?.quota)
-  const hasUser = useAuthStore((s) => !!s.auth.user)
 
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
@@ -95,34 +82,6 @@ export function AppSidebar() {
           </motion.div>
         </AnimatePresence>
       </SidebarContent>
-
-      {hasUser && isWalletVisible && state !== 'collapsed' && (
-        <SidebarFooter className='p-3'>
-          <div className='border-border/80 bg-card/90 relative overflow-hidden rounded-2xl border p-3.5'>
-            <div
-              aria-hidden='true'
-              className='pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(ellipse_at_top,var(--brand-accent-wash),transparent_72%)]'
-            />
-            <div className='relative flex flex-col gap-3'>
-              <div className='space-y-0.5'>
-                <p className='text-muted-foreground text-[11px] font-medium'>
-                  {t('Account Balance')}
-                </p>
-                <p className='text-foreground font-mono text-xl font-semibold tracking-tight tabular-nums'>
-                  {formatQuota(quota ?? 0)}
-                </p>
-              </div>
-              <Button
-                size='sm'
-                className='bg-primary text-primary-foreground hover:bg-primary/90 h-9 w-full rounded-full text-xs font-medium'
-                render={<Link to='/wallet' />}
-              >
-                {t('Top Up')}
-              </Button>
-            </div>
-          </div>
-        </SidebarFooter>
-      )}
 
       <SidebarRail />
     </Sidebar>

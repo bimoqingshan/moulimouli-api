@@ -39,6 +39,8 @@ import type {
   Channel,
   ChannelBalanceResponse,
   ChannelOpsResponse,
+  ChannelPriceMaintenanceResponse,
+  ChannelPriceMaintenanceSyncSummary,
   ChannelTestResponse,
   CopyChannelParams,
   CopyChannelResponse,
@@ -872,4 +874,60 @@ export async function getPrefillGroups(
 }> {
   const res = await api.get('/api/prefill_group', { params: { type } })
   return res.data
+}
+
+// ============================================================================
+// Channel Price & Balance Maintenance
+// ============================================================================
+
+export async function getChannelPriceMaintenance(
+  channelId: number
+): Promise<ChannelPriceMaintenanceResponse> {
+  const res = await api.get<{
+    success: boolean
+    data: ChannelPriceMaintenanceResponse
+  }>(`/api/channel/${channelId}/price_maintenance`, { disableDuplicate: true })
+  return requireServerSuccess(res.data).data
+}
+
+export async function updateChannelPriceMaintenance(
+  channelId: number,
+  payload: {
+    price_auto_sync_enabled?: boolean
+    price_markup_percent?: number
+    price_locked_models?: string[]
+    upstream_currency?: 'USD' | 'CNY'
+    upstream_unit_cost_cny?: number
+    clear_upstream_unit_cost_cny?: boolean
+    balance_alert_threshold?: number
+    clear_balance_threshold?: boolean
+    apply_selling_prices?: boolean
+  }
+): Promise<ChannelPriceMaintenanceResponse> {
+  const res = await api.put<{
+    success: boolean
+    data: ChannelPriceMaintenanceResponse
+  }>(`/api/channel/${channelId}/price_maintenance`, payload)
+  return requireServerSuccess(res.data).data
+}
+
+export async function probeChannelPrices(
+  channelId: number,
+  payload: { active_probe?: boolean; apply_selling_prices?: boolean }
+): Promise<ChannelPriceMaintenanceResponse> {
+  const res = await api.post<{
+    success: boolean
+    data: ChannelPriceMaintenanceResponse
+  }>(`/api/channel/${channelId}/price_maintenance/probe`, payload, {
+    timeout: 120000,
+  })
+  return requireServerSuccess(res.data).data
+}
+
+export async function syncAllChannelPrices(): Promise<ChannelPriceMaintenanceSyncSummary> {
+  const res = await api.post<{
+    success: boolean
+    data: ChannelPriceMaintenanceSyncSummary
+  }>('/api/channel/price_maintenance/sync_all', {}, { timeout: 120000 })
+  return requireServerSuccess(res.data).data
 }

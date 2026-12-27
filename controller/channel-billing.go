@@ -474,8 +474,9 @@ func updateChannelSub2APIBalance(channel *model.Channel) (float64, error) {
 	if subscription != nil && subscription.DailyLimitUSD == nil && subscription.WeeklyLimitUSD == nil && subscription.MonthlyLimitUSD == nil {
 		return 0, errors.New("Sub2API /v1/usage reports an unlimited subscription without a finite balance")
 	}
-	channel.UpdateBalance(*balance)
-	return *balance, nil
+	internalBalance := *balance * upstreamToInternalUSDFactor(channel.GetOtherSettings())
+	channel.UpdateBalance(internalBalance)
+	return internalBalance, nil
 }
 
 // updateChannelNewAPIBalance reads the upstream key's remaining quota. When the
@@ -533,7 +534,7 @@ func updateChannelNewAPIBalance(channel *model.Channel) (float64, error) {
 	if status.Data.QuotaPerUnit <= 0 {
 		return 0, errors.New("New API /api/status response is missing quota_per_unit")
 	}
-	balance := remaining / status.Data.QuotaPerUnit
+	balance := (remaining / status.Data.QuotaPerUnit) * upstreamToInternalUSDFactor(channel.GetOtherSettings())
 	channel.UpdateBalance(balance)
 	return balance, nil
 }
@@ -650,6 +651,18 @@ func updateStandardChannelBalance(channel *model.Channel) (float64, error) {
 		if channel.GetBaseURL() != "" {
 			baseURL = channel.GetBaseURL()
 		}
+		balance, err := updateOpenAIDashboardBalance(channel, baseURL)
+		if err != nil && shouldFallbackToSub2APIUsage(baseURL) {
+			if fallbackBalance, fallbackErr := updateChannelSub2APIBalance(channel); fallbackErr == nil {
+				return fallbackBalance, nil
+			}
+		}
+		return balance, err
+	case constant.ChannelTypeAnthropic, constant.ChannelTypeGemini:
+		if shouldFallbackToSub2APIUsage(channel.GetBaseURL()) {
+			return updateChannelSub2APIBalance(channel)
+		}
+		return 0, common.NewMessage("Not implemented yet")
 	case constant.ChannelTypeAzure:
 		return 0, common.NewMessage("Not implemented yet")
 	case constant.ChannelTypeCustom:
@@ -677,6 +690,20 @@ func updateStandardChannelBalance(channel *model.Channel) (float64, error) {
 	default:
 		return 0, common.NewMessage("Not implemented yet")
 	}
+	return updateOpenAIDashboardBalance(channel, baseURL)
+}
+
+func shouldFallbackToSub2APIUsage(baseURL string) bool {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if trimmed == "" {
+		return false
+	}
+	return !strings.EqualFold(trimmed, "https://api.openai.com") &&
+		!strings.EqualFold(trimmed, "https://api.anthropic.com") &&
+		!strings.EqualFold(trimmed, "https://generativelanguage.googleapis.com")
+}
+
+func updateOpenAIDashboardBalance(channel *model.Channel, baseURL string) (float64, error) {
 	url := fmt.Sprintf("%s/v1/dashboard/billing/subscription", baseURL)
 
 	body, err := GetResponseBody("GET", url, channel, GetAuthHeader(channel.Key))
@@ -753,6 +780,9 @@ func UpdateChannelBalance(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if result.RawResponse == "" {
+		checkChannelLowBalanceAlert(channel, result.Balance)
 	}
 	response := gin.H{
 		"success": true,

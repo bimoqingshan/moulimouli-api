@@ -263,6 +263,18 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			info.SetRequestPluginIngress(ingressSteps, ingressRecord)
 		}
 		perfmetrics.RecordRelayResult(c.Request.Context(), info, apiErr)
+		if info.HasChannelMeta() && info.ChannelId > 0 {
+			outcome := perfmetrics.ClassifyRelayOutcome(c.Request.Context(), info, apiErr)
+			if outcome != perfmetrics.OutcomeIgnored {
+				latencyMs := max(time.Since(info.StartTime).Milliseconds(), 0)
+				hasTtft := info.HasSendResponse()
+				ttftMs := int64(0)
+				if hasTtft {
+					ttftMs = max(info.FirstResponseTime.Sub(info.StartTime).Milliseconds(), 0)
+				}
+				service.RecordChannelRoutingOutcome(info.OriginModelName, info.ChannelId, outcome == perfmetrics.OutcomeSuccess, latencyMs, ttftMs, hasTtft)
+			}
+		}
 		// Settlement already marks the request policy successful, and nothing
 		// reads a termination decision after this point on the WebSocket path,
 		// so neither policy record belongs here.

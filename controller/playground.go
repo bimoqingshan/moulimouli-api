@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
@@ -47,10 +48,15 @@ func Playground(c *gin.Context) {
 	}
 	userCache.WriteContext(c)
 
+	requestedGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+	if requestedGroup == "" {
+		requestedGroup = relayInfo.UsingGroup
+	}
 	tempToken := &model.Token{
-		UserId: userId,
-		Name:   fmt.Sprintf("playground-%s", relayInfo.UsingGroup),
-		Group:  relayInfo.UsingGroup,
+		UserId:          userId,
+		Name:            fmt.Sprintf("playground-%s", requestedGroup),
+		Group:           requestedGroup,
+		CrossGroupRetry: common.GetContextKeyBool(c, constant.ContextKeyTokenCrossGroupRetry),
 	}
 	_ = middleware.SetupContextForToken(c, tempToken)
 

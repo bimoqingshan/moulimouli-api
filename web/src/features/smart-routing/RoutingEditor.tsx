@@ -26,6 +26,7 @@ import {
   getModelCategory,
   type ModelCategory,
 } from '@/features/pricing/lib/model-category'
+import { useStatus } from '@/hooks/use-status'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { memberGroupLabel } from '@/lib/member-group'
 import {
@@ -53,7 +54,12 @@ function initialStrategy(token: ApiKey): Strategy {
 }
 export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
   const { t } = useTranslation()
+  const { status } = useStatus()
   const client = useQueryClient()
+  const globalDefaultStrategy =
+    status?.default_routing_strategy ||
+    status?.data?.default_routing_strategy ||
+    'balanced'
   const [strategy, setStrategy] = useState(() => initialStrategy(token))
   const [retry, setRetry] = useState(
     token.group !== 'auto' || token.cross_group_retry
@@ -76,6 +82,19 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
       label: memberGroupLabel(value, t),
       ratio: pricing.groupRatio[value],
     }))
+  const hasMultipleGroups = options.length > 1
+  const normalizedGlobalStrategy: Strategy =
+    globalDefaultStrategy === 'balanced' ||
+    globalDefaultStrategy === 'cost' ||
+    globalDefaultStrategy === 'stability' ||
+    globalDefaultStrategy === 'speed'
+      ? globalDefaultStrategy
+      : 'balanced'
+  const effectiveStrategy: Strategy =
+    !hasMultipleGroups &&
+    (strategy === 'all' || strategy === 'inherit' || strategy === 'custom')
+      ? normalizedGlobalStrategy
+      : strategy
   const globalOrder = config.groups.filter((g) =>
     Object.hasOwn(pricing.groupRatio, g)
   )
@@ -83,11 +102,11 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
     ...globalOrder,
     ...options.map((o) => o.value).filter((g) => !globalOrder.includes(g)),
   ]
-  if (strategy === 'cost') {
+  if (effectiveStrategy === 'cost') {
     order.sort((a, b) => pricing.groupRatio[a] - pricing.groupRatio[b])
   }
-  if (strategy === 'inherit') order = globalOrder
-  if (strategy === 'custom') order = manual
+  if (effectiveStrategy === 'inherit') order = globalOrder
+  if (effectiveStrategy === 'custom') order = manual
   const pool = order.map((value) => ({
     value,
     label: memberGroupLabel(value, t),
@@ -148,10 +167,10 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
           cross_group_retry: retry,
           routing: {
             strategy:
-              strategy === 'inherit' || strategy === 'custom'
+              effectiveStrategy === 'inherit' || effectiveStrategy === 'custom'
                 ? undefined
-                : strategy,
-            groups: strategy === 'custom' ? manual : [],
+                : effectiveStrategy,
+            groups: effectiveStrategy === 'custom' ? manual : [],
             models: Object.fromEntries(rules),
           },
         })
@@ -209,7 +228,12 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
       id: 'inherit',
       label: t('Inherit global Auto order'),
       icon: Workflow,
-      description: globalOrder.join(' → ') || t('No data'),
+      description:
+        globalDefaultStrategy && globalDefaultStrategy !== 'inherit'
+          ? t('Follows site-wide default strategy: {{strategy}}', {
+              strategy: globalDefaultStrategy,
+            })
+          : globalOrder.join(' → ') || t('No data'),
     },
     custom: {
       id: 'custom',
@@ -225,9 +249,11 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
     strategies.speed,
   ]
   const fixed = [strategies.all, strategies.inherit, strategies.custom]
-  const selected = strategies[strategy]
+  const selected = strategies[effectiveStrategy]
   const dynamic =
-    strategy === 'balanced' || strategy === 'speed' || strategy === 'stability'
+    effectiveStrategy === 'balanced' ||
+    effectiveStrategy === 'speed' ||
+    effectiveStrategy === 'stability'
   function changeRule(name: string, groups: string[]) {
     const next = new Map(rules)
     if (groups.length) next.set(name, groups)
@@ -245,7 +271,9 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
             className='max-w-full flex-wrap'
             variant='outline'
             size='lg'
-            value={dynamic || strategy === 'cost' ? [strategy] : []}
+            value={
+              dynamic || effectiveStrategy === 'cost' ? [effectiveStrategy] : []
+            }
             onValueChange={(values) => {
               const next = presets.find((item) => item.id === values[0])
               if (next) setStrategy(next.id)
@@ -269,34 +297,40 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
         >
           {selected.description}
         </p>
-        <div className='flex flex-wrap items-center justify-between gap-3 border-t pt-3'>
-          <div className='flex min-w-0 flex-wrap gap-1'>
-            {fixed.map(({ id, label, icon: Icon }) => (
-              <Button
-                key={id}
-                size='sm'
-                variant={strategy === id ? 'secondary' : 'ghost'}
-                aria-pressed={strategy === id}
-                disabled={id === 'inherit' && !globalOrder.length}
-                className='aria-pressed:bg-primary/15 aria-pressed:text-foreground rounded-lg'
-                onClick={() => setStrategy(id)}
-              >
-                <Icon aria-hidden='true' />
-                {label}
-              </Button>
-            ))}
+        {hasMultipleGroups && (
+          <div className='flex flex-wrap items-center justify-between gap-3 border-t pt-3'>
+            <div className='flex min-w-0 flex-wrap gap-1'>
+              {fixed.map(({ id, label, icon: Icon }) => (
+                <Button
+                  key={id}
+                  size='sm'
+                  variant={strategy === id ? 'secondary' : 'ghost'}
+                  aria-pressed={strategy === id}
+                  disabled={
+                    id === 'inherit' &&
+                    !globalOrder.length &&
+                    globalDefaultStrategy === 'inherit'
+                  }
+                  className='aria-pressed:bg-primary/15 aria-pressed:text-foreground rounded-lg'
+                  onClick={() => setStrategy(id)}
+                >
+                  <Icon aria-hidden='true' />
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <label className='flex items-center gap-2 text-sm'>
+              {t('Cross-group retry')}
+              <Switch checked={retry} onCheckedChange={setRetry} />
+            </label>
           </div>
-          <label className='flex items-center gap-2 text-sm'>
-            {t('Cross-group retry')}
-            <Switch checked={retry} onCheckedChange={setRetry} />
-          </label>
-        </div>
+        )}
         {token.group !== 'auto' && (
           <p className='text-muted-foreground text-sm'>
             {t('Saving switches this key to Auto. Model limits still apply.')}
           </p>
         )}
-        {strategy === 'custom' && (
+        {hasMultipleGroups && effectiveStrategy === 'custom' && (
           <AutoGroupOrderEditor
             options={options}
             globalOptions={options.filter((o) => globalOrder.includes(o.value))}
@@ -449,7 +483,7 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
                   {open && routes.length === 1 && !override && (
                     <p className='text-muted-foreground px-4 pb-4 text-sm'>
                       {t(
-                        'Only one group serves this model. All strategies use it.'
+                        'Only one group serves this model. Dynamic strategies still optimize channel selection inside it.'
                       )}
                     </p>
                   )}
@@ -482,7 +516,7 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
             !order.length ||
             invalid.length > 0 ||
             order.some((g) => !Object.hasOwn(pricing.groupRatio, g)) ||
-            (strategy === 'custom' && order.length > config.max_count)
+            (effectiveStrategy === 'custom' && order.length > config.max_count)
           }
           onClick={() => save.mutate()}
         >

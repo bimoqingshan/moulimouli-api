@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRightLeft, RefreshCw } from 'lucide-react'
+import { ArrowRightLeft, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -42,7 +42,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { isChineseLanguage } from '@/features/products/api'
+import { useSystemConfig } from '@/hooks/use-system-config'
 import { api } from '@/lib/api'
+import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
 
 interface ClientV1Envelope<T> {
@@ -65,6 +67,7 @@ export interface ProductTransferTarget {
 export interface ProductQuotaTransferRecord {
   transfer_id: string
   target_product: string
+  quota_amount?: number
   usd_amount: number
   target_credits: number
   status: 'pending' | 'completed' | 'refunded'
@@ -72,16 +75,25 @@ export interface ProductQuotaTransferRecord {
   created_at: number
 }
 
+const DEFAULT_VISIBLE_HISTORY = 3
+
 export function ProductQuotaTransferCard(props: {
   onTransferComplete?: () => void
 }) {
   const { t, i18n } = useTranslation()
+  const { currency } = useSystemConfig()
+  const isCNY = currency?.quotaDisplayType === 'CNY'
+  const quotaPerUnit =
+    currency?.quotaPerUnit && currency.quotaPerUnit > 0
+      ? currency.quotaPerUnit
+      : 500000
   const queryClient = useQueryClient()
   const isZh = isChineseLanguage(i18n.resolvedLanguage || i18n.language)
 
   const [selectedTargetId, setSelectedTargetId] = useState('')
   const [usdInput, setUsdInput] = useState('10')
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [historyExpanded, setHistoryExpanded] = useState(false)
 
   const targetsQuery = useQuery({
     queryKey: ['wallet', 'product-transfer-targets'],
@@ -110,7 +122,11 @@ export function ProductQuotaTransferCard(props: {
   })
 
   const createMutation = useMutation({
-    mutationFn: async (payload: { target_product: string; usd_amount: number }) => {
+    mutationFn: async (payload: {
+      target_product: string
+      amount: number
+      usd_amount: number
+    }) => {
       const res = await api.post<ClientV1Envelope<ProductQuotaTransferRecord>>(
         '/api/v1/transfers',
         payload,
@@ -196,6 +212,10 @@ export function ProductQuotaTransferCard(props: {
   const targetName = isZh ? activeTarget.nameZh : activeTarget.name
   const unitLabel = isZh ? activeTarget.unitLabelZh : activeTarget.unitLabel
   const history = historyQuery.data ?? []
+  const hasMoreHistory = history.length > DEFAULT_VISIBLE_HISTORY
+  const visibleHistory = historyExpanded
+    ? history
+    : history.slice(0, DEFAULT_VISIBLE_HISTORY)
 
   return (
     <>
@@ -234,16 +254,26 @@ export function ProductQuotaTransferCard(props: {
               </Select>
             </div>
             <div className='space-y-1.5'>
-              <Label htmlFor='product-transfer-usd'>{t('Amount (USD)')}</Label>
-              <Input
-                id='product-transfer-usd'
-                type='number'
-                min={activeTarget.minUsd}
-                max={activeTarget.maxUsd}
-                step='0.5'
-                value={usdInput}
-                onChange={(e) => setUsdInput(e.target.value)}
-              />
+              <Label htmlFor='product-transfer-usd'>
+                {isCNY ? t('Amount (CNY)') : t('Amount (USD)')}
+              </Label>
+              <div className='relative'>
+                {isCNY && (
+                  <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm'>
+                    ¥
+                  </span>
+                )}
+                <Input
+                  id='product-transfer-usd'
+                  type='number'
+                  min={activeTarget.minUsd}
+                  max={activeTarget.maxUsd}
+                  step='0.5'
+                  className={isCNY ? 'pl-7' : undefined}
+                  value={usdInput}
+                  onChange={(e) => setUsdInput(e.target.value)}
+                />
+              </div>
             </div>
             <div className='flex flex-col justify-end'>
               <Button
@@ -257,18 +287,61 @@ export function ProductQuotaTransferCard(props: {
           </div>
 
           <p className='text-muted-foreground text-xs'>
-            {t('Estimated credit: {{credits}} {{unit}} (rate: 1 USD = {{rate}} {{unit}})', {
-              credits: previewCredits,
-              unit: unitLabel,
-              rate: activeTarget.creditsPerUsd,
-            })}
+            {isCNY
+              ? t(
+                  'Estimated credit: {{credits}} {{unit}} (rate: 1 CNY = {{rate}} {{unit}})',
+                  {
+                    credits: previewCredits,
+                    unit: unitLabel,
+                    rate: activeTarget.creditsPerUsd,
+                  }
+                )
+              : t(
+                  'Estimated credit: {{credits}} {{unit}} (rate: 1 USD = {{rate}} {{unit}})',
+                  {
+                    credits: previewCredits,
+                    unit: unitLabel,
+                    rate: activeTarget.creditsPerUsd,
+                  }
+                )}
           </p>
 
           {history.length > 0 && (
             <div className='border-border space-y-2 border-t pt-3'>
-              <p className='text-xs font-medium'>{t('Recent product transfers')}</p>
+              <div className='flex items-center justify-between gap-2'>
+                <p className='text-xs font-medium'>
+                  {t('Recent product transfers')}
+                </p>
+                {hasMoreHistory && (
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    className='h-7 px-2 text-xs'
+                    onClick={() => setHistoryExpanded((prev) => !prev)}
+                  >
+                    {historyExpanded ? (
+                      <>
+                        <ChevronUp
+                          className='mr-1 size-3.5'
+                          aria-hidden='true'
+                        />
+                        {t('Collapse')}
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown
+                          className='mr-1 size-3.5'
+                          aria-hidden='true'
+                        />
+                        {t('Show all ({{count}})', { count: history.length })}
+                      </>
+                    )}
+                  </Button>
+                )}
+              </div>
               <div className='space-y-1.5'>
-                {history.slice(0, 5).map((item) => (
+                {visibleHistory.map((item) => (
                   <div
                     key={item.transfer_id}
                     className='bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs'
@@ -276,8 +349,17 @@ export function ProductQuotaTransferCard(props: {
                     <div className='min-w-0'>
                       <span className='font-medium'>{item.target_product}</span>
                       <span className='text-muted-foreground ml-2'>
-                        ${item.usd_amount.toFixed(2)} → {item.target_credits}{' '}
-                        {unitLabel}
+                        {item.quota_amount && item.quota_amount > 0
+                          ? formatBillingCurrencyFromUSD(
+                              item.quota_amount / quotaPerUnit,
+                              {
+                                digitsLarge: 2,
+                                digitsSmall: 2,
+                                abbreviate: false,
+                              }
+                            )
+                          : `$${item.usd_amount.toFixed(2)}`}{' '}
+                        → {item.target_credits} {unitLabel}
                       </span>
                     </div>
                     <div className='flex items-center gap-2'>
@@ -316,20 +398,33 @@ export function ProductQuotaTransferCard(props: {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title={t('Confirm quota transfer')}
-        desc={t(
-          'Transfer ${{usd}} from your main wallet to {{product}} (approx. {{credits}} {{unit}})? This one-way transfer cannot be reversed.',
-          {
-            usd: validAmount ? parsedUsd.toFixed(2) : '0.00',
-            product: targetName,
-            credits: previewCredits,
-            unit: unitLabel,
-          }
-        )}
+        desc={
+          isCNY
+            ? t(
+                'Transfer ¥{{amount}} from your main wallet to {{product}} (approx. {{credits}} {{unit}})? This one-way transfer cannot be reversed.',
+                {
+                  amount: validAmount ? parsedUsd.toFixed(2) : '0.00',
+                  product: targetName,
+                  credits: previewCredits,
+                  unit: unitLabel,
+                }
+              )
+            : t(
+                'Transfer ${{usd}} from your main wallet to {{product}} (approx. {{credits}} {{unit}})? This one-way transfer cannot be reversed.',
+                {
+                  usd: validAmount ? parsedUsd.toFixed(2) : '0.00',
+                  product: targetName,
+                  credits: previewCredits,
+                  unit: unitLabel,
+                }
+              )
+        }
         confirmText={t('Confirm transfer')}
         isLoading={createMutation.isPending}
         handleConfirm={() =>
           createMutation.mutate({
             target_product: activeTarget.id,
+            amount: parsedUsd,
             usd_amount: parsedUsd,
           })
         }

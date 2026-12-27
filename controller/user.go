@@ -321,6 +321,7 @@ func Register(c *gin.Context) {
 		token.AllowUserQuotaQuery = true
 		if setting.DefaultUseAutoGroup {
 			token.Group = "auto"
+			token.CrossGroupRetry = true
 		}
 		if err := token.Insert(); err != nil {
 			common.ApiErrorT(c, "Failed to create default token")
@@ -635,7 +636,7 @@ func GetUserModels(c *gin.Context) {
 		}
 	case group == "auto":
 		if _, ok := groups[group]; ok {
-			groupsToQuery = service.GetUserAutoGroup(user.Group)
+			groupsToQuery = service.GetUserEffectiveAutoGroups(user.Group)
 		}
 	default:
 		if _, ok := groups[group]; ok {

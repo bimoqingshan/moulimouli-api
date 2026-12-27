@@ -24,6 +24,11 @@ import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { Button } from '@/components/ui/button'
+import {
+  formatUptimePct,
+  getSuccessRateDotClass,
+  getSuccessRateTextClass,
+} from '@/features/performance-metrics/lib/format'
 import { formatNumber } from '@/lib/format'
 
 import {
@@ -36,11 +41,7 @@ import {
   ModelDetailsDrawer,
 } from './components'
 import { ModelRoutes } from './components/ModelRoutes'
-import {
-  EXCLUDED_GROUPS,
-  VIEW_MODES,
-  FILTER_ALL,
-} from './constants'
+import { EXCLUDED_GROUPS, VIEW_MODES, FILTER_ALL } from './constants'
 import { useDiscovery } from './hooks/use-discovery'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
@@ -103,6 +104,12 @@ export function Pricing() {
   } = useFilters(models || [], modelOrder)
 
   const discovery = useDiscovery(matches, groupFilter)
+  const overallSuccessRate = discovery.perfSummary?.summary?.success_rate
+  const hasOverallSuccessRate =
+    overallSuccessRate != null &&
+    Number.isFinite(overallSuccessRate) &&
+    overallSuccessRate >= 0 &&
+    overallSuccessRate <= 100
   const [category, setCategory] = useState<ModelCategory>()
   const counts = new Map<ModelCategory, number>()
   for (const model of discovery.results) {
@@ -190,6 +197,7 @@ export function Pricing() {
           onFavorite={discovery.toggle}
           models={filteredModels}
           onDetails={handleModelClick}
+          perfByModel={discovery.perfByModel}
           options={{
             priceRate,
             usdExchangeRate,
@@ -209,6 +217,7 @@ export function Pricing() {
         tokenUnit={tokenUnit}
         showRechargePrice={showRechargePrice}
         selectedGroup={groupFilter}
+        perfByModel={discovery.perfByModel}
         onModelClick={handleModelClick}
       />
     )
@@ -242,7 +251,11 @@ export function Pricing() {
                 <div className='border-border/80 bg-card inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-mono text-xs'>
                   <span
                     aria-hidden='true'
-                    className='bg-success size-2 rounded-full'
+                    className={
+                      hasOverallSuccessRate
+                        ? `${getSuccessRateDotClass(overallSuccessRate)} size-2 rounded-full`
+                        : 'bg-success size-2 rounded-full'
+                    }
                   />
                   <span className='tabular-nums'>
                     <strong className='text-foreground font-semibold'>
@@ -259,6 +272,21 @@ export function Pricing() {
                         </strong>{' '}
                         <span className='text-muted-foreground'>
                           {t('Connected providers')}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                  {hasOverallSuccessRate && (
+                    <>
+                      <span className='text-border'>·</span>
+                      <span className='tabular-nums'>
+                        <strong
+                          className={`font-semibold ${getSuccessRateTextClass(overallSuccessRate)}`}
+                        >
+                          {formatUptimePct(overallSuccessRate)}
+                        </strong>{' '}
+                        <span className='text-muted-foreground'>
+                          {t('24h success rate')}
                         </span>
                       </span>
                     </>

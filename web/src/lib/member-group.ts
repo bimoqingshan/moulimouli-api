@@ -16,25 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-const memberLabels = new Map<string, (t: (key: string) => string) => string>([
-  ['default', (t) => t('Basic member')],
-  ['member2', (t) => t('Silver member')],
-  ['member3', (t) => t('Gold member')],
-  ['member4', (t) => t('Platinum member')],
-  ['member5', (t) => t('Diamond member')],
-])
-
-export function isMemberGroup(group: string): boolean {
-  return memberLabels.has(group)
-}
-
 export function isRouteGroup(group: string): boolean {
-  return group === 'default' || !isMemberGroup(group)
+  return group !== 'auto'
 }
 
 export function memberGroupLabel(
   group: string,
   t: (key: string) => string
 ): string {
-  return memberLabels.get(group)?.(t) ?? group
+  if (group === 'auto') return t('Smart Routing')
+  if (group === 'default') return t('Default group')
+  return group
 }

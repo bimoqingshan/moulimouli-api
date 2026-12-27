@@ -113,29 +113,48 @@ const (
 	AwsApiTypeMantle      AwsApiType = "mantle"
 )
 
+type ChannelProbedCostPrice struct {
+	InputPerM     float64 `json:"input_per_m"`
+	OutputPerM    float64 `json:"output_per_m"`
+	CacheReadPerM float64 `json:"cache_read_per_m,omitempty"`
+	BillingExpr   string  `json:"billing_expr,omitempty"`
+	Source        string  `json:"source,omitempty"`
+	UpdatedAt     int64   `json:"updated_at,omitempty"`
+}
+
 type ChannelOtherSettings struct {
-	AzureResponsesVersion                 string                `json:"azure_responses_version,omitempty"`
-	VertexKeyType                         VertexKeyType         `json:"vertex_key_type,omitempty"`    // "json" or "api_key"
-	VertexProjectID                       string                `json:"vertex_project_id,omitempty"`  // 仅当 vertex_key_type=api_key 时使用；JSON 模式下从 service account 解析
-	VertexAPIVersion                      string                `json:"vertex_api_version,omitempty"` // Google 模型（Gemini、Imagen）请求路径版本："v1"（默认）或 "v1beta1"
-	OpenRouterEnterprise                  *bool                 `json:"openrouter_enterprise,omitempty"`
-	ClaudeBetaQuery                       bool                  `json:"claude_beta_query,omitempty"`          // Claude 渠道是否强制追加 ?beta=true
-	AllowServiceTier                      bool                  `json:"allow_service_tier,omitempty"`         // 是否允许 service_tier 透传（默认过滤以避免额外计费）
-	AllowInferenceGeo                     bool                  `json:"allow_inference_geo,omitempty"`        // 是否允许 inference_geo 透传（仅 Claude，默认过滤以满足数据驻留合规
-	AllowSpeed                            bool                  `json:"allow_speed,omitempty"`                // 是否允许 speed 透传（仅 Claude，默认过滤以避免意外切换推理速度模式）
-	AllowSafetyIdentifier                 bool                  `json:"allow_safety_identifier,omitempty"`    // 是否允许 safety_identifier 透传（默认过滤以保护用户隐私）
-	DisableStore                          bool                  `json:"disable_store,omitempty"`              // 是否禁用 store 透传（默认允许透传，禁用后可能导致 Codex 无法使用）
-	AllowIncludeObfuscation               bool                  `json:"allow_include_obfuscation,omitempty"`  // 是否允许 stream_options.include_obfuscation 透传（默认过滤以避免关闭流混淆保护）
-	DisableTaskPollingSleep               bool                  `json:"disable_task_polling_sleep,omitempty"` // 是否跳过异步任务轮询间隔
-	AwsKeyType                            AwsKeyType            `json:"aws_key_type,omitempty"`
-	AwsApiType                            AwsApiType            `json:"aws_api_type,omitempty"`
-	UpstreamModelUpdateCheckEnabled       bool                  `json:"upstream_model_update_check_enabled,omitempty"`        // 是否检测上游模型更新
-	UpstreamModelUpdateAutoSyncEnabled    bool                  `json:"upstream_model_update_auto_sync_enabled,omitempty"`    // 是否自动同步上游模型更新
-	UpstreamModelUpdateLastCheckTime      int64                 `json:"upstream_model_update_last_check_time,omitempty"`      // 上次检测时间
-	UpstreamModelUpdateLastDetectedModels []string              `json:"upstream_model_update_last_detected_models,omitempty"` // 上次检测到的可加入模型
-	UpstreamModelUpdateLastRemovedModels  []string              `json:"upstream_model_update_last_removed_models,omitempty"`  // 上次检测到的可删除模型
-	UpstreamModelUpdateIgnoredModels      []string              `json:"upstream_model_update_ignored_models,omitempty"`       // 手动忽略的模型
-	AdvancedCustom                        *AdvancedCustomConfig `json:"advanced_custom,omitempty"`
+	AzureResponsesVersion                 string                            `json:"azure_responses_version,omitempty"`
+	VertexKeyType                         VertexKeyType                     `json:"vertex_key_type,omitempty"`    // "json" or "api_key"
+	VertexProjectID                       string                            `json:"vertex_project_id,omitempty"`  // 仅当 vertex_key_type=api_key 时使用；JSON 模式下从 service account 解析
+	VertexAPIVersion                      string                            `json:"vertex_api_version,omitempty"` // Google 模型（Gemini、Imagen）请求路径版本："v1"（默认）或 "v1beta1"
+	OpenRouterEnterprise                  *bool                             `json:"openrouter_enterprise,omitempty"`
+	ClaudeBetaQuery                       bool                              `json:"claude_beta_query,omitempty"`          // Claude 渠道是否强制追加 ?beta=true
+	AllowServiceTier                      bool                              `json:"allow_service_tier,omitempty"`         // 是否允许 service_tier 透传（默认过滤以避免额外计费）
+	AllowInferenceGeo                     bool                              `json:"allow_inference_geo,omitempty"`        // 是否允许 inference_geo 透传（仅 Claude，默认过滤以满足数据驻留合规
+	AllowSpeed                            bool                              `json:"allow_speed,omitempty"`                // 是否允许 speed 透传（仅 Claude，默认过滤以避免意外切换推理速度模式）
+	AllowSafetyIdentifier                 bool                              `json:"allow_safety_identifier,omitempty"`    // 是否允许 safety_identifier 透传（默认过滤以保护用户隐私）
+	DisableStore                          bool                              `json:"disable_store,omitempty"`              // 是否禁用 store 透传（默认允许透传，禁用后可能导致 Codex 无法使用）
+	AllowIncludeObfuscation               bool                              `json:"allow_include_obfuscation,omitempty"`  // 是否允许 stream_options.include_obfuscation 透传（默认过滤以避免关闭流混淆保护）
+	DisableTaskPollingSleep               bool                              `json:"disable_task_polling_sleep,omitempty"` // 是否跳过异步任务轮询间隔
+	AwsKeyType                            AwsKeyType                        `json:"aws_key_type,omitempty"`
+	AwsApiType                            AwsApiType                        `json:"aws_api_type,omitempty"`
+	UpstreamModelUpdateCheckEnabled       bool                              `json:"upstream_model_update_check_enabled,omitempty"`        // 是否检测上游模型更新
+	UpstreamModelUpdateAutoSyncEnabled    bool                              `json:"upstream_model_update_auto_sync_enabled,omitempty"`    // 是否自动同步上游模型更新
+	UpstreamModelUpdateLastCheckTime      int64                             `json:"upstream_model_update_last_check_time,omitempty"`      // 上次检测时间
+	UpstreamModelUpdateLastDetectedModels []string                          `json:"upstream_model_update_last_detected_models,omitempty"` // 上次检测到的可加入模型
+	UpstreamModelUpdateLastRemovedModels  []string                          `json:"upstream_model_update_last_removed_models,omitempty"`  // 上次检测到的可删除模型
+	UpstreamModelUpdateIgnoredModels      []string                          `json:"upstream_model_update_ignored_models,omitempty"`       // 手动忽略的模型
+	PriceAutoSyncEnabled                  bool                              `json:"price_auto_sync_enabled,omitempty"`                    // 是否自动探测上游成本并按浮动比例同步售价
+	PriceMarkupPercent                    float64                           `json:"price_markup_percent,omitempty"`                       // 售价相对成本价的百分比上下浮动（> -100）
+	PriceLockedModels                     []string                          `json:"price_locked_models,omitempty"`                        // 手动锁定、跳过自动覆盖的模型
+	PriceLastSyncTime                     int64                             `json:"price_last_sync_time,omitempty"`                       // 上次价格探测/同步时间
+	PriceLastError                        string                            `json:"price_last_error,omitempty"`                           // 上次价格探测错误信息
+	ProbedCostPrices                      map[string]ChannelProbedCostPrice `json:"probed_cost_prices,omitempty"`                         // 探测到的模型成本价（内部 USD / 1M tokens）
+	UpstreamCurrency                      string                            `json:"upstream_currency,omitempty"`                          // 上游计价币种：""/"USD" 或 "CNY"
+	UpstreamUnitCostCNY                   *float64                          `json:"upstream_unit_cost_cny,omitempty"`                     // 1 单位上游额度对应人民币成本（可选覆盖）
+	BalanceAlertThreshold                 *float64                          `json:"balance_alert_threshold,omitempty"`                    // 低余额告警阈值（内部 USD），nil 或 <=0 表示不告警
+	BalanceLastAlertTime                  int64                             `json:"balance_last_alert_time,omitempty"`                    // 上次发送低余额告警时间
+	AdvancedCustom                        *AdvancedCustomConfig             `json:"advanced_custom,omitempty"`
 	// OllamaOpenAIChat routes Ollama chat completions to the OpenAI-compatible
 	// /v1/chat/completions endpoint. When unset, chat completions keep using
 	// the native /api/chat protocol.

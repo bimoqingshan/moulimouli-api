@@ -17,10 +17,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
-import { it, expect, vi } from 'vitest'
+import { cleanup, render, renderHook, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, it, expect, vi } from 'vitest'
 
+import { ModelGroupSelector } from '@/components/model-group-selector'
+
+import { DEFAULT_CONFIG, DEFAULT_PARAMETER_ENABLED } from '../../constants'
+import { buildChatCompletionPayload, getGroupFallback } from '../../lib'
 import { usePlaygroundOptions } from '../use-playground-options'
+
+afterEach(cleanup)
 
 it('applies the catalog model once when it is available in the current group', () => {
   const client = new QueryClient({
@@ -60,4 +67,105 @@ it('applies the catalog model once when it is available in the current group', (
   expect(updateConfig).not.toHaveBeenCalled()
   unmount()
   client.clear()
+})
+
+it('prefers auto group fallback and sends routing_strategy only for auto', () => {
+  expect(
+    getGroupFallback(
+      [
+        { value: 'default', label: 'Default group', ratio: 1 },
+        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
+      ],
+      'missing'
+    )
+  ).toBe('auto')
+  expect(
+    getGroupFallback(
+      [
+        { value: 'default', label: 'Default group', ratio: 1 },
+        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
+      ],
+      'default'
+    )
+  ).toBe('auto')
+  expect(
+    getGroupFallback(
+      [
+        { value: 'default', label: 'Default group', ratio: 1 },
+        { value: 'vip', label: 'vip', ratio: 2 },
+        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
+      ],
+      'default'
+    )
+  ).toBeNull()
+  expect(
+    getGroupFallback(
+      [{ value: 'default', label: 'Default group', ratio: 1 }],
+      'missing'
+    )
+  ).toBe('default')
+
+  const autoPayload = buildChatCompletionPayload(
+    [],
+    { ...DEFAULT_CONFIG, group: 'auto', routingStrategy: 'speed' },
+    DEFAULT_PARAMETER_ENABLED
+  )
+  expect(autoPayload.routing_strategy).toBe('speed')
+
+  const directPayload = buildChatCompletionPayload(
+    [],
+    { ...DEFAULT_CONFIG, group: 'default', routingStrategy: 'speed' },
+    DEFAULT_PARAMETER_ENABLED
+  )
+  expect(directPayload.routing_strategy).toBeUndefined()
+})
+
+it('shows only Routing Strategy when a single route group exists alongside auto', async () => {
+  const user = userEvent.setup()
+  const onRoutingStrategyChange = vi.fn()
+  const { rerender } = render(
+    <ModelGroupSelector
+      selectedModel='gpt-4o'
+      models={[{ value: 'gpt-4o', label: 'gpt-4o' }]}
+      onModelChange={() => {}}
+      selectedGroup='auto'
+      groups={[
+        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
+        { value: 'default', label: 'Default group', ratio: 1 },
+      ]}
+      onGroupChange={() => {}}
+      routingStrategy='balanced'
+      defaultRoutingStrategy='balanced'
+      onRoutingStrategyChange={onRoutingStrategyChange}
+    />
+  )
+
+  await user.click(screen.getByRole('combobox'))
+  expect(screen.queryByText('Model Group')).toBeNull()
+  expect(screen.queryByText('Default group')).toBeNull()
+  expect(await screen.findByText('Routing Strategy')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Speed first' }))
+  expect(onRoutingStrategyChange).toHaveBeenCalledWith('speed')
+
+  rerender(
+    <ModelGroupSelector
+      selectedModel='gpt-4o'
+      models={[{ value: 'gpt-4o', label: 'gpt-4o' }]}
+      onModelChange={() => {}}
+      selectedGroup='auto'
+      groups={[
+        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
+        { value: 'default', label: 'Default group', ratio: 1 },
+        { value: 'vip', label: 'vip', ratio: 2 },
+      ]}
+      onGroupChange={() => {}}
+      routingStrategy='balanced'
+      defaultRoutingStrategy='balanced'
+      onRoutingStrategyChange={onRoutingStrategyChange}
+    />
+  )
+
+  expect(await screen.findByText('Model Group')).toBeVisible()
+  expect(screen.getByText('Default group')).toBeVisible()
+  expect(screen.getByText('Routing Strategy')).toBeVisible()
 })

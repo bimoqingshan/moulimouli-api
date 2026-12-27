@@ -230,6 +230,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		// The request plugins' reply checks read the answer this attempt
 		// writes; without a reply instance nothing changes.
+		attemptStart := time.Now()
 		finishReply := requestplugin.Reply(c, relayFormat, relayInfo)
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
@@ -244,9 +245,23 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		finishReply()
 
 		if newAPIError == nil {
+			if relayFormat != types.RelayFormatOpenAIRealtime {
+				latencyMs := max(time.Since(attemptStart).Milliseconds(), 0)
+				hasTtft := relayInfo.IsStream && relayInfo.HasSendResponse()
+				ttftMs := int64(0)
+				if hasTtft {
+					ttftMs = max(relayInfo.FirstResponseTime.Sub(attemptStart).Milliseconds(), 0)
+				}
+				service.RecordChannelRoutingOutcome(relayInfo.OriginModelName, channel.Id, true, latencyMs, ttftMs, hasTtft)
+			}
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
 			relayInfo.LastError = nil
 			return
+		}
+
+		if relayFormat != types.RelayFormatOpenAIRealtime &&
+			perfmetrics.ClassifyRelayOutcome(c.Request.Context(), relayInfo, newAPIError) == perfmetrics.OutcomeFailure {
+			service.RecordChannelRoutingOutcome(relayInfo.OriginModelName, channel.Id, false, max(time.Since(attemptStart).Milliseconds(), 0), 0, false)
 		}
 
 		newAPIError = service.NormalizeViolationFeeError(newAPIError)

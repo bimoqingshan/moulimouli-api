@@ -12,6 +12,7 @@ type smtpAutoAuth struct {
 	username string
 	password string
 	mech     string
+	cramAuth smtp.Auth
 }
 
 func AutoSMTPAuth(username, password string) smtp.Auth {
@@ -29,6 +30,10 @@ func (a *smtpAutoAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
 	}
 
 	switch {
+	case smtpServerSupportsAuth(server, "CRAM-MD5"):
+		a.mech = "CRAM-MD5"
+		a.cramAuth = smtp.CRAMMD5Auth(a.username, a.password)
+		return a.cramAuth.Start(server)
 	case smtpServerSupportsAuth(server, "PLAIN"):
 		a.mech = "PLAIN"
 		return smtp.PlainAuth("", a.username, a.password, SMTPServer).Start(server)
@@ -54,6 +59,8 @@ func (a *smtpAutoAuth) Next(fromServer []byte, more bool) ([]byte, error) {
 	}
 
 	switch a.mech {
+	case "CRAM-MD5":
+		return a.cramAuth.Next(fromServer, more)
 	case "LOGIN":
 		switch string(fromServer) {
 		case "Username:":

@@ -103,6 +103,7 @@ export function Wallet(props: WalletProps) {
   } = useTopupInfo()
 
   // Calculate effective exchange rate - when display type is USD, use rate of 1
+  const isCNYTopup = currency?.quotaDisplayType === 'CNY'
   const effectiveUsdExchangeRate = useMemo(() => {
     return currency?.quotaDisplayType === 'USD'
       ? 1
@@ -397,6 +398,7 @@ export function Wallet(props: WalletProps) {
                   loading={topupLoading}
                   priceRatio={(status?.price as number) || 1}
                   usdExchangeRate={effectiveUsdExchangeRate}
+                  isCNY={isCNYTopup}
                   onOpenBilling={
                     topupInfo ? undefined : () => setBillingDialogOpen(true)
                   }
@@ -493,6 +495,7 @@ export function Wallet(props: WalletProps) {
         processing={processing || waffoProcessing || pancakeProcessing}
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
+        isCNY={isCNYTopup}
       />
 
       <TransferDialog

@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -196,7 +197,7 @@ func ClientV1ProvidersModels(c *gin.Context) {
 	clientV1OK(c, buildClientV1ProvidersPayload(c, cfg, usableGroups, hasActiveSub, false))
 }
 
-func getOrCreateClientV1Token(userID int) (*model.Token, error) {
+func getOrCreateClientV1Token(userID int, userGroup string) (*model.Token, error) {
 	var token model.Token
 	err := model.DB.
 		Where("user_id = ? AND name = ? AND status = ?", userID, clientV1ManagedTokenName, common.TokenStatusEnabled).
@@ -210,6 +211,12 @@ func getOrCreateClientV1Token(userID int) (*model.Token, error) {
 		return nil, err
 	}
 	now := common.GetTimestamp()
+	group := ""
+	crossGroupRetry := false
+	if setting.DefaultUseAutoGroup && service.GroupInUserUsableGroups(userGroup, "auto") {
+		group = "auto"
+		crossGroupRetry = true
+	}
 	newToken := &model.Token{
 		UserId:              userID,
 		Name:                clientV1ManagedTokenName,
@@ -220,7 +227,8 @@ func getOrCreateClientV1Token(userID int) (*model.Token, error) {
 		ExpiredTime:         -1,
 		RemainQuota:         0,
 		UnlimitedQuota:      true,
-		Group:               "",
+		Group:               group,
+		CrossGroupRetry:     crossGroupRetry,
 		AllowUserQuotaQuery: true,
 	}
 	if err := newToken.Insert(); err != nil {
@@ -244,7 +252,7 @@ func ClientV1RelayBridgeMiddleware() gin.HandlerFunc {
 			clientV1Fail(c, http.StatusUnauthorized, clientV1ErrUnauthorized, "unauthorized")
 			return
 		}
-		token, err := getOrCreateClientV1Token(user.Id)
+		token, err := getOrCreateClientV1Token(user.Id, user.Group)
 		if err != nil {
 			clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to provision client token")
 			return

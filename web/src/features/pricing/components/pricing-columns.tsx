@@ -26,19 +26,23 @@ import {
 } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge } from '@/components/status-badge'
+import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { parseTags } from '../lib/filters'
 import type { PricingModel } from '../types'
 import { CachedPriceCell } from './cached-price-cell'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
+import { ModelPerfStrip } from './model-perf-strip'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
 // ----------------------------------------------------------------------------
 // Pricing Table Columns
 // ----------------------------------------------------------------------------
 
-export type PricingColumnsOptions = ModelPriceCellOptions
+export type PricingColumnsOptions = ModelPriceCellOptions & {
+  perfByModel?: ReadonlyMap<string, PerfModelSummary>
+}
 
 export function usePricingColumns(
   options: PricingColumnsOptions = {}
@@ -92,6 +96,20 @@ export function usePricingColumns(
         <ModelPriceCell model={row.original} options={options} />
       ),
       size: 180,
+      enableSorting: false,
+    },
+
+    // Success rate column
+    {
+      id: 'success_rate',
+      header: t('Success rate'),
+      cell: ({ row }) => (
+        <ModelPerfStrip
+          perf={options.perfByModel?.get(row.original.model_name)}
+          variant='compact'
+        />
+      ),
+      size: 170,
       enableSorting: false,
     },
 

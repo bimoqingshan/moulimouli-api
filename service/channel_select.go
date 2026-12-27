@@ -13,7 +13,6 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -153,11 +152,14 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			priorityRetry := max(groupRetry-affinityRetryOffset, 0)
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
-			candidate, groupErr := model.GetRandomSatisfiedChannel(
+			strategy := EffectiveRequestRouting(param.Ctx).Strategy
+			candidate, groupErr := selectChannelWithStrategy(
+				param.Ctx,
 				autoGroup,
 				param.ModelName,
 				priorityRetry,
 				filters,
+				strategy,
 			)
 			if groupErr != nil {
 				lookupErr = groupErr
@@ -303,12 +305,6 @@ type ChannelSelectError struct {
 // filters. The group the channel was chosen from is returned for auto-group
 // callers. The caller still applies SetupContextForSelectedChannel.
 func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam) (*model.Channel, string, *ChannelSelectError) {
-	if route := ratio_setting.MemberRouteGroup(retry.TokenGroup); route != retry.TokenGroup {
-		routed := *retry
-		routed.TokenGroup = route
-		retry = &routed
-	}
-
 	constraints := GetChannelConstraints(c)
 	if pin, found, overridden := constraints.ResolvedPin(); found {
 		for _, lost := range overridden {

@@ -52,7 +52,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { useCanEditModelPricing } from '@/features/model-pricing/api'
 import {
   ADMIN_PERMISSION_ACTIONS,
   ADMIN_PERMISSION_RESOURCES,
@@ -84,7 +83,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const layout = useContext(ChannelRowActionsLayoutContext)
   const channel = row.original
-  const canEditPricing = useCanEditModelPricing()
   const modelFetchable = useChannelModelFetchable(channel)
   const balanceQueryable = useChannelBalanceQueryable(channel)
   const { setOpen, setCurrentRow, upstream } = useChannels()
@@ -297,19 +295,17 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             </DropdownMenuItem>
           )}
 
-          {canEditPricing && (
-            <DropdownMenuItem
-              onClick={() => {
-                setCurrentRow(channel)
-                setOpen('channel-pricing')
-              }}
-            >
-              {t('Detect upstream prices')}
-              <DropdownMenuShortcut>
-                <DollarSign size={16} />
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem
+            onClick={() => {
+              setCurrentRow(channel)
+              setOpen('channel-maintenance')
+            }}
+          >
+            {t('Price & Balance Maintenance')}
+            <DropdownMenuShortcut>
+              <DollarSign size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
           {/* Fetch Models */}
           <DropdownMenuItem onClick={handleFetchModels}>
             {t('Fetch Models')}

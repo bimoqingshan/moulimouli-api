@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { CHANNEL_TYPE_VLLM, CHANNEL_TYPE_SGLANG } from '../constants'
 import { useChannels } from './channels-provider'
 import { BalanceQueryDialog } from './dialogs/balance-query-dialog'
+import { ChannelMaintenanceDialog } from './dialogs/channel-maintenance-dialog'
 import { ChannelTestDialog } from './dialogs/channel-test-dialog'
 import { ChannelPricingDialog } from './dialogs/ChannelPricingDialog'
 import { CopyChannelDialog } from './dialogs/copy-channel-dialog'
@@ -73,6 +74,13 @@ export function ChannelsDialogs() {
       {open === 'channel-pricing' && currentRow && (
         <ChannelPricingDialog
           key={currentRow.id}
+          channel={currentRow}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open === 'channel-maintenance' && currentRow && (
+        <ChannelMaintenanceDialog
+          key={`maintenance-${currentRow.id}`}
           channel={currentRow}
           onClose={() => setOpen(null)}
         />

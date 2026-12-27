@@ -37,6 +37,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { useSystemConfig } from '@/hooks/use-system-config'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { fetchAdminTransferConfig, saveAdminTransferConfig } from '../api'
@@ -77,7 +78,7 @@ function generateHexSecret(byteLength = 24): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-function createEmptyTarget(): TransferTargetDraft {
+function createEmptyTarget(isCNY: boolean): TransferTargetDraft {
   return {
     key: nextTargetKey(),
     id: '',
@@ -85,7 +86,7 @@ function createEmptyTarget(): TransferTargetDraft {
     nameZh: '',
     endpointUrl: '',
     hasSecret: false,
-    creditsPerUsd: 7,
+    creditsPerUsd: isCNY ? 1 : 7,
     unitLabel: 'Credits',
     unitLabelZh: '积分',
     minUsd: 1,
@@ -102,6 +103,8 @@ function parsePositiveNumber(raw: string, fallback: number): number {
 
 export function TransferConfigTab() {
   const { t } = useTranslation()
+  const { currency } = useSystemConfig()
+  const isCNY = currency?.quotaDisplayType === 'CNY'
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<TransferConfigDraft | null>(null)
 
@@ -181,7 +184,7 @@ export function TransferConfigTab() {
             onClick={() =>
               setDraft({
                 ...draft,
-                targets: [...draft.targets, createEmptyTarget()],
+                targets: [...draft.targets, createEmptyTarget(isCNY)],
               })
             }
           >
@@ -324,7 +327,9 @@ export function TransferConfigTab() {
 
                   <div className='space-y-1.5'>
                     <Label htmlFor={`${idPrefix}-rate`}>
-                      {t('Credits per 1 USD')}
+                      {isCNY
+                        ? t('Credits per 1 CNY')
+                        : t('Credits per 1 USD')}
                     </Label>
                     <Input
                       id={`${idPrefix}-rate`}
@@ -367,7 +372,9 @@ export function TransferConfigTab() {
                   </div>
 
                   <div className='space-y-1.5'>
-                    <Label htmlFor={`${idPrefix}-min`}>{t('Min USD')}</Label>
+                    <Label htmlFor={`${idPrefix}-min`}>
+                      {isCNY ? t('Min CNY') : t('Min USD')}
+                    </Label>
                     <Input
                       id={`${idPrefix}-min`}
                       type='number'
@@ -382,7 +389,9 @@ export function TransferConfigTab() {
                     />
                   </div>
                   <div className='space-y-1.5'>
-                    <Label htmlFor={`${idPrefix}-max`}>{t('Max USD')}</Label>
+                    <Label htmlFor={`${idPrefix}-max`}>
+                      {isCNY ? t('Max CNY') : t('Max USD')}
+                    </Label>
                     <Input
                       id={`${idPrefix}-max`}
                       type='number'

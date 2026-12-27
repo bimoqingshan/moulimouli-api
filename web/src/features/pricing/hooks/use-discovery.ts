@@ -17,10 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
+import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { getUserLogs } from '@/features/usage-logs/api'
 import { LOG_TYPE_ENUM } from '@/features/usage-logs/constants'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -51,11 +52,36 @@ export function useDiscovery(models: PricingModel[], group: string) {
   }
   const metrics = useQuery({
     queryKey: ['catalog-perf-summary', 24, account],
-    enabled: ['hot', 'stable', 'fast'].includes(mode),
+    enabled: models.length > 0 || ['hot', 'stable', 'fast'].includes(mode),
     queryFn: async () =>
       requireServerSuccess(await getPerfMetricsSummary(24)).data,
     staleTime: 60000,
+    retry: false,
+    meta: { errorToast: false },
   })
+  const perfByModel = useMemo<ReadonlyMap<string, PerfModelSummary>>(() => {
+    const map = new Map<string, PerfModelSummary>()
+    for (const model of metrics.data?.models ?? []) {
+      map.set(model.model_name, model)
+    }
+    for (const [name, series] of Object.entries(
+      metrics.data?.recent_success_series ?? {}
+    )) {
+      const existing = map.get(name)
+      if (existing) {
+        map.set(name, { ...existing, recent_success_series: series })
+      } else {
+        map.set(name, {
+          model_name: name,
+          avg_latency_ms: Number.NaN,
+          avg_tps: Number.NaN,
+          success_rate: Number.NaN,
+          recent_success_series: series,
+        })
+      }
+    }
+    return map
+  }, [metrics.data])
   const updates = useQuery({
     queryKey: ['catalog-updates', account],
     enabled: !!user && (mode === 'new' || mode === 'drops'),
@@ -113,5 +139,15 @@ export function useDiscovery(models: PricingModel[], group: string) {
     mode === 'recent' ? (recent.data ?? []) : favorites,
     group === FILTER_ALL ? undefined : group
   )
-  return { mode, setMode, choices, favorites, toggle, results, query }
+  return {
+    mode,
+    setMode,
+    choices,
+    favorites,
+    toggle,
+    results,
+    query,
+    perfByModel,
+    perfSummary: metrics.data,
+  }
 }

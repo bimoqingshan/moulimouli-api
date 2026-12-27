@@ -43,6 +43,7 @@ type DialogType =
   | 'balance-query'
   | 'fetch-models'
   | 'channel-pricing'
+  | 'channel-maintenance'
   | 'ollama-models'
   | 'inference-status'
   | 'multi-key-manage'

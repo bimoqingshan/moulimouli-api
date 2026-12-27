@@ -4,10 +4,12 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { GroupRatioBadge } from '@/features/keys/components/auto-group-visuals'
+import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber } from '@/lib/format'
+import { formatCompactNumber, formatNumber } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 /*
 Copyright (C) 2023-2026 QuantumNous
@@ -32,13 +34,11 @@ import { isSidebarModuleEnabled } from '@/lib/nav-modules'
 import { cn } from '@/lib/utils'
 
 import { FILTER_ALL } from '../constants'
-import {
-  modelFamily,
-  modelResolutions,
-  getModelCategory,
-} from '../lib/model-category'
+import { parseTags } from '../lib/filters'
+import { modelResolutions, getModelCategory } from '../lib/model-category'
 import type { PricingModel } from '../types'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
+import { ModelPerfStrip } from './model-perf-strip'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
 function routeSavings(model: PricingModel, groups: string[]) {
@@ -78,6 +78,7 @@ export function ModelRoutes(props: {
   models: PricingModel[]
   options: ModelPriceCellOptions
   onDetails: (name: string) => void
+  perfByModel?: ReadonlyMap<string, PerfModelSummary>
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -99,20 +100,12 @@ export function ModelRoutes(props: {
       )
     return { model, groups, savings: routeSavings(model, groups) }
   })
-  const families = new Map<string, typeof rows>()
-  for (const row of rows) {
-    const family = modelFamily(row.model.model_name)
-    const members = families.get(family)
-    if (members) members.push(row)
-    else families.set(family, [row])
-  }
-  const keys = [...families.keys()]
-  const all = keys.every((name) => expanded.has(name))
+  const keys = rows.map((row) => row.model.model_name)
+  const all = keys.length > 0 && keys.every((name) => expanded.has(name))
   return (
     <div className='space-y-3'>
       <div className='flex items-center justify-between gap-2 text-sm'>
         <span className='text-muted-foreground'>
-          {formatNumber(keys.length)} {t('Model families')} ·{' '}
           {formatNumber(rows.length)} {t('models')} · {t('Routes')} ·{' '}
           {formatNumber(rows.reduce((sum, row) => sum + row.groups.length, 0))}
         </span>
@@ -124,19 +117,33 @@ export function ModelRoutes(props: {
           {all ? t('Collapse all') : t('Expand all')}
         </Button>
       </div>
-      {[...families].map(([name, family]) => {
-        const { model, groups, savings } =
-          family.find((row) => !row.model.price_unset && row.groups.length) ??
-          family[0]
-        const routeCount = family.reduce(
-          (sum, row) => sum + row.groups.length,
-          0
+      {rows.map(({ model, groups, savings }) => {
+        const name = model.model_name
+        const resolutions = modelResolutions(name)
+        const tags = parseTags(model.tags)
+        const endpoints = model.supported_endpoint_types ?? []
+        const hasContextLength =
+          model.context_length != null &&
+          Number.isFinite(model.context_length) &&
+          model.context_length > 0
+        const hasMaxOutput =
+          model.max_output_tokens != null &&
+          Number.isFinite(model.max_output_tokens) &&
+          model.max_output_tokens > 0
+        const hasMetadata = Boolean(
+          model.description ||
+          hasContextLength ||
+          hasMaxOutput ||
+          endpoints.length > 0 ||
+          tags.length > 0
         )
-        const resolutions = [
-          ...new Set(
-            family.flatMap((row) => modelResolutions(row.model.model_name))
-          ),
-        ]
+        const subtitleParts = [
+          t(getModelCategory(model)),
+          resolutions.join(' / '),
+          hasContextLength
+            ? `${t('Context')} ${formatCompactNumber(model.context_length, locale)}`
+            : '',
+        ].filter(Boolean)
         const open = expanded.has(name)
         const icon = model.icon || model.vendor_icon
         return (
@@ -179,21 +186,20 @@ export function ModelRoutes(props: {
                   </span>
                 </span>
                 <span className='text-muted-foreground mt-1 block truncate text-xs font-normal'>
-                  {[
-                    t(getModelCategory(model)),
-                    `${formatNumber(family.length)} ${t('models')}`,
-                    resolutions.join(' / '),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {subtitleParts.join(' · ')}
                 </span>
+                {model.description && (
+                  <span className='text-muted-foreground/80 mt-0.5 line-clamp-1 block text-xs font-normal'>
+                    {model.description}
+                  </span>
+                )}
               </span>
               <span className='order-last w-full min-w-0 text-left md:order-none md:w-64'>
                 {groups.length &&
                 model.group_ratio?.[groups[0]] !== undefined ? (
                   <>
                     <span className='text-muted-foreground block truncate text-xs'>
-                      {model.model_name} · {memberGroupLabel(groups[0], t)}
+                      {memberGroupLabel(groups[0], t)}
                     </span>
                     <ModelPriceCell
                       model={model}
@@ -210,12 +216,87 @@ export function ModelRoutes(props: {
                 className='hidden sm:inline-flex'
               />
               <span className='bg-muted rounded-md px-2 py-1 text-xs'>
-                {t('Routes')} · {formatNumber(routeCount)}
+                {t('Routes')} · {formatNumber(groups.length)}
               </span>
               <ChevronDown className={cn('shrink-0', open && 'rotate-180')} />
             </Button>
+            <ModelPerfStrip perf={props.perfByModel?.get(name)} />
             {open && (
               <div className='divide-y border-t'>
+                {hasMetadata && (
+                  <div className='bg-muted/20 space-y-2.5 px-4 py-3 text-xs sm:px-5'>
+                    {model.description && (
+                      <p className='text-muted-foreground leading-relaxed'>
+                        {model.description}
+                      </p>
+                    )}
+                    {(hasContextLength ||
+                      hasMaxOutput ||
+                      endpoints.length > 0 ||
+                      tags.length > 0) && (
+                      <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
+                        {hasContextLength && (
+                          <span className='inline-flex items-baseline gap-1.5'>
+                            <span className='text-muted-foreground'>
+                              {t('Context')}
+                            </span>
+                            <span className='text-foreground font-mono font-medium tabular-nums'>
+                              {formatCompactNumber(
+                                model.context_length,
+                                locale
+                              )}
+                            </span>
+                          </span>
+                        )}
+                        {hasMaxOutput && (
+                          <span className='inline-flex items-baseline gap-1.5'>
+                            <span className='text-muted-foreground'>
+                              {t('Max output')}
+                            </span>
+                            <span className='text-foreground font-mono font-medium tabular-nums'>
+                              {formatCompactNumber(
+                                model.max_output_tokens,
+                                locale
+                              )}
+                            </span>
+                          </span>
+                        )}
+                        {endpoints.length > 0 && (
+                          <span className='inline-flex flex-wrap items-center gap-1.5'>
+                            <span className='text-muted-foreground'>
+                              {t('Endpoints')}
+                            </span>
+                            {endpoints.map((ep) => (
+                              <StatusBadge
+                                key={ep}
+                                label={ep}
+                                autoColor={ep}
+                                size='sm'
+                                copyable={false}
+                              />
+                            ))}
+                          </span>
+                        )}
+                        {tags.length > 0 && (
+                          <span className='inline-flex flex-wrap items-center gap-1.5'>
+                            <span className='text-muted-foreground'>
+                              {t('Tags')}
+                            </span>
+                            {tags.map((tag) => (
+                              <StatusBadge
+                                key={tag}
+                                label={tag}
+                                autoColor={tag}
+                                size='sm'
+                                copyable={false}
+                              />
+                            ))}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className='bg-muted/40 text-muted-foreground hidden grid-cols-[1fr_1fr_auto] gap-4 px-5 py-2 text-xs md:grid'>
                   <span>
                     {t('Group')} · {t('Model ID')}
@@ -223,16 +304,12 @@ export function ModelRoutes(props: {
                   <span>{t('Price')}</span>
                   <span>{t('Actions')}</span>
                 </div>
-                {family.map(({ model, groups, savings }) => {
-                  const name = model.model_name
-                  if (!groups.length) {
-                    return (
-                      <p className='p-4 text-sm' key={name}>
-                        {name} · {t('No available routes')}
-                      </p>
-                    )
-                  }
-                  return groups.map((group) => (
+                {!groups.length ? (
+                  <p className='p-4 text-sm'>
+                    {name} · {t('No available routes')}
+                  </p>
+                ) : (
+                  groups.map((group) => (
                     <div
                       key={JSON.stringify([name, group])}
                       className='grid items-center gap-3 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:px-5'
@@ -321,7 +398,7 @@ export function ModelRoutes(props: {
                       </div>
                     </div>
                   ))
-                })}
+                )}
               </div>
             )}
           </article>

@@ -36,6 +36,9 @@ type PlaygroundInputControlsProps = {
   modelValue: string
   onGroupChange: (value: string) => void
   onModelChange: (value: string) => void
+  routingStrategy?: string
+  defaultRoutingStrategy?: string
+  onRoutingStrategyChange?: (strategy: string) => void
   onStop?: () => void
   text: string
   tools: ReactNode
@@ -51,6 +54,9 @@ export function PlaygroundInputControls({
   modelValue,
   onGroupChange,
   onModelChange,
+  routingStrategy,
+  defaultRoutingStrategy,
+  onRoutingStrategyChange,
   onStop,
   text,
   tools,
@@ -75,6 +81,9 @@ export function PlaygroundInputControls({
       selectedGroup={groupValue}
       groups={groups}
       onGroupChange={onGroupChange}
+      routingStrategy={routingStrategy}
+      defaultRoutingStrategy={defaultRoutingStrategy}
+      onRoutingStrategyChange={onRoutingStrategyChange}
       disabled={isSelectorDisabled}
     />
   )

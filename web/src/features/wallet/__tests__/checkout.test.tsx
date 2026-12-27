@@ -29,6 +29,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { Wallet } from '..'
 
@@ -76,6 +80,12 @@ function renderWallet(fail?: string) {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  useSystemConfigStore.setState({
+    config: {
+      ...useSystemConfigStore.getState().config,
+      currency: { ...DEFAULT_CURRENCY_CONFIG },
+    },
+  })
 })
 
 it('keeps the newest quote when a previous amount responds late', async () => {
@@ -191,4 +201,201 @@ it('locks the amount while reviewing a method and rejects a malformed quote', as
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   expect(screen.getByRole('spinbutton')).toBeEnabled()
   expect(screen.getByText('Payment request failed')).toBeVisible()
+})
+
+it('displays CNY yuan amounts directly for presets and confirmation in CNY mode', async () => {
+  const user = userEvent.setup()
+  useSystemConfigStore.setState({
+    config: {
+      ...useSystemConfigStore.getState().config,
+      currency: {
+        ...DEFAULT_CURRENCY_CONFIG,
+        quotaDisplayType: 'CNY',
+        usdExchangeRate: 7,
+      },
+    },
+  })
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  client.setQueryData(STATUS_QUERY_KEY, {
+    price: 7,
+    usd_exchange_rate: 7,
+    quota_display_type: 'CNY',
+  })
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    const responses: Record<string, unknown> = {
+      '/api/user/topup/info': info,
+      '/api/user/self': { quota: 500000, request_count: 0 },
+      '/api/user/aff': 'invite',
+      '/api/subscription/plans': [],
+      '/api/subscription/self': {},
+    }
+    return { data: { success: true, data: responses[url] } }
+  })
+  vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, data: '10.00' },
+  })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    routeTree: createRootRoute({ component: () => <Wallet /> }),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+
+  const preset10 = await screen.findByRole('button', { name: /¥10/ })
+  expect(preset10).toHaveTextContent('Pay ¥10')
+  expect(preset10).not.toHaveTextContent('70')
+  const yuan10Labels = await screen.findAllByText('¥10')
+  expect(yuan10Labels.length).toBeGreaterThanOrEqual(2)
+
+  await user.click(screen.getByRole('button', { name: 'Alipay' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('Topup Amount¥10')
+  expect(dialog).toHaveTextContent('You Pay¥10')
+  expect(dialog).not.toHaveTextContent('¥70')
+})
+
+it('renders product quota transfer card in CNY yuan in CNY mode', async () => {
+  const user = userEvent.setup()
+  useSystemConfigStore.setState({
+    config: {
+      ...useSystemConfigStore.getState().config,
+      currency: {
+        ...DEFAULT_CURRENCY_CONFIG,
+        quotaDisplayType: 'CNY',
+        usdExchangeRate: 7,
+      },
+    },
+  })
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  client.setQueryData(STATUS_QUERY_KEY, {
+    price: 7,
+    usd_exchange_rate: 7,
+    quota_display_type: 'CNY',
+  })
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/v1/transfers/targets') {
+      return {
+        data: {
+          code: 0,
+          data: [
+            {
+              id: 'moulimouli-aigc',
+              name: 'MouliMouli AIGC',
+              nameZh: 'MouliMouli AIGC',
+              creditsPerUsd: 1,
+              unitLabel: 'Credits',
+              unitLabelZh: '积分',
+              minUsd: 1,
+              maxUsd: 1000,
+            },
+          ],
+        },
+      }
+    }
+    if (url === '/api/v1/transfers') {
+      return {
+        data: {
+          code: 0,
+          data: [
+            {
+              transfer_id: 'tr_1',
+              target_product: 'moulimouli-aigc',
+              quota_amount: 714286,
+              usd_amount: 1.43,
+              target_credits: 10,
+              status: 'completed',
+              created_at: 5,
+            },
+            {
+              transfer_id: 'tr_2',
+              target_product: 'moulimouli-aigc',
+              quota_amount: 1428571,
+              usd_amount: 2.86,
+              target_credits: 20,
+              status: 'completed',
+              created_at: 4,
+            },
+            {
+              transfer_id: 'tr_3',
+              target_product: 'moulimouli-aigc',
+              quota_amount: 2142857,
+              usd_amount: 4.29,
+              target_credits: 30,
+              status: 'completed',
+              created_at: 3,
+            },
+            {
+              transfer_id: 'tr_4',
+              target_product: 'moulimouli-aigc',
+              quota_amount: 2857143,
+              usd_amount: 5.71,
+              target_credits: 40,
+              status: 'completed',
+              created_at: 2,
+            },
+            {
+              transfer_id: 'tr_5',
+              target_product: 'moulimouli-aigc',
+              quota_amount: 3571429,
+              usd_amount: 7.14,
+              target_credits: 50,
+              status: 'completed',
+              created_at: 1,
+            },
+          ],
+        },
+      }
+    }
+    const responses: Record<string, unknown> = {
+      '/api/user/topup/info': info,
+      '/api/user/self': { quota: 500000, request_count: 0 },
+      '/api/user/aff': 'invite',
+      '/api/subscription/plans': [],
+      '/api/subscription/self': {},
+    }
+    return { data: { success: true, data: responses[url] } }
+  })
+  vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, data: '10.00' },
+  })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    routeTree: createRootRoute({ component: () => <Wallet /> }),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+
+  expect(await screen.findByLabelText('Amount (CNY)')).toBeVisible()
+  expect(
+    await screen.findByText(
+      'Estimated credit: 10 Credits (rate: 1 CNY = 1 Credits)'
+    )
+  ).toBeVisible()
+  expect(await screen.findByText('¥10 → 10 Credits')).toBeVisible()
+  expect(screen.getByText('¥30 → 30 Credits')).toBeVisible()
+  expect(screen.queryByText('¥40 → 40 Credits')).not.toBeInTheDocument()
+  expect(screen.queryByText('¥50 → 50 Credits')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Show all (5)' }))
+  expect(await screen.findByText('¥40 → 40 Credits')).toBeVisible()
+  expect(screen.getByText('¥50 → 50 Credits')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Collapse' }))
+  expect(screen.queryByText('¥40 → 40 Credits')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Transfer now' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('Transfer ¥10.00')
 })

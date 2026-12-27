@@ -742,6 +742,11 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 		}
 	}
 
+	otherSettings := channel.GetOtherSettings()
+	if err := validateChannelMaintenanceSettings(otherSettings); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -1439,6 +1444,12 @@ func UpdateChannel(c *gin.Context) {
 			return
 		}
 		keyAfter = stored.Key
+	}
+	if _, hasOtherSettings := requestData["settings"]; hasOtherSettings {
+		updatedSettings := channel.GetOtherSettings()
+		originSettings := originChannel.GetOtherSettings()
+		preserveServerManagedMaintenanceSettings(&updatedSettings, originSettings)
+		channel.SetOtherSettings(updatedSettings)
 	}
 	err = channel.Update()
 	if err != nil {

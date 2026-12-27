@@ -63,6 +63,7 @@ type AmountDiscountDialogProps = {
   onOpenChange: (open: boolean) => void
   onSave: (data: AmountDiscountData) => void
   editData?: AmountDiscountData | null
+  isCNY?: boolean
 }
 
 export function AmountDiscountDialog({
@@ -70,6 +71,7 @@ export function AmountDiscountDialog({
   onOpenChange,
   onSave,
   editData,
+  isCNY = false,
 }: AmountDiscountDialogProps) {
   const { t } = useTranslation()
   const isEditMode = !!editData
@@ -147,7 +149,11 @@ export function AmountDiscountDialog({
             name='amount'
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('Recharge Amount (USD)')}</FormLabel>
+                <FormLabel>
+                  {isCNY
+                    ? t('Recharge Amount (CNY)')
+                    : t('Recharge Amount (USD)')}
+                </FormLabel>
                 <FormControl>
                   <Input
                     type='number'

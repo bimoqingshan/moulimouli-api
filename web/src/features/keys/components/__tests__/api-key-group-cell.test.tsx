@@ -32,7 +32,11 @@ await i18n.use(initReactI18next).init({
     en: {
       translation: {
         Auto: 'Auto',
-        'Cross-group': 'Cross-group',
+        'Smart Routing': 'Smart Routing',
+        'Smart balance': 'Smart balance',
+        'Price first': 'Price first',
+        'Stability first': 'Stability first',
+        'Speed first': 'Speed first',
         Ratio: 'Ratio',
         'Automatically selects the best available group with circuit breaker mechanism':
           'Automatically selects the best available group with circuit breaker mechanism',
@@ -45,6 +49,7 @@ function CellHarness(props: {
   group: string
   ratio?: number | string
   crossGroupRetry?: boolean
+  routingStrategy?: string
   shouldReduceMotion?: boolean
 }) {
   return (
@@ -54,6 +59,7 @@ function CellHarness(props: {
           group={props.group}
           ratio={props.ratio}
           crossGroupRetry={props.crossGroupRetry ?? false}
+          routingStrategy={props.routingStrategy}
           shouldReduceMotion={props.shouldReduceMotion ?? false}
         />
       </TooltipProvider>
@@ -66,7 +72,7 @@ describe('API key group table cell', () => {
     const { container } = render(
       <CellHarness group='auto' ratio='自动' crossGroupRetry />
     )
-    const group = screen.getByText('Cross-group')
+    const group = screen.getByText('Smart Routing')
     const multiplier = screen
       .getByText('Auto')
       .closest<HTMLElement>('[data-slot="badge"]')
@@ -93,8 +99,14 @@ describe('API key group table cell', () => {
 
   test('does not invent a multiplier while automatic ratio data is unavailable', () => {
     render(<CellHarness group='auto' />)
-    expect(screen.getByText('Cross-group')).toBeInTheDocument()
+    expect(screen.getByText('Smart Routing')).toBeInTheDocument()
     expect(screen.queryByText('Auto')).not.toBeInTheDocument()
+  })
+
+  test('displays the configured preset routing strategy label for auto keys', () => {
+    render(<CellHarness group='auto' routingStrategy='speed' ratio='Auto' />)
+    expect(screen.getByText('Speed first')).toBeInTheDocument()
+    expect(screen.queryByText('Smart Routing')).not.toBeInTheDocument()
   })
 
   test.each([
@@ -124,13 +136,11 @@ describe('API key group table cell', () => {
   )
 
   test.each([
-    ['default', 'Basic member'],
-    ['member2', 'Silver member'],
-    ['member3', 'Gold member'],
-    ['member4', 'Platinum member'],
-    ['member5', 'Diamond member'],
+    ['default', 'Default group'],
+    ['economy', 'economy'],
+    ['premium', 'premium'],
   ])(
-    'shows the membership label for %s with the configured ratio',
+    'shows the route group label for %s with the configured ratio',
     (group, label) => {
       render(<CellHarness group={group} ratio={0.72} />)
       expect(screen.getByText(label)).toBeInTheDocument()

@@ -53,6 +53,9 @@ interface PlaygroundInputProps {
   groups: GroupOption[]
   groupValue: string
   onGroupChange: (value: string) => void
+  routingStrategy?: string
+  defaultRoutingStrategy?: string
+  onRoutingStrategyChange?: (strategy: string) => void
   hasMessages?: boolean
   onConfigChange: <K extends keyof PlaygroundConfig>(
     key: K,
@@ -79,6 +82,9 @@ export function PlaygroundInput({
   groups,
   groupValue,
   onGroupChange,
+  routingStrategy,
+  defaultRoutingStrategy,
+  onRoutingStrategyChange,
   hasMessages = false,
   onConfigChange,
   onClearMessages,
@@ -130,6 +136,9 @@ export function PlaygroundInput({
             modelValue={modelValue}
             onGroupChange={onGroupChange}
             onModelChange={onModelChange}
+            routingStrategy={routingStrategy}
+            defaultRoutingStrategy={defaultRoutingStrategy}
+            onRoutingStrategyChange={onRoutingStrategyChange}
             onStop={onStop}
             text={text}
             tools={

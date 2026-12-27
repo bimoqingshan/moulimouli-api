@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/MoeForge/moego/ojson"
@@ -88,6 +89,12 @@ func Distribute() func(c *gin.Context) {
 						abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorInvalidPlayground, map[string]any{"Error": err.Error()}))
 						return
 					}
+					if playgroundRequest.RoutingStrategy != "" {
+						if err := setting.ValidateDefaultRoutingStrategy(playgroundRequest.RoutingStrategy); err != nil {
+							abortWithOpenAiMessage(c, http.StatusBadRequest, err.Error())
+							return
+						}
+					}
 					if playgroundRequest.Group != "" {
 						if !service.GroupInUserUsableGroups(usingGroup, playgroundRequest.Group) && playgroundRequest.Group != usingGroup {
 							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorGroupAccessDenied))
@@ -95,15 +102,20 @@ func Distribute() func(c *gin.Context) {
 						}
 						common.SetContextKey(c, constant.ContextKeyUsingGroup, playgroundRequest.Group)
 					}
+					effectiveUsingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+					if effectiveUsingGroup == "auto" {
+						common.SetContextKey(c, constant.ContextKeyTokenCrossGroupRetry, true)
+						if playgroundRequest.RoutingStrategy != "" {
+							common.SetContextKey(c, constant.ContextKeyTokenRouting, model.TokenRouting{
+								Strategy: playgroundRequest.RoutingStrategy,
+							})
+						}
+					}
 				}
 			}
 		}
 		if pinned || shouldSelectChannel {
 			usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
-			if route := ratio_setting.MemberRouteGroup(usingGroup); route != usingGroup {
-				usingGroup = route
-				common.SetContextKey(c, constant.ContextKeyUsingGroup, route)
-			}
 			var selectErr *service.ChannelSelectError
 			if value, exists := c.Get(contextKeyTaskPluginEndpointSelection); exists && !pinned {
 				if selected, ok := value.(taskPluginEndpointSelection); ok && selected.Model == modelRequest.Model && selected.Channel != nil && selected.Channel.Status == common.ChannelStatusEnabled {

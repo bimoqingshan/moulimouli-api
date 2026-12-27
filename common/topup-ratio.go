@@ -6,10 +6,6 @@ import (
 
 var topupGroupRatio = map[string]float64{
 	"default": 1,
-	"member2": 1,
-	"member3": 1,
-	"member4": 1,
-	"member5": 1,
 }
 var topupGroupRatioMutex sync.RWMutex
 

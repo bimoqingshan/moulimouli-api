@@ -126,6 +126,56 @@ export interface ChannelSettings {
   tls_insecure_skip_verify?: boolean
 }
 
+export interface ChannelProbedCostPrice {
+  input_per_m: number
+  output_per_m: number
+  cache_read_per_m?: number
+  billing_expr?: string
+  source?: string
+  updated_at?: number
+}
+
+export interface ChannelPriceMaintenanceModelRow {
+  model_name: string
+  locked: boolean
+  cost?: ChannelProbedCostPrice
+  selling_expr?: string
+  current_mode?: string
+  current_expr?: string
+  is_priority_winner: boolean
+  winner_channel_id?: number
+  winner_name?: string
+  winner_priority?: number
+  markup_error?: string
+}
+
+export interface ChannelPriceMaintenanceSyncSummary {
+  updated_models: string[]
+  skipped_locked: string[]
+  skipped_no_cost: string[]
+  probed_count?: number
+  errors?: string[]
+}
+
+export interface ChannelPriceMaintenanceResponse {
+  channel_id: number
+  channel_name: string
+  channel_priority: number
+  balance: number
+  balance_updated_time: number
+  balance_alert_threshold?: number | null
+  balance_last_alert_time?: number
+  upstream_currency: 'USD' | 'CNY' | ''
+  upstream_unit_cost_cny?: number | null
+  price_auto_sync_enabled: boolean
+  price_markup_percent: number
+  price_locked_models: string[]
+  price_last_sync_time: number
+  price_last_error: string
+  models: ChannelPriceMaintenanceModelRow[]
+  sync_summary?: ChannelPriceMaintenanceSyncSummary
+}
+
 export interface ChannelOtherSettings {
   azure_responses_version?: string
   vertex_key_type?: 'json' | 'api_key'
@@ -148,6 +198,16 @@ export interface ChannelOtherSettings {
   upstream_model_update_ignored_models?: string[]
   upstream_model_update_last_check_time?: number
   upstream_model_update_last_detected_models?: string[]
+  price_auto_sync_enabled?: boolean
+  price_markup_percent?: number
+  price_locked_models?: string[]
+  price_last_sync_time?: number
+  price_last_error?: string
+  probed_cost_prices?: Record<string, ChannelProbedCostPrice>
+  upstream_currency?: 'USD' | 'CNY' | ''
+  upstream_unit_cost_cny?: number | null
+  balance_alert_threshold?: number | null
+  balance_last_alert_time?: number
   advanced_custom?: AdvancedCustomConfig
   /** The values of the bound plugin's channel settings (type 61). */
   plugin_config?: Record<string, unknown>

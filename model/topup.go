@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -58,6 +59,27 @@ func (topUp *TopUp) Insert() error {
 	var err error
 	err = DB.Create(topUp).Error
 	return err
+}
+
+// OnlineTopUpStoredQuota converts a user-selected online top-up amount into
+// stored wallet quota. In CNY display mode, Epay and XunHuPay amounts are
+// denominated in CNY yuan and converted to system USD quota via USDExchangeRate.
+func OnlineTopUpStoredQuota(amount int64) (int, error) {
+	if amount <= 0 || common.QuotaPerUnit <= 0 {
+		return 0, ErrInvalidTopUpQuota
+	}
+	quota := decimal.NewFromInt(amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY {
+		if operation_setting.USDExchangeRate <= 0 {
+			return 0, ErrInvalidTopUpQuota
+		}
+		quota = quota.Div(decimal.NewFromFloat(operation_setting.USDExchangeRate))
+	}
+	creditedQuota, err := common.WalletQuotaFromDecimalStrict(quota)
+	if err != nil || creditedQuota <= 0 {
+		return 0, ErrInvalidTopUpQuota
+	}
+	return creditedQuota, nil
 }
 
 func topUpQuotaMaxCurrent(creditedQuota int) (int, error) {
@@ -214,9 +236,7 @@ func settleOnlineTopUp(tradeNo, provider, actualPaymentMethod string, paid *deci
 			topUp.PaymentMethod = actualPaymentMethod
 		}
 		var quotaErr error
-		quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-		)
+		quotaToAdd, quotaErr = OnlineTopUpStoredQuota(topUp.Amount)
 		if quotaErr != nil || quotaToAdd <= 0 {
 			return ErrInvalidTopUpQuota
 		}
@@ -490,13 +510,17 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 
 		// 计算应充值额度：
 		// - Stripe 订单：Money 代表经分组倍率换算后的美元数量，直接 * QuotaPerUnit
-		// - 其他订单（如易支付）：Amount 为美元数量，* QuotaPerUnit
+		// - Epay / 虎皮椒 / 历史空 provider 订单：CNY 模式下按人民币金额除以汇率折算
+		// - 其他订单（如 Waffo）：Amount 为美元数量，* QuotaPerUnit
 		var quotaErr error
-		if topUp.PaymentProvider == PaymentProviderStripe {
+		switch topUp.PaymentProvider {
+		case PaymentProviderStripe:
 			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
 				decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
 			)
-		} else {
+		case PaymentProviderEpay, PaymentProviderXunHuPay, "":
+			quotaToAdd, quotaErr = OnlineTopUpStoredQuota(topUp.Amount)
+		default:
 			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
 				decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
 			)

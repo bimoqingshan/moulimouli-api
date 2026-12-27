@@ -121,6 +121,37 @@ func SyncChannelCache(frequency int) {
 	}
 }
 
+func GetSatisfiedChannelCandidates(
+	group string,
+	model string,
+	filters []dto.ChannelFilter,
+) ([]*Channel, error) {
+	if !common.MemoryCacheEnabled {
+		return getChannelCandidatesFromDB(group, model, filters)
+	}
+
+	channelSyncLock.RLock()
+	defer channelSyncLock.RUnlock()
+
+	ids, _ := filterCandidateIDs(group2model2channels[group][model], model, filters)
+	if len(ids) == 0 {
+		normalizedModel := ratio_setting.RoutingMatchModelName(model)
+		ids, _ = filterCandidateIDs(group2model2channels[group][normalizedModel], model, filters)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	candidates := make([]*Channel, 0, len(ids))
+	for _, channelID := range ids {
+		channel, ok := channelsIDM[channelID]
+		if !ok {
+			return nil, fmt.Errorf("database consistency error: channel #%d does not exist, please contact the administrator", channelID)
+		}
+		candidates = append(candidates, channel)
+	}
+	return candidates, nil
+}
+
 func GetRandomSatisfiedChannel(
 	group string,
 	model string,

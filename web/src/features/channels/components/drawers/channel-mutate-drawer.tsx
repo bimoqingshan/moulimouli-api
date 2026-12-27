@@ -131,6 +131,7 @@ import {
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   getAllModels,
@@ -5086,6 +5087,135 @@ export function ChannelMutateDrawer({
               </fieldset>
             </div>
             {upstreamModelDetectionFields}
+            <div className='flex flex-col gap-4 rounded-lg border p-4'>
+              <CardHeading
+                title={t('Price & Balance Maintenance')}
+                icon={<RefreshCw className='h-4 w-4' />}
+                iconTone='info'
+              />
+              <fieldset
+                disabled={sensitiveLocked}
+                className='space-y-4 disabled:opacity-60'
+              >
+                <FormField
+                  control={form.control}
+                  name='price_auto_sync_enabled'
+                  render={({ field }) => (
+                    <FormItem className='flex items-center justify-between'>
+                      <div className='space-y-0.5'>
+                        <FormLabel>{t('Auto-sync prices')}</FormLabel>
+                        <FormDescription>
+                          {t('Include in scheduled selling-price sync')}
+                        </FormDescription>
+                      </div>
+                      <FormControl>
+                        <Switch
+                          disabled={sensitiveLocked}
+                          checked={Boolean(field.value)}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+                <div className='grid gap-4 sm:grid-cols-3'>
+                  <FormField
+                    control={form.control}
+                    name='upstream_currency'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Upstream currency')}</FormLabel>
+                        <Select
+                          value={field.value ?? 'USD'}
+                          onValueChange={field.onChange}
+                        >
+                          <FormControl>
+                            <SelectTrigger className='w-full'>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value='USD'>USD ($)</SelectItem>
+                            <SelectItem value='CNY'>CNY (¥)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='price_markup_percent'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Selling price adjustment (%)')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            type='number'
+                            step='any'
+                            min={-99.99}
+                            max={10000}
+                            value={field.value ?? 0}
+                            onChange={(e) =>
+                              field.onChange(
+                                e.target.value === ''
+                                  ? 0
+                                  : Number(e.target.value)
+                              )
+                            }
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='balance_alert_threshold'
+                    render={({ field }) => {
+                      const currencyCfg = useSystemConfigStore.getState().config.currency
+                      const isCNY = currencyCfg.quotaDisplayType === 'CNY'
+                      const rate =
+                        isCNY && currencyCfg.usdExchangeRate > 0
+                          ? currencyCfg.usdExchangeRate
+                          : 1
+                      const unitLabel = isCNY ? 'CNY' : 'USD'
+                      const displayVal =
+                        typeof field.value === 'number' &&
+                        Number.isFinite(field.value)
+                          ? Math.round(field.value * rate * 100) / 100
+                          : ''
+                      return (
+                        <FormItem>
+                          <FormLabel>
+                            {t('Low-balance alert threshold ({{currency}})', {
+                              currency: unitLabel,
+                            })}
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              type='number'
+                              step='any'
+                              min={0}
+                              placeholder={t('Leave empty to disable')}
+                              value={displayVal}
+                              onChange={(e) =>
+                                field.onChange(
+                                  e.target.value === ''
+                                    ? null
+                                    : Number(e.target.value) / rate
+                                )
+                              }
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )
+                    }}
+                  />
+                </div>
+              </fieldset>
+            </div>
             {notesFields}
           </>
         }

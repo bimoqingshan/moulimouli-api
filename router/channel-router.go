@@ -104,4 +104,8 @@ var channelPermissionRoutes = []permissionRoute{
 	{method: http.MethodPost, path: "/upstream_updates/apply_all", permission: authz.ChannelWrite, handler: controller.ApplyAllChannelUpstreamModelUpdates},
 	{method: http.MethodPost, path: "/upstream_updates/detect", permission: authz.ChannelOperate, handler: controller.DetectChannelUpstreamModelUpdates},
 	{method: http.MethodPost, path: "/upstream_updates/detect_all", permission: authz.ChannelOperate, handler: controller.DetectAllChannelUpstreamModelUpdates},
+	{method: http.MethodGet, path: "/:id/price_maintenance", permission: authz.ChannelRead, handler: controller.GetChannelPriceMaintenance},
+	{method: http.MethodPut, path: "/:id/price_maintenance", permission: authz.ChannelWrite, handler: controller.UpdateChannelPriceMaintenance},
+	{method: http.MethodPost, path: "/:id/price_maintenance/probe", permission: authz.ChannelOperate, handler: controller.ProbeChannelPrices},
+	{method: http.MethodPost, path: "/price_maintenance/sync_all", permission: authz.ChannelOperate, handler: controller.SyncAllChannelPrices},
 }

@@ -63,7 +63,13 @@ func IsRequestPolicyOption(key string) bool {
 		return true
 	}
 	switch key {
-	case "AutomaticEnableChannelEnabled", "ChannelDisableThreshold", "monitor_setting.auto_test_channel_enabled", "monitor_setting.auto_test_channel_minutes", "monitor_setting.channel_test_concurrency", "monitor_setting.channel_test_mode", "RetryTimes", "AutomaticRetryStatusCodes", "AutomaticDisableChannelEnabled", "AutomaticDisableStatusCodes", "AutomaticDisableKeywords":
+	case "AutomaticEnableChannelEnabled", "ChannelDisableThreshold",
+		"monitor_setting.auto_test_channel_enabled", "monitor_setting.auto_test_channel_minutes",
+		"monitor_setting.channel_test_concurrency", "monitor_setting.channel_test_mode",
+		"monitor_setting.balance_check_enabled", "monitor_setting.balance_check_minutes",
+		"monitor_setting.balance_alert_cooldown_minutes",
+		"monitor_setting.price_auto_sync_enabled", "monitor_setting.price_auto_sync_minutes",
+		"RetryTimes", "AutomaticRetryStatusCodes", "AutomaticDisableChannelEnabled", "AutomaticDisableStatusCodes", "AutomaticDisableKeywords":
 		return true
 	}
 	return false
@@ -137,7 +143,7 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 		return nil, err
 	}
 	snapshot.DisableKeywords = strings.Split(raw["AutomaticDisableKeywords"], "\n")
-	for _, key := range []string{"AutomaticEnableChannelEnabled", "monitor_setting.auto_test_channel_enabled"} {
+	for _, key := range []string{"AutomaticEnableChannelEnabled", "monitor_setting.auto_test_channel_enabled", "monitor_setting.balance_check_enabled", "monitor_setting.price_auto_sync_enabled"} {
 		if _, err := strconv.ParseBool(raw[key]); err != nil {
 			return nil, fmt.Errorf("invalid boolean: %s", key)
 		}
@@ -152,6 +158,19 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 		value, err := strconv.ParseFloat(raw[key], 64)
 		if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
 			return nil, fmt.Errorf("invalid numeric value: %s", key)
+		}
+	}
+	for _, rule := range []struct {
+		key string
+		min float64
+	}{
+		{"monitor_setting.balance_check_minutes", 1},
+		{"monitor_setting.balance_alert_cooldown_minutes", operation_setting.MinBalanceAlertCooldownMinutes},
+		{"monitor_setting.price_auto_sync_minutes", operation_setting.MinPriceAutoSyncMinutes},
+	} {
+		value, err := strconv.ParseFloat(raw[rule.key], 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < rule.min {
+			return nil, fmt.Errorf("invalid numeric value: %s", rule.key)
 		}
 	}
 	switch raw["monitor_setting.channel_test_mode"] {

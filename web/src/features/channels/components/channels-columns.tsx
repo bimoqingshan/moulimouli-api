@@ -357,6 +357,27 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   const usedQuota = channel.used_quota || 0
   const balanceQueryable = useChannelBalanceQueryable(channel)
   const detail = channel.balance_detail
+  let balanceAlertThreshold: number | null = null
+  if (channel.settings) {
+    try {
+      const parsed = JSON.parse(channel.settings) as {
+        balance_alert_threshold?: unknown
+      }
+      if (
+        typeof parsed.balance_alert_threshold === 'number' &&
+        Number.isFinite(parsed.balance_alert_threshold) &&
+        parsed.balance_alert_threshold > 0
+      ) {
+        balanceAlertThreshold = parsed.balance_alert_threshold
+      }
+    } catch {
+      balanceAlertThreshold = null
+    }
+  }
+  const isLowBalance =
+    balanceAlertThreshold !== null &&
+    channel.balance_updated_time > 0 &&
+    balance < balanceAlertThreshold
   const usedPercent = getChannelBalanceUsedPercent(detail?.windows)
   const ownCurrency =
     detail?.amount != null &&
@@ -553,17 +574,21 @@ export function BalanceCell({ channel }: { channel: Channel }) {
     remainingBadgeVariant = 'neutral'
   } else if (detail?.unlimited) {
     remainingBadgeVariant = 'success'
+  } else if (isLowBalance) {
+    remainingBadgeVariant = 'danger'
   } else if (detail?.amount == null && usedPercent !== null) {
     remainingBadgeVariant = 'success'
     if (usedPercent >= 70) remainingBadgeVariant = 'warning'
     if (usedPercent >= 90) remainingBadgeVariant = 'danger'
   }
   const balanceClickable = !isInferenceChannel && balanceQueryable
+  const showWarningIcon =
+    sensitiveVisible && (Boolean(detail?.error) || isLowBalance)
   const remainingBadge = (
     <StatusBadge
       label={remainingBadgeLabel}
       variant={remainingBadgeVariant}
-      icon={sensitiveVisible && detail?.error ? AlertTriangle : undefined}
+      icon={showWarningIcon ? AlertTriangle : undefined}
       size='sm'
       copyable={false}
       showDot={false}
@@ -613,6 +638,20 @@ export function BalanceCell({ channel }: { channel: Channel }) {
           />
           <TooltipContent className='flex-col items-start'>
             <p>{remainingTooltipLabel}</p>
+            {sensitiveVisible &&
+              isLowBalance &&
+              balanceAlertThreshold !== null && (
+                <p className='text-destructive font-medium'>
+                  {t('Below alert threshold: {{threshold}}', {
+                    threshold: formatCurrencyFromUSD(balanceAlertThreshold, {
+                      digitsLarge: 2,
+                      digitsSmall: 2,
+                      abbreviate: false,
+                      locale,
+                    }),
+                  })}
+                </p>
+              )}
             {sensitiveVisible && balanceQueryHint && (
               <ChannelBalanceDetails
                 result={detail}

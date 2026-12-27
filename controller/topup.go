@@ -211,6 +211,12 @@ func getPayMoney(amount int64, group string) float64 {
 	dDiscount := decimal.NewFromFloat(discount)
 
 	payMoney := dAmount.Mul(dPrice).Mul(dTopupGroupRatio).Mul(dDiscount)
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY {
+		if operation_setting.USDExchangeRate <= 0 {
+			return 0
+		}
+		payMoney = payMoney.Div(decimal.NewFromFloat(operation_setting.USDExchangeRate))
+	}
 
 	return payMoney.InexactFloat64()
 }
@@ -230,6 +236,9 @@ func getMinTopup() int64 {
 }
 
 func getTopUpQuota(amount int64) (int, error) {
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY {
+		return model.OnlineTopUpStoredQuota(amount)
+	}
 	quota := decimal.NewFromInt(amount)
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
 		quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
@@ -245,6 +254,16 @@ func getMaxTopUpAmount() int64 {
 		return 0
 	}
 	quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY {
+		if operation_setting.USDExchangeRate <= 0 {
+			return 0
+		}
+		return decimal.NewFromInt(common.MaxWalletQuota).
+			Mul(decimal.NewFromFloat(operation_setting.USDExchangeRate)).
+			Div(quotaPerUnit).
+			Floor().
+			IntPart()
+	}
 	maxStoredAmount := decimal.NewFromInt(common.MaxWalletQuota).
 		Div(quotaPerUnit).
 		Floor()
