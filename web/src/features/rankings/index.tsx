@@ -17,11 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { ChartNoAxesColumn } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { useStatus } from '@/hooks/use-status'
+import { getModuleAccessFromStatus } from '@/lib/nav-modules'
+import { getServerErrorMessage } from '@/lib/server-error-message'
 
 import {
   MarketShareSection,
@@ -30,40 +37,64 @@ import {
   RankingsHero,
 } from './components'
 import { useRankings } from './hooks/use-rankings'
+import { PricingLinksEnabled } from './lib/pricing-links'
 import type { RankingPeriod } from './types'
 
-const VALID_PERIODS = new Set<RankingPeriod>(['today', 'week', 'month', 'year'])
+const periods: RankingPeriod[] = ['today', 'week', 'month', 'year']
 
 export function Rankings() {
   const { t } = useTranslation()
-  const search = useSearch({ from: '/rankings/' })
-  const navigate = useNavigate()
-
-  const period: RankingPeriod = VALID_PERIODS.has(
-    search.period as RankingPeriod
-  )
-    ? (search.period as RankingPeriod)
-    : 'week'
-
+  const { status } = useStatus()
+  const pricingEnabled = getModuleAccessFromStatus(status, 'pricing').enabled
+  const { period = 'week' } = useSearch({ from: '/rankings/' })
+  const navigate = useNavigate({ from: '/rankings/' })
   const rankingsQuery = useRankings(period)
   const snapshot = rankingsQuery.data?.data
 
-  const handlePeriodChange = (next: RankingPeriod) => {
-    navigate({
-      to: '/rankings',
-      search: (prev) => ({ ...prev, period: next }),
-    })
-  }
-
-  let rankingsContent: React.ReactNode = null
+  let rankingsContent: React.ReactNode
   if (rankingsQuery.isLoading) {
-    rankingsContent = <RankingsLoading />
+    rankingsContent = (
+      <div role='status' className='space-y-5'>
+        <span className='sr-only'>{t('Loading...')}</span>
+        <Skeleton className='h-72 rounded-2xl' />
+        <div className='grid gap-4 md:grid-cols-2'>
+          {['first', 'second', 'third', 'fourth'].map((item) => (
+            <Skeleton key={item} className='h-16 rounded-xl' />
+          ))}
+        </div>
+      </div>
+    )
   } else if (!snapshot) {
-    const errorMessage =
-      rankingsQuery.error instanceof Error
-        ? rankingsQuery.error.message
-        : t('Unable to load rankings data')
-    rankingsContent = <RankingsError message={errorMessage} />
+    rankingsContent = (
+      <ErrorState
+        className='bg-card rounded-2xl border'
+        title={t('Unable to load rankings')}
+        description={getServerErrorMessage(
+          rankingsQuery.error,
+          t('Unable to load rankings data')
+        )}
+        onRetry={() => void rankingsQuery.refetch()}
+      />
+    )
+  } else if (
+    !snapshot.models.length &&
+    !snapshot.vendors.length &&
+    !snapshot.top_movers.length &&
+    !snapshot.top_droppers.length &&
+    !snapshot.models_history.models.length &&
+    !snapshot.vendor_share_history.vendors.length &&
+    !snapshot.models_history.points.length &&
+    !snapshot.vendor_share_history.points.length
+  ) {
+    rankingsContent = (
+      <EmptyState
+        bordered
+        className='bg-card min-h-72 rounded-2xl'
+        icon={ChartNoAxesColumn}
+        title={t('No usage in this period')}
+        description={t('Choose another period to check for activity.')}
+      />
+    )
   } else {
     rankingsContent = (
       <>
@@ -72,13 +103,11 @@ export function Rankings() {
           rows={snapshot.models}
           period={period}
         />
-
         <MarketShareSection
           history={snapshot.vendor_share_history}
           rows={snapshot.vendors}
           period={period}
         />
-
         <PulseSection
           movers={snapshot.top_movers}
           droppers={snapshot.top_droppers}
@@ -89,51 +118,36 @@ export function Rankings() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <div className='relative'>
-        <div
-          aria-hidden
-          className='pointer-events-none absolute inset-x-0 top-0 h-[560px] opacity-25 dark:opacity-[0.16]'
-          style={{
-            background: [
-              'radial-gradient(ellipse 60% 50% at 22% 18%, rgba(232, 168, 124, 0.45) 0%, transparent 70%)',
-              'radial-gradient(ellipse 50% 42% at 78% 14%, rgba(217, 133, 79, 0.34) 0%, transparent 70%)',
-              'radial-gradient(ellipse 42% 36% at 50% 68%, rgba(251, 191, 36, 0.22) 0%, transparent 70%)',
-            ].join(', '),
-            maskImage:
-              'linear-gradient(to bottom, black 40%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(to bottom, black 40%, transparent 100%)',
-          }}
-        />
-        <PageTransition className='relative mx-auto w-full max-w-[1320px] space-y-8 px-4 pt-24 pb-12 sm:px-6 xl:px-8'>
-          <RankingsHero period={period} onPeriodChange={handlePeriodChange} />
-          {rankingsContent}
+      <main className='mx-auto w-full max-w-7xl px-5 pt-24 pb-12 sm:px-8 sm:pt-28'>
+        <PageTransition>
+          <PricingLinksEnabled value={pricingEnabled}>
+            <Tabs
+              value={period}
+              className='min-w-0 gap-5 sm:gap-6'
+              onValueChange={(value) => {
+                const next = periods.find((key) => key === value)
+                if (!next || next === period) return
+                void navigate({
+                  to: '/rankings',
+                  search: (prev) => ({ ...prev, period: next }),
+                  resetScroll: false,
+                })
+              }}
+            >
+              <RankingsHero periods={periods} />
+              {periods.map((key) => (
+                <TabsContent
+                  key={key}
+                  value={key}
+                  className='min-w-0 space-y-5 sm:space-y-6'
+                >
+                  {key === period && rankingsContent}
+                </TabsContent>
+              ))}
+            </Tabs>
+          </PricingLinksEnabled>
         </PageTransition>
-      </div>
+      </main>
     </PublicLayout>
-  )
-}
-
-function RankingsLoading() {
-  return (
-    <div className='space-y-6'>
-      <Skeleton className='h-[420px] w-full rounded-xl' />
-      <Skeleton className='h-[360px] w-full rounded-xl' />
-      <Skeleton className='h-[180px] w-full rounded-xl' />
-    </div>
-  )
-}
-
-function RankingsError(props: { message: string }) {
-  const { t } = useTranslation()
-  return (
-    <div className='bg-card rounded-xl border border-dashed px-6 py-12 text-center'>
-      <h2 className='text-foreground text-base font-semibold'>
-        {t('Unable to load rankings')}
-      </h2>
-      <p className='text-muted-foreground mx-auto mt-2 max-w-md text-sm'>
-        {props.message}
-      </p>
-    </div>
   )
 }

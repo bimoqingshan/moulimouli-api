@@ -134,14 +134,14 @@ export function DesktopProductPage() {
       id: 'android-apk',
       label: t('Android'),
       arch: 'arm64 / .apk',
-      hint: t('Scan the desktop QR code for remote control and live chat.'),
+      hint: t('Sign in with one tap for direct cloud AI chat, multimodal & image generation, or connect to your desktop remotely.'),
       url: desktop?.downloads.androidApk ?? '',
     },
     {
       id: 'ios-ipa',
       label: t('iOS'),
       arch: t('Unsigned / .ipa'),
-      hint: t('Not on the App Store yet. Sideload with Sideloadly or AltStore.'),
+      hint: t('Direct cloud AI chat & remote desktop control. Not on the App Store yet — sideload with Sideloadly or AltStore.'),
       url: desktop?.downloads.iosIpa ?? '',
     },
   ]
@@ -283,7 +283,7 @@ export function DesktopProductPage() {
           </div>
 
           <h3 className='mt-8 mb-3 text-base font-medium'>
-            {t('Mobile Companion Apps')}
+            {t('Mobile Apps')}
           </h3>
           <div className='grid gap-3 sm:grid-cols-2'>
             {mobilePlatforms.map((platform) => (

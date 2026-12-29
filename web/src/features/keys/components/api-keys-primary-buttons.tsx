@@ -61,14 +61,14 @@ export function ApiKeysPrimaryButtons() {
       ]
 
   return (
-    <div className='flex flex-wrap gap-2'>
+    <div className='contents'>
       <Popover>
         <PopoverTrigger
           render={
             <Button
               variant='outline'
               size='sm'
-              className='h-9 rounded-full px-4'
+              className='h-10 rounded-lg px-3 sm:px-4'
             />
           }
         >
@@ -78,7 +78,7 @@ export function ApiKeysPrimaryButtons() {
         </PopoverTrigger>
         <PopoverContent
           align='end'
-          className='max-h-[min(28rem,var(--available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto'
+          className='max-h-[min(28rem,var(--available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl p-3 shadow-lg'
         >
           <PopoverTitle>{t('API Addresses')}</PopoverTitle>
           {loading ? (
@@ -97,7 +97,7 @@ export function ApiKeysPrimaryButtons() {
                     <ItemTitle className='line-clamp-none break-all'>
                       {address.route}
                     </ItemTitle>
-                    <code className='text-xs break-all select-text'>
+                    <code className='text-foreground text-[13px] leading-5 break-all select-text'>
                       {address.url}
                     </code>
                     {address.description && (
@@ -122,7 +122,7 @@ export function ApiKeysPrimaryButtons() {
       </Popover>
       <Button
         size='sm'
-        className='h-9 rounded-full px-4'
+        className='gateway-action h-10 rounded-lg px-3 font-semibold sm:px-4'
         onClick={() => setOpen('create')}
       >
         <Plus className='h-4 w-4' />

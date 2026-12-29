@@ -17,9 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Plus, Trash2, Save } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { Eye, Plus, Trash2, Save } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
@@ -59,12 +59,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { toIntlLocale } from '@/i18n/languages'
 import dayjs from '@/lib/dayjs'
-import { formatTimestampRelative } from '@/lib/format'
+import { formatNumber, formatTimestampRelative } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
+import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { SettingsSwitchField } from '../components/settings-form-layout'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
@@ -81,6 +83,13 @@ type AnnouncementsSectionProps = {
   enabled: boolean
   data: string
 }
+
+// Keep Markdown and math rendering out of the settings navigation bundle.
+const AnnouncementsContent = lazy(() =>
+  import('@/components/notification-popover').then((module) => ({
+    default: module.AnnouncementsContent,
+  }))
+)
 
 const announcementSchema = z.object({
   content: z
@@ -132,6 +141,35 @@ const typeOptions = [
   },
 ]
 
+function AnnouncementPreview() {
+  const { t } = useTranslation()
+  const draft = useWatch<AnnouncementFormValues>()
+  return (
+    <section
+      aria-label={t('Preview')}
+      className='min-w-0 space-y-3 lg:sticky lg:top-1 lg:self-start'
+    >
+      <h3 className='flex items-center gap-2 text-sm font-medium'>
+        <Eye aria-hidden className='text-brand-accent-ink size-4' />
+        {t('Preview')}
+      </h3>
+      {draft.content?.trim() ? (
+        <Suspense fallback={<Skeleton className='h-28 w-full rounded-xl' />}>
+          <AnnouncementsContent
+            loading={false}
+            showLatest={false}
+            announcements={[{ ...draft, content: draft.content }]}
+          />
+        </Suspense>
+      ) : (
+        <p className='text-muted-foreground rounded-xl border border-dashed p-5 text-center text-sm leading-6'>
+          {t('Type your announcement to preview it here.')}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function AnnouncementsSection({
   enabled,
   data,
@@ -139,6 +177,9 @@ export function AnnouncementsSection({
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const updateOption = useUpdateOption()
+  const saveHint = t(
+    'Use “Save Settings” to apply changes to the announcement list.'
+  )
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [isEnabled, setIsEnabled] = useState(enabled)
   const [hasChanges, setHasChanges] = useState(false)
@@ -302,34 +343,44 @@ export function AnnouncementsSection({
 
   return (
     <SettingsSection title={t('Announcements')}>
-      <div className='space-y-4'>
+      <FormDirtyIndicator isDirty={hasChanges} />
+      <div className='min-w-0 space-y-4'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
-          <div className='flex flex-wrap items-center gap-2'>
-            <Button onClick={handleAdd} size='sm'>
-              <Plus className='mr-2 h-4 w-4' />
+          <div className='grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap'>
+            <Button
+              onClick={handleAdd}
+              variant={hasChanges ? 'outline' : 'default'}
+              className='h-auto min-h-10 whitespace-normal'
+            >
+              <Plus aria-hidden />
               {t('Add Announcement')}
             </Button>
             <Button
               onClick={handleBatchDelete}
-              size='sm'
+              className='h-auto min-h-10 whitespace-normal'
               variant='destructive'
               disabled={selectedIds.length === 0}
             >
-              <Trash2 className='mr-2 h-4 w-4' />
+              <Trash2 aria-hidden />
               {t('Delete (')}
-              {selectedIds.length})
+              {formatNumber(selectedIds.length, locale)})
             </Button>
             <Button
               onClick={handleSaveAll}
-              size='sm'
+              className={
+                hasChanges
+                  ? 'gateway-action col-span-2 h-auto min-h-10 whitespace-normal'
+                  : 'col-span-2 h-auto min-h-10 whitespace-normal'
+              }
               variant='secondary'
               disabled={!hasChanges || updateOption.isPending}
             >
-              <Save className='mr-2 h-4 w-4' />
+              <Save aria-hidden />
               {updateOption.isPending ? t('Saving...') : t('Save Settings')}
             </Button>
           </div>
           <SettingsSwitchField
+            controlId='announcements-enabled'
             checked={isEnabled}
             onCheckedChange={handleToggleEnabled}
             label={t('Enabled')}
@@ -337,7 +388,16 @@ export function AnnouncementsSection({
           />
         </div>
 
+        {hasChanges && (
+          <p
+            role='status'
+            className='text-brand-accent-ink rounded-lg bg-[var(--brand-accent-wash)] px-3 py-2 text-sm leading-6'
+          >
+            {saveHint}
+          </p>
+        )}
         <StaticDataTable
+          emptyClassName='whitespace-normal px-4 py-6'
           data={sortedAnnouncements}
           getRowKey={(announcement) => announcement.id}
           emptyContent={t(
@@ -348,6 +408,7 @@ export function AnnouncementsSection({
               id: 'select',
               header: (
                 <Checkbox
+                  aria-label={t('Select all')}
                   checked={
                     selectedIds.length === announcements.length &&
                     announcements.length > 0
@@ -356,8 +417,11 @@ export function AnnouncementsSection({
                 />
               ),
               className: 'w-12',
-              cell: (announcement) => (
+              cell: (announcement, index) => (
                 <Checkbox
+                  aria-label={t('Select row {{number}}', {
+                    number: formatNumber(index + 1, locale),
+                  })}
                   checked={selectedIds.includes(announcement.id)}
                   onCheckedChange={(checked) =>
                     toggleSelectOne(announcement.id, checked as boolean)
@@ -368,7 +432,7 @@ export function AnnouncementsSection({
             {
               id: 'content',
               header: t('Content'),
-              cellClassName: 'max-w-xs truncate',
+              cellClassName: 'max-w-xs truncate max-sm:max-w-44',
               cell: (announcement) => announcement.content,
             },
             {
@@ -396,10 +460,10 @@ export function AnnouncementsSection({
               header: t('Type'),
               cell: (announcement) => (
                 <StatusBadge
-                  label={
+                  label={t(
                     typeOptions.find((opt) => opt.value === announcement.type)
-                      ?.label
-                  }
+                      ?.label ?? 'Default'
+                  )}
                   variant={
                     typeOptions.find((opt) => opt.value === announcement.type)
                       ?.badgeVariant ?? 'neutral'
@@ -417,6 +481,8 @@ export function AnnouncementsSection({
             {
               id: 'actions',
               header: t('Actions'),
+              className: 'sticky end-0 bg-[var(--table-header)] text-end',
+              cellClassName: 'bg-card sticky end-0 border-s [&_button]:size-9',
               cell: (announcement) => (
                 <StaticRowActions
                   editLabel={t('Edit')}
@@ -437,22 +503,26 @@ export function AnnouncementsSection({
         title={
           editingAnnouncement ? t('Edit Announcement') : t('Add Announcement')
         }
-        description={t(
-          'Create or update system announcements for the dashboard'
-        )}
-        contentClassName='max-w-2xl'
-        contentHeight='auto'
-        bodyClassName='space-y-4'
+        description={saveHint}
+        contentClassName='gateway-public gap-3 sm:max-w-[min(58rem,calc(100%-2rem))]'
+        headerClassName='pe-8'
+        bodyClassName='grid min-w-0 gap-5 lg:grid-cols-2'
+        footerClassName='flex-row items-center justify-end py-3 sm:py-3'
         footer={
           <>
             <Button
               type='button'
+              className='h-auto min-h-10 whitespace-normal'
               variant='outline'
               onClick={() => setShowDialog(false)}
             >
               {t('Cancel')}
             </Button>
-            <Button type='submit' form={ANNOUNCEMENT_FORM_ID}>
+            <Button
+              type='submit'
+              className='gateway-action h-auto min-h-10 px-5 whitespace-normal'
+              form={ANNOUNCEMENT_FORM_ID}
+            >
               {editingAnnouncement ? t('Update') : t('Add')}
             </Button>
           </>
@@ -462,20 +532,26 @@ export function AnnouncementsSection({
           <form
             id={ANNOUNCEMENT_FORM_ID}
             onSubmit={form.handleSubmit(handleSubmitForm)}
-            className='space-y-4'
+            className='min-w-0 space-y-4'
           >
             <FormField
               control={form.control}
               name='content'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Content')}</FormLabel>
+                  <div className='flex items-center justify-between gap-2'>
+                    <FormLabel>{t('Content')}</FormLabel>
+                    <span className='text-muted-foreground text-xs tabular-nums'>
+                      {formatNumber(field.value.length, locale)} / 500
+                    </span>
+                  </div>
                   <FormControl>
                     <Textarea
                       placeholder={t(
                         'Enter announcement content (supports Markdown/HTML)'
                       )}
-                      rows={4}
+                      rows={5}
+                      className='min-h-32 resize-y text-base leading-6 sm:text-sm'
                       {...field}
                     />
                   </FormControl>
@@ -494,6 +570,7 @@ export function AnnouncementsSection({
                   <FormLabel>{t('Publish Date')}</FormLabel>
                   <FormControl>
                     <DateTimePicker
+                      className='flex-wrap [&_button]:h-10 [&_input]:h-10'
                       value={field.value ? new Date(field.value) : undefined}
                       onChange={(date) =>
                         field.onChange(date ? date.toISOString() : '')
@@ -502,9 +579,7 @@ export function AnnouncementsSection({
                     />
                   </FormControl>
                   <FormDescription>
-                    {t(
-                      'Date and time when this announcement should be displayed'
-                    )}
+                    {t('Announcements are sorted by date, newest first.')}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -524,7 +599,7 @@ export function AnnouncementsSection({
                           <div
                             className={`h-3 w-3 rounded-full ${option.color}`}
                           />
-                          {option.label}
+                          {t(option.label)}
                         </div>
                       ),
                     }))}
@@ -532,7 +607,7 @@ export function AnnouncementsSection({
                     value={field.value}
                   >
                     <FormControl>
-                      <SelectTrigger>
+                      <SelectTrigger className='min-h-10 w-full'>
                         <SelectValue
                           placeholder={t('Select announcement type')}
                         />
@@ -546,7 +621,7 @@ export function AnnouncementsSection({
                               <div
                                 className={`h-3 w-3 rounded-full ${option.color}`}
                               />
-                              {option.label}
+                              {t(option.label)}
                             </div>
                           </SelectItem>
                         ))}
@@ -565,6 +640,7 @@ export function AnnouncementsSection({
                   <FormLabel>{t('Extra Notes (Optional)')}</FormLabel>
                   <FormControl>
                     <Input
+                      className='min-h-10 text-base sm:text-sm'
                       placeholder={t('Additional information')}
                       {...field}
                     />
@@ -579,6 +655,7 @@ export function AnnouncementsSection({
               )}
             />
           </form>
+          <AnnouncementPreview />
         </Form>
       </Dialog>
 

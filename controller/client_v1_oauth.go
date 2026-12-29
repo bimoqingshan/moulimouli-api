@@ -184,8 +184,5 @@ func ClientV1WebHandoffConsume(c *gin.Context) {
 }
 
 func buildClientV1WebHandoffURL(origin, token, next string) string {
-	q := url.Values{}
-	q.Set("token", token)
-	q.Set("next", next)
-	return origin + "/auth/handoff?" + q.Encode()
+	return origin + "/auth/handoff?next=" + url.QueryEscape(next) + "#token=" + url.QueryEscape(token)
 }

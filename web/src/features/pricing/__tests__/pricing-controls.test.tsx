@@ -392,6 +392,10 @@ describe('pricing controls', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Filter' })
     expect(dialog).toHaveAttribute('data-side', 'left')
     expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeDisabled()
+    expect(within(dialog).queryByRole('button', { name: /premium/ })).toBeNull()
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Advanced routing filters' })
+    )
     await user.click(within(dialog).getByRole('button', { name: /premium/ }))
     expect(props.onGroupChange).toHaveBeenCalledWith('premium')
     rerender(

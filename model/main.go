@@ -377,6 +377,12 @@ func migrateDB() error {
 		&AuthzRole{},
 		&UserAccessToken{},
 		&ClientAbility{},
+		&ClientCloudConversation{},
+		&ClientCloudMessage{},
+		&ClientCloudAsset{},
+		&ClientCloudMemory{},
+		&ClientContentReport{},
+		&ClientPushToken{},
 		&ClientV1QuotaTransfer{},
 	)
 	if err != nil {

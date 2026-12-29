@@ -1,11 +1,210 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { STATUS_QUERY_KEY } from '@/lib/status-query'
+
+import { Docs } from '..'
 import { legacyOperationAliases, referenceGroups } from '../reference'
 
 const referenceDir = resolve(process.cwd(), 'src/features/docs/reference')
+
+async function renderDocs(status: Record<string, unknown> = {}, url = '/docs') {
+  vi.stubGlobal('scrollTo', vi.fn())
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  })
+  client.setQueryData(STATUS_QUERY_KEY, status)
+  const root = createRootRoute()
+  const docs = createRoute({
+    getParentRoute: () => root,
+    path: '/docs/',
+    component: Docs,
+  })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: [url] }),
+    routeTree: root.addChildren([docs]),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+  return within(await screen.findByRole('main'))
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('API documentation', () => {
+  it('offers both getting a key and checking model prices next to the origin fallback', async () => {
+    const page = await renderDocs()
+    expect(page.getByText(window.location.origin)).toHaveClass('truncate')
+    expect(page.getByRole('link', { name: 'Get API Key' })).toHaveAttribute(
+      'href',
+      '/keys'
+    )
+    expect(page.getByRole('link', { name: 'View Pricing' })).toHaveAttribute(
+      'href',
+      '/pricing'
+    )
+  })
+
+  it('omits actions for modules disabled by the administrator', async () => {
+    const page = await renderDocs({
+      HeaderNavModules: JSON.stringify({ pricing: false }),
+      SidebarModulesAdmin: JSON.stringify({ console: { token: false } }),
+    })
+    expect(page.queryByRole('link', { name: 'Get API Key' })).toBeNull()
+    expect(page.queryByRole('link', { name: 'View Pricing' })).toBeNull()
+  })
+
+  it('uses the configured public gateway for both the address and copied quick start', async () => {
+    const user = userEvent.setup()
+    const page = await renderDocs({
+      server_address: 'https://gateway.test/edge///',
+    })
+
+    expect(page.getByText('https://gateway.test/edge')).toBeVisible()
+    await user.click(page.getByRole('button', { name: 'Copy base URL' }))
+    expect(await navigator.clipboard.readText()).toBe(
+      'https://gateway.test/edge'
+    )
+    await user.click(page.getByRole('button', { name: 'Copy code' }))
+    expect(await navigator.clipboard.readText()).toContain(
+      "export BASE_URL='https://gateway.test/edge'"
+    )
+  })
+
+  it('quotes paths with apostrophes in the shell example without altering the displayed address', async () => {
+    const page = await renderDocs({
+      data: { server_address: "https://gateway.test/team's/api/v1" },
+    })
+    expect(page.getByText("https://gateway.test/team's/api")).toBeVisible()
+    expect(page.getByRole('figure')).toHaveTextContent(
+      "export BASE_URL='https://gateway.test/team'\\''s/api'"
+    )
+  })
+
+  it('opens a unified article from a legacy link and wraps long response examples independently', async () => {
+    const user = userEvent.setup()
+    const page = await renderDocs({}, '/docs?operation=kling-video')
+    const nav = within(page.getByRole('navigation'))
+    expect(
+      nav.getByRole('link', { name: 'Video API', current: 'page' })
+    ).toBeVisible()
+    const response = page.getByRole('figure', { name: 'JSON' })
+    const toggle = within(response).getByRole('button', {
+      name: 'Wrap lines',
+      pressed: true,
+    })
+    const code = response.querySelector('pre')
+    expect(code).toHaveClass('whitespace-pre-wrap')
+    toggle.focus()
+    await user.keyboard('{Enter}')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(code).not.toHaveClass('whitespace-pre-wrap')
+    expect(code).toHaveClass('overflow-x-auto')
+    expect(
+      page.getAllByRole('button', { name: 'Wrap lines', pressed: true }).length
+    ).toBeGreaterThan(0)
+    await user.click(
+      within(response).getByRole('button', { name: 'Copy code' })
+    )
+    expect(await navigator.clipboard.readText()).toEqual(code?.textContent)
+  })
+
+  it('filters by endpoint and navigates to its protocol via the keyboard', async () => {
+    const user = userEvent.setup()
+    const page = await renderDocs()
+    const nav = within(page.getByRole('navigation'))
+    await user.type(nav.getByRole('searchbox'), '/v1/audio/transcriptions')
+    expect(nav.queryByRole('link', { name: 'Video API' })).toBeNull()
+    const audio = nav.getByRole('link', { name: 'Audio API' })
+    audio.focus()
+    await user.keyboard('{Enter}')
+    expect(
+      await nav.findByRole('link', { name: 'Audio API', current: 'page' })
+    ).toBeVisible()
+    expect(page.getByRole('article')).toHaveTextContent(
+      '/v1/audio/transcriptions'
+    )
+  })
+
+  it('finds Chat Completions even when the sample constructs the URL from a suffix', async () => {
+    const user = userEvent.setup()
+    const page = await renderDocs({}, '/docs?operation=unknown')
+    const nav = within(page.getByRole('navigation'))
+    expect(
+      nav.getByRole('link', { name: 'Quick Start', current: 'page' })
+    ).toBeVisible()
+    await user.type(nav.getByRole('searchbox'), '/v1/chat/completions')
+    expect(
+      nav.getByRole('link', { name: 'OpenAI Chat Completions' })
+    ).toBeVisible()
+    expect(nav.queryByRole('link', { name: 'OpenAI Responses' })).toBeNull()
+  })
+
+  it('restores the directory and search focus when clearing an empty result', async () => {
+    const user = userEvent.setup()
+    const page = await renderDocs()
+    const nav = within(page.getByRole('navigation'))
+    const search = nav.getByRole('searchbox')
+    await user.type(search, 'not-an-endpoint')
+    expect(nav.getByText('No results found')).toBeVisible()
+    expect(nav.queryAllByRole('link')).toHaveLength(0)
+    await user.click(nav.getByRole('button', { name: 'Clear search' }))
+    expect(search).toHaveFocus()
+    expect(search).toHaveValue('')
+    expect(
+      nav.getByRole('link', { name: 'Quick Start', current: 'page' })
+    ).toBeVisible()
+  })
+
+  it('keeps the mobile directory collapsed until requested and closes it after selection', async () => {
+    const matchMedia = window.matchMedia
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      ...matchMedia(query),
+      matches: query.includes('width') || matchMedia(query).matches,
+    }))
+    const user = userEvent.setup()
+    const page = await renderDocs()
+    const nav = within(page.getByRole('navigation'))
+    const toggle = nav.getByRole('button', {
+      name: 'API Reference',
+      expanded: false,
+    })
+    expect(nav.queryByRole('searchbox')).toBeNull()
+    toggle.focus()
+    await user.keyboard('{Enter}')
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const search = nav.getByRole('searchbox')
+    expect(search).toBeVisible()
+    search.focus()
+    await user.keyboard('{Escape}')
+    expect(toggle).toHaveFocus()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.keyboard('{Enter}')
+    await user.click(nav.getByRole('link', { name: 'OpenAI Responses' }))
+    expect(
+      await page.findByRole('heading', { level: 1, name: 'OpenAI Responses' })
+    ).toBeVisible()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+  })
+})
 
 describe('unified API reference groups', () => {
   it('exposes six modality groups with one unified article for each non-text modality', () => {

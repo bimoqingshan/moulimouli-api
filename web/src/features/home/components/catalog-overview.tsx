@@ -18,401 +18,248 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight } from 'lucide-react'
+import {
+  ArrowRight,
+  AudioLines,
+  Film,
+  Image,
+  MessageSquareText,
+  Music2,
+  Waypoints,
+  type LucideIcon,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
 import {
   formatLatency,
-  formatThroughput,
-  getSuccessRateDotClass,
+  formatUptimePct,
 } from '@/features/performance-metrics/lib/format'
-import type { PerfModelSummary } from '@/features/performance-metrics/types'
-import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
+import { getCatalogUpdates } from '@/features/pricing/api'
+import { SORT_OPTIONS } from '@/features/pricing/constants'
+import { useCatalogMetrics } from '@/features/pricing/hooks/use-discovery'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
+import { sortModels } from '@/features/pricing/lib/filters'
 import {
-  CATEGORY_ORDER,
   getModelCategory,
   type ModelCategory,
 } from '@/features/pricing/lib/model-category'
+import { routeFamilies } from '@/features/pricing/lib/route-families'
 import type { PricingModel } from '@/features/pricing/types'
+import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber } from '@/lib/format'
-import { getLobeIcon } from '@/lib/lobe-icon'
-import { resolveModelProvider } from '@/lib/model-provider'
+import { formatNumber, formatQuota } from '@/lib/format'
+import {
+  getModuleAccessFromStatus,
+  isSidebarModuleEnabled,
+} from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
+import { useAuthModalStore } from '@/stores/auth-modal-store'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { FeaturedModels } from './FeaturedModels'
 
-const FEATURED_VENDOR_COUNT = 12
-const TOP_MODEL_COUNT = 5
-const STATUS_SAMPLE_LIMIT = 24
-const RECENT_MODEL_BATCH_SIZE = 50
+const categoryIcons: Record<ModelCategory, LucideIcon> = {
+  Text: MessageSquareText,
+  Image,
+  Video: Film,
+  Audio: AudioLines,
+  Music: Music2,
+  Embeddings: Waypoints,
+}
 
 export function CatalogOverview() {
   const { i18n, t } = useTranslation()
-  const [activeCategory, setActiveCategory] = useState<ModelCategory>('Text')
-  const intlLocale = toIntlLocale(i18n.language)
-  const { models, vendors, isLoading, priceRate, usdExchangeRate } =
-    usePricingData()
-  const recentModels = useMemo(
-    () => models.slice(0, 50).map((model) => model.model_name),
-    [models]
-  )
-  const performanceQuery = useQuery({
-    queryKey: ['home-perf-metrics-summary', 24, recentModels],
-    queryFn: async () => {
-      const responses = await Promise.all(
-        Array.from(
-          { length: Math.ceil(recentModels.length / RECENT_MODEL_BATCH_SIZE) },
-          (_, index) => {
-            const batch = recentModels.slice(
-              index * RECENT_MODEL_BATCH_SIZE,
-              (index + 1) * RECENT_MODEL_BATCH_SIZE
-            )
-            return getPerfMetricsSummary(24, batch).then(requireServerSuccess)
-          }
-        )
-      )
-      const modelsByName = new Map<string, PerfModelSummary>()
-      for (const response of responses) {
-        for (const model of response.data.models ?? []) {
-          modelsByName.set(model.model_name, model)
-        }
-      }
-      for (const response of responses) {
-        for (const [modelName, series] of Object.entries(
-          response.data.recent_success_series ?? {}
-        )) {
-          const model = modelsByName.get(modelName)
-          if (model) model.recent_success_series = series
-        }
-      }
-      return {
-        summary: responses[0]?.data.summary,
-        models: [...modelsByName.values()],
-      }
-    },
-    enabled: recentModels.length > 0,
-    staleTime: 60 * 1000,
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const [selected, setSelected] = useState<ModelCategory>('Text')
+  const { status } = useStatus()
+  const user = useAuthStore((s) => s.auth.user)
+  const account = `${user?.id ?? 'guest'}:${user?.group ?? ''}`
+  const access = getModuleAccessFromStatus(status, 'pricing')
+  const enabled = !!status && access.enabled && (!access.requireAuth || !!user)
+  const { models, vendors, priceRate, usdExchangeRate, modelOrder } =
+    usePricingData(enabled)
+  const hasModels = enabled && models.length > 0
+  const { metrics, perfByModel } = useCatalogMetrics(account, hasModels)
+  const updates = useQuery({
+    queryKey: ['catalog-updates', account],
+    enabled: hasModels && !!user,
+    queryFn: async () => requireServerSuccess(await getCatalogUpdates()).data,
+    staleTime: 30000,
     retry: false,
+    meta: { errorToast: false },
   })
-  const performanceModels = performanceQuery.data?.models
-  const performanceByModel = useMemo(
-    () =>
-      new Map(
-        (performanceModels ?? []).map((model) => [model.model_name, model])
-      ),
-    [performanceModels]
-  )
-  const categorizedModels = useMemo(() => {
-    const metrics = performanceByModel
-    const groups = new Map<
-      ModelCategory,
-      Array<{ model: PricingModel; metric?: PerfModelSummary }>
-    >()
-    for (const category of CATEGORY_ORDER) groups.set(category, [])
-    for (const model of models) {
-      const metric = metrics.get(model.model_name)
+  const groups = useMemo(() => {
+    const byCategory = new Map<ModelCategory, PricingModel[]>()
+    const ordered = modelOrder?.recommended?.length
+      ? sortModels(models, SORT_OPTIONS.RECOMMENDED, modelOrder)
+      : models
+    for (const family of routeFamilies(ordered)) {
+      // Only the original ID's own groups apply to the price on its card.
+      const model = family.members[0]
       const category = getModelCategory(model)
-      groups.get(category)?.push({ model, metric })
+      const items = byCategory.get(category) ?? []
+      items.push(model)
+      byCategory.set(category, items)
     }
-    return CATEGORY_ORDER.map((category) => ({
-      category,
-      models: [...(groups.get(category) ?? [])].sort((a, b) => {
-        const requestDifference =
-          (b.metric?.request_count ?? 0) - (a.metric?.request_count ?? 0)
-        if (requestDifference !== 0) return requestDifference
-        return (b.metric?.success_rate ?? -1) - (a.metric?.success_rate ?? -1)
-      }),
-      requestCount: (groups.get(category) ?? []).reduce(
-        (total, item) => total + (item.metric?.request_count ?? 0),
-        0
-      ),
-      successRate: (() => {
-        const items = groups.get(category) ?? []
-        const requests = items.reduce(
-          (total, item) => total + (item.metric?.request_count ?? 0),
-          0
-        )
-        return requests > 0
-          ? items.reduce(
-              (total, item) =>
-                total +
-                (item.metric?.success_rate ?? 0) *
-                  (item.metric?.request_count ?? 0),
-              0
-            ) / requests
-          : Number.NaN
-      })(),
-    }))
-      .filter((group) => group.models.length > 0)
-      .sort((a, b) => {
-        if (a.requestCount !== b.requestCount) {
-          return b.requestCount - a.requestCount
-        }
-        return (b.successRate || -1) - (a.successRate || -1)
-      })
-  }, [models, performanceByModel])
+    return (Object.keys(categoryIcons) as ModelCategory[]).flatMap(
+      (category) => {
+        const items = byCategory.get(category)
+        return items ? [{ category, items, Icon: categoryIcons[category] }] : []
+      }
+    )
+  }, [models, modelOrder])
+  if (!hasModels || !groups.length) return null
+
+  const active =
+    groups.find((group) => group.category === selected) ?? groups[0]
+  const summary = metrics.data?.summary
+  const requests = metrics.data?.models?.reduce(
+    (total, model) => total + (model.request_count ?? 0),
+    0
+  )
+  const modelCount = groups.reduce(
+    (count, group) => count + group.items.length,
+    0
+  )
+  const stats = [
+    { label: t('Online models'), value: formatNumber(modelCount, locale) },
+  ]
+  if (vendors.length) {
+    stats.push({
+      label: t('Providers'),
+      value: formatNumber(vendors.length, locale),
+    })
+  }
+  if (requests && Number.isSafeInteger(requests) && requests > 0) {
+    stats.push({
+      label: t('Requests (24h)'),
+      value: formatNumber(requests, locale),
+    })
+  }
+  if (
+    summary &&
+    Number.isFinite(summary.success_rate) &&
+    summary.success_rate >= 0 &&
+    summary.success_rate <= 100
+  ) {
+    stats.push({
+      label: t('24h success rate'),
+      value: formatUptimePct(summary.success_rate),
+    })
+  }
+  if (
+    summary &&
+    Number.isFinite(summary.avg_latency_ms) &&
+    summary.avg_latency_ms > 0
+  ) {
+    stats.push({
+      label: t('Average latency'),
+      value: formatLatency(summary.avg_latency_ms),
+    })
+  }
+  const bonus = Number(status?.signup_bonus)
+  const showBonus =
+    !user &&
+    status?.register_enabled &&
+    !status.self_use_mode_enabled &&
+    Number.isFinite(bonus) &&
+    bonus > 0
 
   return (
-    <section id='model-overview' className='relative overflow-hidden'>
-      <div className='relative mx-auto w-full max-w-[1320px] px-4 py-16 sm:px-6 md:py-24 lg:px-8'>
-        <div className='mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end'>
-          <div>
-            <h2 className='display-heading text-3xl font-semibold tracking-tight sm:text-4xl'>
-              {t('Models from the providers you use')}
-            </h2>
-            <p className='text-muted-foreground mt-3 max-w-2xl text-sm leading-relaxed'>
-              {t(
-                'Browse the enabled catalog and see recent performance for models with request data.'
-              )}
-            </p>
-          </div>
+    <section
+      id='model-overview'
+      aria-labelledby='model-overview-title'
+      className='mx-auto w-full max-w-[1280px] scroll-mt-16 px-5 py-16 sm:px-8 lg:py-20'
+    >
+      <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
+        <h2
+          id='model-overview-title'
+          className='display-heading text-3xl text-balance sm:text-4xl'
+        >
+          {t('Explore models')}
+        </h2>
+        <Link
+          to='/pricing'
+          className={cn(
+            buttonVariants({ variant: 'link' }),
+            'group h-10 gap-2 px-0'
+          )}
+        >
+          {t('View all models')}
+          <ArrowRight
+            aria-hidden='true'
+            className='motion-safe:transition-transform motion-safe:group-hover:translate-x-1'
+          />
+        </Link>
+      </div>
+
+      <div className='mt-3 flex flex-wrap items-center justify-between gap-3'>
+        <dl className='text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 text-sm'>
+          {stats.map(({ label, value }) => (
+            <div key={label} className='flex items-baseline gap-2'>
+              <dt>{label}</dt>
+              <dd className='text-foreground font-semibold tabular-nums'>
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {showBonus && (
           <Button
             variant='outline'
-            className='w-fit shrink-0 rounded-full px-5'
-            render={<Link to='/pricing' />}
-          >
-            {t('View all models')}
-            <ArrowRight className='ml-1 size-4' />
-          </Button>
-        </div>
-        <div className='bg-card/85 border-border/80 relative overflow-hidden rounded-[22px] border p-5 backdrop-blur-sm sm:p-7'>
-          <FeaturedModels
-            models={models}
-            performance={performanceQuery.data}
-            vendors={vendors.length}
-            priceRate={priceRate}
-            usdExchangeRate={usdExchangeRate}
-          />
-          <Tabs
-            value={
-              categorizedModels.some(
-                (group) => group.category === activeCategory
-              )
-                ? activeCategory
-                : (categorizedModels[0]?.category ?? 'Text')
+            onClick={() =>
+              useAuthModalStore.getState().openAuthModal('sign-up')
             }
-            onValueChange={(value) => setActiveCategory(value as ModelCategory)}
-            className='gap-5'
           >
-            <TabsList className='bg-muted/80 grid h-auto w-full grid-cols-3 rounded-full p-1 sm:grid-cols-6'>
-              {categorizedModels.map(({ category }) => (
-                <TabsTrigger
-                  key={category}
-                  value={category}
-                  className='rounded-full text-xs sm:text-sm'
-                >
-                  {t(category)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            {categorizedModels.map(
-              ({
-                category,
-                models: categoryModels,
-                requestCount,
-                successRate,
-              }) => (
-                <TabsContent key={category} value={category}>
-                  <div className='mb-2 flex items-center justify-between'>
-                    <h3 className='text-sm font-semibold'>{t(category)}</h3>
-                    <span className='text-muted-foreground flex items-center gap-3 text-xs'>
-                      <span>
-                        {t('Requests')}:{' '}
-                        {formatNumber(requestCount, intlLocale)}
-                      </span>
-                      <span>
-                        {t('Success rate')}:{' '}
-                        {Number.isFinite(successRate)
-                          ? `${formatNumber(successRate, intlLocale)}%`
-                          : '—'}
-                      </span>
-                    </span>
-                  </div>
-                  <div className='divide-y'>
-                    {categoryModels
-                      .slice(0, TOP_MODEL_COUNT)
-                      .map(({ model, metric }) => {
-                        const modelSuccessRate = metric?.success_rate
-                        const hasMetric =
-                          modelSuccessRate != null &&
-                          Number.isFinite(modelSuccessRate) &&
-                          modelSuccessRate >= 0 &&
-                          modelSuccessRate <= 100
-                        const inferredProvider =
-                          !model.icon || !model.vendor_name
-                            ? resolveModelProvider(model.model_name)
-                            : null
-                        const iconKey =
-                          model.icon ||
-                          model.vendor_icon ||
-                          inferredProvider?.icon
-                        const providerLabel =
-                          model.vendor_name ||
-                          inferredProvider?.name ||
-                          t('Connected provider')
-                        return (
-                          <div
-                            key={model.model_name}
-                            className='grid grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-3 py-3.5 first:pt-0 last:pb-0'
-                          >
-                            <div className='flex min-w-0 items-center gap-3'>
-                              <div className='bg-muted/70 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl'>
-                                {iconKey ? (
-                                  getLobeIcon(iconKey, 20)
-                                ) : (
-                                  <span className='text-sm font-semibold'>
-                                    {model.model_name.slice(0, 1).toUpperCase()}
-                                  </span>
-                                )}
-                              </div>
-                              <div className='min-w-0'>
-                                <p className='truncate text-sm font-medium'>
-                                  {model.model_name}
-                                </p>
-                                <p className='text-muted-foreground mt-0.5 truncate text-xs'>
-                                  {providerLabel}
-                                </p>
-                              </div>
-                            </div>
-                            <div className='flex min-w-0 items-center justify-center'>
-                              <div className='w-full max-w-64'>
-                                <ModelPriceCell
-                                  model={model}
-                                  options={{
-                                    tokenUnit: 'M',
-                                    priceRate,
-                                    usdExchangeRate,
-                                  }}
-                                  showExpression={false}
-                                />
-                              </div>
-                            </div>
-                            <div className='flex items-center justify-end'>
-                              <dl
-                                aria-label={t(
-                                  'Performance metrics for the last 24 hours'
-                                )}
-                                className='flex items-start gap-3 text-xs tabular-nums'
-                              >
-                                <div className='w-16 text-center'>
-                                  <dt className='text-muted-foreground flex items-center justify-center gap-1 text-[11px] leading-4'>
-                                    {t('Status')}
-                                  </dt>
-                                  <div className='mt-1 font-mono text-[11px]'>
-                                    {hasMetric
-                                      ? `${formatNumber(modelSuccessRate, intlLocale)}%`
-                                      : '—'}
-                                  </div>
-                                  <dd className='mt-1 flex h-3 items-center justify-center gap-px'>
-                                    {metric?.recent_success_series?.length ? (
-                                      metric.recent_success_series
-                                        .filter(
-                                          (point) =>
-                                            Number.isFinite(point.ts) &&
-                                            Number.isFinite(
-                                              point.success_rate
-                                            ) &&
-                                            point.success_rate >= 0 &&
-                                            point.success_rate <= 100
-                                        )
-                                        .slice(-STATUS_SAMPLE_LIMIT)
-                                        .map((point) => (
-                                          <span
-                                            key={point.ts}
-                                            aria-hidden='true'
-                                            className={`h-full w-[3px] shrink-0 rounded-xs ${getSuccessRateDotClass(point.success_rate)}`}
-                                          />
-                                        ))
-                                    ) : (
-                                      <span className='text-muted-foreground'>
-                                        —
-                                      </span>
-                                    )}
-                                  </dd>
-                                </div>
-                                <div className='text-center'>
-                                  <dt className='text-muted-foreground text-[11px] leading-4'>
-                                    {t('Latency short')}
-                                  </dt>
-                                  <dd className='mt-1 font-mono whitespace-nowrap'>
-                                    {metric
-                                      ? formatLatency(metric.avg_latency_ms)
-                                      : '—'}
-                                  </dd>
-                                </div>
-                                <div className='text-center'>
-                                  <dt className='text-muted-foreground text-[11px] leading-4'>
-                                    {t('Throughput short')}
-                                  </dt>
-                                  <dd className='mt-1 font-mono whitespace-nowrap'>
-                                    {metric
-                                      ? formatThroughput(
-                                          metric.avg_tps
-                                        ).replace(' t/s', 't/s')
-                                      : '—t/s'}
-                                  </dd>
-                                </div>
-                              </dl>
-                            </div>
-                          </div>
-                        )
-                      })}
-                  </div>
-                </TabsContent>
-              )
-            )}
-            {!isLoading && categorizedModels.length === 0 && (
-              <p className='text-muted-foreground py-8 text-center text-sm'>
-                {t('No models found')}
-              </p>
-            )}
-          </Tabs>
-          <div className='text-muted-foreground mt-5 flex items-center justify-between border-t pt-4 text-[11px]'>
-            <span>{t('Based on recent requests')}</span>
-            <span>{t('No data shown as —')}</span>
-          </div>
-        </div>
-        <div id='catalog' className='mt-8'>
-          <div className='grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6'>
-            {vendors.slice(0, FEATURED_VENDOR_COUNT).map((vendor) => {
-              const icon = vendor.icon ? getLobeIcon(vendor.icon, 24) : null
-              return (
-                <div
-                  key={vendor.id}
-                  className='bg-card/60 flex min-w-0 items-center gap-2.5 rounded-xl border px-3 py-3'
-                >
-                  <div className='flex size-7 shrink-0 items-center justify-center'>
-                    {icon || (
-                      <span className='text-muted-foreground text-xs font-semibold'>
-                        {vendor.name.slice(0, 1)}
-                      </span>
-                    )}
-                  </div>
-                  <span className='truncate text-xs font-medium'>
-                    {vendor.name}
-                  </span>
-                </div>
-              )
-            })}
-            {!isLoading && vendors.length === 0 && (
-              <p className='text-muted-foreground col-span-full py-8 text-center text-sm'>
-                {t('No providers found')}
-              </p>
-            )}
-          </div>
-          {isLoading && (
-            <p className='text-muted-foreground mt-4 text-xs'>
-              {t('Loading...')}
-            </p>
-          )}
-        </div>
+            {t('Sign up')} · +{formatQuota(bonus)}
+          </Button>
+        )}
       </div>
+
+      <Tabs
+        id='catalog'
+        value={active.category}
+        onValueChange={(value) => setSelected(value as ModelCategory)}
+        className='mt-6 scroll-mt-24 gap-6'
+      >
+        <TabsList
+          variant='line'
+          aria-label={t('Category')}
+          className='hover-scrollbar w-full justify-start gap-4 overflow-x-auto px-1 pt-1 pb-1.5 shadow-[inset_0_-1px_var(--border)] group-data-horizontal/tabs:h-auto sm:gap-7'
+        >
+          {groups.map(({ category, Icon }) => (
+            <TabsTrigger
+              key={category}
+              value={category}
+              className='text-muted-foreground after:bg-brand-accent data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-10 flex-none rounded-md px-1 data-active:font-semibold'
+            >
+              <Icon aria-hidden='true' />
+              {t(category)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {groups.map(({ category, items }) => (
+          <TabsContent key={category} value={category}>
+            <FeaturedModels
+              models={items}
+              category={category}
+              priceRate={priceRate}
+              usdExchangeRate={usdExchangeRate}
+              perfByModel={perfByModel}
+              changes={updates.data?.changes}
+              account={account}
+              canTry={
+                category === 'Text' &&
+                isSidebarModuleEnabled('chat', 'playground', status)
+              }
+            />
+          </TabsContent>
+        ))}
+      </Tabs>
     </section>
   )
 }

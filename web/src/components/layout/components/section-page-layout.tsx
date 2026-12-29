@@ -89,16 +89,16 @@ export function SectionPageLayout(props: SectionPageLayoutProps) {
             <div
               className={
                 props.stackActionsOnMobile
-                  ? 'min-w-0 flex-1 max-sm:basis-full'
-                  : 'min-w-0 flex-1'
+                  ? 'min-w-0 flex-auto max-sm:basis-full'
+                  : 'min-w-[min(100%,8rem)] flex-1'
               }
             >
-              <h2 className='display-heading truncate text-2xl font-semibold tracking-tight sm:text-3xl'>
+              <h2 className='console-page-title display-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere sm:text-[1.75rem]'>
                 {title}
               </h2>
             </div>
             {actions != null && (
-              <div className='flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-x-4'>
+              <div className='flex max-w-full flex-wrap items-center justify-start gap-2 sm:justify-end sm:gap-x-3'>
                 {actions}
               </div>
             )}
@@ -117,7 +117,7 @@ export function SectionPageLayout(props: SectionPageLayoutProps) {
 
         <div
           ref={setFooterContainer}
-          className='bg-background shrink-0 border-t px-4 py-2.5 empty:hidden sm:px-7 sm:py-3'
+          className='bg-background shrink-0 border-t px-4 pt-2.5 pb-[max(.625rem,env(safe-area-inset-bottom))] empty:hidden sm:px-7 sm:py-3'
         />
       </Main>
     </PageFooterProvider>

@@ -65,8 +65,8 @@ export function NavGroup({ title, items }: NavGroupProps) {
   const href = useLocation({ select: (location) => location.href })
 
   return (
-    <SidebarGroup className='px-2 py-1'>
-      <SidebarGroupLabel className='text-muted-foreground/55 px-2 text-[11px] font-medium tracking-normal normal-case'>
+    <SidebarGroup className='px-2.5 py-1.5 group-data-[collapsible=icon]:px-2'>
+      <SidebarGroupLabel className='text-muted-foreground px-2.5 text-xs font-medium tracking-normal normal-case'>
         {title}
       </SidebarGroupLabel>
       <SidebarMenu>
@@ -127,6 +127,7 @@ function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={isActive}
+        aria-current={isActive ? 'page' : undefined}
         tooltip={item.title}
         render={
           <Link

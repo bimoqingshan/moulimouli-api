@@ -17,12 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { FileWarning } from 'lucide-react'
+import { ArrowUpRight, FileWarning } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { RichContent } from '@/components/rich-content'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isHttpUrl, isLikelyHtml } from '@/lib/content-format'
@@ -43,7 +44,7 @@ export function LegalDocument({
   emptyMessage,
 }: LegalDocumentProps) {
   const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: [queryKey],
     queryFn: fetchDocument,
     staleTime: 10 * 60 * 1000,
@@ -68,7 +69,19 @@ export function LegalDocument({
     )
   }
 
-  if (!success || !hasContent) {
+  if ((isError && !data) || !success) {
+    return (
+      <PublicLayout>
+        <ErrorState
+          title={title}
+          description={data?.message || t('Unable to load this page')}
+          onRetry={() => void refetch()}
+        />
+      </PublicLayout>
+    )
+  }
+
+  if (!hasContent) {
     return (
       <PublicLayout>
         <div className='mx-auto max-w-2xl py-12'>
@@ -99,22 +112,20 @@ export function LegalDocument({
               <CardTitle>{title}</CardTitle>
             </CardHeader>
             <CardContent className='space-y-4'>
-              <p className='text-muted-foreground text-sm'>
-                {t(
-                  'The administrator configured an external link for this document.'
-                )}
+              <p className='text-muted-foreground text-sm wrap-anywhere'>
+                {rawContent}
               </p>
-              <Button
-                render={
-                  <a
-                    href={rawContent}
-                    target='_blank'
-                    rel='noopener noreferrer'
-                  />
-                }
+              <a
+                href={rawContent}
+                target='_blank'
+                rel='noopener noreferrer'
+                className={buttonVariants({
+                  className: 'gateway-action h-10 px-4',
+                })}
               >
-                {t('View document')}
-              </Button>
+                {t('View document')} <ArrowUpRight aria-hidden='true' />
+                <span className='sr-only'>{t('Open in new tab')}</span>
+              </a>
             </CardContent>
           </Card>
         </div>
@@ -125,19 +136,27 @@ export function LegalDocument({
   return (
     <PublicLayout showMainContainer={!contentIsHtml}>
       {contentIsHtml ? (
-        <RichContent mode='html' htmlVariant='isolated' content={rawContent} />
+        <main className='pt-16 lg:pt-18'>
+          <RichContent
+            mode='html'
+            htmlVariant='isolated'
+            content={rawContent}
+          />
+        </main>
       ) : (
-        <div className='mx-auto max-w-4xl space-y-6 py-12'>
+        <article className='mx-auto max-w-3xl space-y-7 py-8 wrap-anywhere sm:py-14'>
           <div className='space-y-2'>
-            <h1 className='text-3xl font-semibold tracking-tight'>{title}</h1>
+            <h1 className='display-heading border-b pb-6 text-3xl text-balance sm:text-4xl'>
+              {title}
+            </h1>
           </div>
 
           <RichContent
             mode='markdown'
             content={rawContent}
-            className='prose-neutral dark:prose-invert max-w-none'
+            className='prose-neutral dark:prose-invert max-w-none leading-8 [&_h2]:scroll-mt-24 [&_h3]:scroll-mt-24'
           />
-        </div>
+        </article>
       )}
     </PublicLayout>
   )

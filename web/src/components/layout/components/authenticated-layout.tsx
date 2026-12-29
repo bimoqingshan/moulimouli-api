@@ -48,13 +48,17 @@ export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
           <AppSidebar />
           <SidebarInset
             className={cn(
-              '@container/content bg-background',
+              '@container/content bg-background min-w-0',
               'flex h-svh min-h-0 flex-1 flex-col overflow-hidden',
               'peer-data-[variant=inset]:h-[calc(100svh-(var(--spacing)*4))]'
             )}
           >
             <AppHeader />
-            <div className='flex min-h-0 flex-1 flex-col overflow-hidden'>
+            <div
+              id='content'
+              tabIndex={-1}
+              className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none'
+            >
               {props.children ?? <AnimatedOutlet />}
             </div>
           </SidebarInset>

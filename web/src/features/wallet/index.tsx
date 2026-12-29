@@ -18,6 +18,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { ArrowUpRight, ReceiptText, RefreshCw } from 'lucide-react'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -38,11 +39,11 @@ import {
 
 import { queryXunHuPay, isApiSuccess } from './api'
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
-import { ProductQuotaTransferCard } from './components/product-quota-transfer-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
+import { ProductQuotaTransferCard } from './components/product-quota-transfer-card'
 import { RechargeFormCard } from './components/recharge-form-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import {
@@ -310,21 +311,43 @@ export function Wallet(props: WalletProps) {
         <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
         <SectionPageLayout.Actions>
           {getModuleAccessFromStatus(status, 'pricing').enabled && (
-            <Button size='sm' variant='outline' render={<Link to='/pricing' />}>
+            <Button
+              size='sm'
+              className='h-9 gap-1.5 rounded-lg'
+              variant='ghost'
+              render={<Link to='/pricing' />}
+            >
               {t('View Pricing')}
+              <ArrowUpRight aria-hidden='true' />
             </Button>
           )}
           <Button
             size='sm'
+            className='h-9 gap-1.5 rounded-lg'
             variant='outline'
+            aria-haspopup='dialog'
+            onClick={() => setBillingDialogOpen(true)}
+          >
+            <ReceiptText aria-hidden='true' />
+            {t('Order History')}
+          </Button>
+          <Button
+            size='sm'
+            variant='outline'
+            className='h-9 gap-1.5 rounded-lg max-md:w-9 max-md:px-0'
+            title={t('Refresh balance')}
             disabled={userLoading}
             onClick={() => void fetchUser()}
           >
-            {t('Refresh balance')}
+            <RefreshCw
+              aria-hidden='true'
+              className={userLoading ? 'motion-safe:animate-spin' : undefined}
+            />
+            <span className='max-md:sr-only'>{t('Refresh balance')}</span>
           </Button>
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
-          <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
+          <div className='@container/wallet mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
             {credited && (
               <Alert className='border-primary/30 bg-primary/5'>
                 <AlertDescription className='flex flex-wrap items-center justify-between gap-2'>
@@ -351,16 +374,11 @@ export function Wallet(props: WalletProps) {
               </Alert>
             )}
             {userLoading || user ? (
-              <>
-                <WalletStatsCard
-                  user={user}
-                  loading={userLoading}
-                  onOpenBilling={
-                    topupInfo ? () => setBillingDialogOpen(true) : undefined
-                  }
-                />
-                <SavingsStatement />
-              </>
+              <WalletStatsCard
+                user={user}
+                loading={userLoading}
+                showPlans={showSubscriptionPanel}
+              />
             ) : (
               <ErrorState
                 className='min-h-0 border'
@@ -372,11 +390,16 @@ export function Wallet(props: WalletProps) {
             <div
               className={
                 showSubscriptionPanel
-                  ? 'grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)] xl:items-start'
+                  ? 'grid items-start gap-4 sm:gap-5 @min-[55rem]/wallet:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]'
                   : 'grid gap-4'
               }
             >
-              <div id='wallet-add-funds' className='scroll-mt-4'>
+              <section
+                id='wallet-add-funds'
+                tabIndex={-1}
+                aria-label={t('Recharge')}
+                className='focus-visible:outline-ring min-w-0 scroll-mt-4 rounded-2xl'
+              >
                 <RechargeFormCard
                   topupInfo={topupInfo}
                   presetAmounts={presetAmounts}
@@ -399,9 +422,6 @@ export function Wallet(props: WalletProps) {
                   priceRatio={(status?.price as number) || 1}
                   usdExchangeRate={effectiveUsdExchangeRate}
                   isCNY={isCNYTopup}
-                  onOpenBilling={
-                    topupInfo ? undefined : () => setBillingDialogOpen(true)
-                  }
                   creemProducts={topupInfo?.creem_products}
                   enableCreemTopup={topupInfo?.enable_creem_topup}
                   onCreemProductSelect={handleCreemProductSelect}
@@ -427,19 +447,30 @@ export function Wallet(props: WalletProps) {
                     <PurchasingPower amount={topupAmount} />
                   </div>
                 )}
-              </div>
+              </section>
 
-              <SubscriptionPlansCard
-                topupInfo={topupInfo}
-                onAvailabilityChange={handleSubscriptionAvailabilityChange}
-                userQuota={user?.quota}
-                onPurchaseSuccess={fetchUser}
-              />
+              <section
+                id='wallet-plans'
+                tabIndex={-1}
+                aria-label={t('Subscription Plans')}
+                hidden={!showSubscriptionPanel}
+                className='focus-visible:outline-ring min-w-0 scroll-mt-4 rounded-2xl'
+              >
+                <SubscriptionPlansCard
+                  topupInfo={topupInfo}
+                  onAvailabilityChange={handleSubscriptionAvailabilityChange}
+                  userQuota={user?.quota}
+                  onPurchaseSuccess={fetchUser}
+                />
+              </section>
             </div>
 
-            {topupInfo?.payment_compliance_confirmed && <ReferralBenefits />}
+            {(userLoading || user) && <SavingsStatement />}
             <ProductQuotaTransferCard onTransferComplete={fetchUser} />
             <AffiliateRewardsCard
+              benefits={
+                topupInfo?.payment_compliance_confirmed && <ReferralBenefits />
+              }
               user={user}
               affiliateLink={affiliateLink}
               onTransfer={() => setTransferDialogOpen(true)}

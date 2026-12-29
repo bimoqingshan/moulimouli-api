@@ -18,22 +18,31 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { VChart } from '@visactor/react-vchart'
 import { BarChart3, Trophy } from 'lucide-react'
+import { useReducedMotion } from 'motion/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Card } from '@/components/ui/card'
 import { useChartTheme } from '@/lib/use-chart-theme'
 import { VCHART_OPTION } from '@/lib/vchart'
 
 import { formatTokens } from '../lib/format'
 import type { ModelHistorySeries, ModelRanking, RankingPeriod } from '../types'
 import { ModelLeaderboard } from './model-leaderboard'
+import { RankingHistory } from './ranking-history'
 
-const PERIOD_DESCRIPTIONS: Record<RankingPeriod, string> = {
-  today: 'Hourly token usage by model across the last 24 hours',
-  week: 'Weekly token usage by model across the past few weeks',
-  month: 'Daily token usage by model across the past month',
-  year: 'Weekly token usage by model across the past year',
-}
+const MODEL_COLOURS = [
+  '#f2662b',
+  '#278d89',
+  '#5479b9',
+  '#e6a136',
+  '#b76d92',
+  '#748b51',
+  '#7c66ad',
+  '#4698b7',
+  '#a55b3c',
+  '#d96562',
+]
 
 const TOOLTIP_MAX_ROWS = 10
 
@@ -51,6 +60,25 @@ type ModelsSectionProps = {
 export function ModelsSection(props: ModelsSectionProps) {
   const { t } = useTranslation()
   const { resolvedTheme, themeReady } = useChartTheme()
+  const reduceMotion = useReducedMotion()
+  const descriptions = {
+    today: t('Hourly token usage by model across the last 24 hours'),
+    week: t('Daily token usage by model over the past 7 days'),
+    month: t('Daily token usage by model across the past month'),
+    year: t('Weekly token usage by model across the past year'),
+  }
+  const colours = useMemo(
+    () =>
+      Object.fromEntries(
+        props.history.models.map(({ name }, index) => [
+          name,
+          name === 'Others'
+            ? '#92969c'
+            : MODEL_COLOURS[index % MODEL_COLOURS.length],
+        ])
+      ),
+    [props.history.models]
+  )
   const chartTextColor =
     resolvedTheme === 'dark'
       ? 'rgba(255, 255, 255, 0.68)'
@@ -72,9 +100,11 @@ export function ModelsSection(props: ModelsSectionProps) {
     })
   }, [props.history])
 
-  const totalTokens = useMemo(
-    () => props.rows.reduce((s, r) => s + r.total_tokens, 0),
-    [props.rows]
+  // The leaderboard is capped. The history summary includes the remaining
+  // models in the Others bucket, even when the chart has no data points.
+  const totalTokens = props.history.models.reduce(
+    (sum, model) => sum + model.total,
+    0
   )
 
   const spec = useMemo(() => {
@@ -86,6 +116,7 @@ export function ModelsSection(props: ModelsSectionProps) {
       yField: 'tokens',
       seriesField: 'model',
       stack: true,
+      color: { specified: colours },
       legends: { visible: false },
       axes: [
         {
@@ -159,74 +190,82 @@ export function ModelsSection(props: ModelsSectionProps) {
           },
         },
       },
-      animationAppear: { duration: 500 },
+      animation: !reduceMotion,
+      animationAppear: { duration: 320 },
     }
-  }, [chartGridColor, chartTextColor, orderedPoints, t])
+  }, [chartGridColor, chartTextColor, colours, orderedPoints, reduceMotion, t])
 
   return (
-    <section className='bg-card overflow-hidden rounded-lg border'>
-      {/* Chart block ----------------------------------------------------- */}
-      <header className='flex items-start justify-between gap-4 px-5 py-4'>
-        <div className='min-w-0 flex-1'>
-          <h2 className='text-foreground inline-flex items-center gap-2 text-base font-semibold'>
-            <BarChart3 className='text-primary size-4' />
+    <Card
+      role='region'
+      aria-label={t('Top Models')}
+      data-card-hover='false'
+      className='min-w-0 gap-0 p-0'
+    >
+      <header className='flex flex-wrap items-start justify-between gap-3 p-4 sm:p-6'>
+        <div className='min-w-0 flex-1 basis-48'>
+          <h2 className='inline-flex items-center gap-2 text-lg font-semibold tracking-tight'>
+            <BarChart3
+              aria-hidden='true'
+              className='text-brand-accent-ink size-5'
+            />
             {t('Top Models')}
           </h2>
           <p className='text-muted-foreground mt-1 text-sm'>
-            {t(PERIOD_DESCRIPTIONS[props.period])}
+            {descriptions[props.period]}
           </p>
         </div>
-        <div className='shrink-0 text-right'>
-          <div className='text-foreground font-mono text-2xl font-semibold tabular-nums'>
-            {formatTokens(totalTokens)}
-          </div>
-          <div className='text-muted-foreground/80 text-[10px] font-medium tracking-widest uppercase'>
-            {t('tokens')}
-          </div>
-        </div>
-      </header>
-
-      <div className='px-5 pb-5'>
-        <div className='h-60 sm:h-72'>
-          {themeReady && spec ? (
-            <VChart
-              key={`models-history-${resolvedTheme}-${props.period}`}
-              spec={{
-                ...spec,
-                theme: resolvedTheme === 'dark' ? 'dark' : 'light',
-                background: 'transparent',
-              }}
-              option={VCHART_OPTION}
-            />
-          ) : (
-            <div className='text-muted-foreground/80 flex h-full items-center justify-center text-xs'>
-              {t('No history data available')}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Leaderboard block ----------------------------------------------- */}
-      <div className='border-t'>
-        <header className='px-5 pt-4 pb-2'>
-          <h3 className='text-foreground inline-flex items-center gap-2 text-sm font-semibold'>
-            <Trophy className='size-3.5 text-amber-500' />
-            {t('LLM Leaderboard')}
-          </h3>
-          <p className='text-muted-foreground/80 mt-0.5 text-xs'>
-            {t('Compare the most popular models on the platform')}
-          </p>
-        </header>
-        {props.rows.length === 0 ? (
-          <div className='text-muted-foreground/80 px-5 py-8 text-center text-sm'>
-            {t('No models match the selected filters')}
-          </div>
-        ) : (
-          <div className='px-5 pt-1 pb-4'>
-            <ModelLeaderboard rows={props.rows} />
+        {props.history.models.length > 0 && (
+          <div className='flex flex-wrap items-baseline gap-x-2 text-right sm:flex-col sm:items-end'>
+            <strong className='text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl'>
+              {formatTokens(totalTokens)}
+            </strong>
+            <span className='text-muted-foreground text-xs font-medium'>
+              {t('Total tokens')}
+            </span>
           </div>
         )}
+      </header>
+      <RankingHistory
+        description={descriptions[props.period]}
+        kind='models'
+        ready={themeReady}
+        series={props.history.models}
+        colours={colours}
+      >
+        {spec && (
+          <VChart
+            key={`models-history-${resolvedTheme}-${props.period}`}
+            spec={{
+              ...spec,
+              theme: resolvedTheme === 'dark' ? 'dark' : 'light',
+              background: 'transparent',
+            }}
+            option={VCHART_OPTION}
+          />
+        )}
+      </RankingHistory>
+      <div className='min-w-0 border-t px-4 pt-4 pb-2 sm:px-6 sm:pt-5 sm:pb-3'>
+        <header className='mb-2 flex flex-wrap items-center justify-between gap-1'>
+          <h3 className='inline-flex items-center gap-2 text-base font-semibold'>
+            <Trophy
+              className='text-brand-accent-ink size-4'
+              aria-hidden='true'
+            />
+            {t('LLM Leaderboard')}
+          </h3>
+          <p className='text-muted-foreground text-xs'>
+            {t('Token growth vs. the previous period')}
+          </p>
+        </header>
+        {props.rows.length > 0 ? (
+          <ModelLeaderboard rows={props.rows} />
+        ) : (
+          <p className='text-muted-foreground py-4 text-sm'>
+            {t('No models found')}
+          </p>
+        )}
       </div>
-    </section>
+    </Card>
   )
 }

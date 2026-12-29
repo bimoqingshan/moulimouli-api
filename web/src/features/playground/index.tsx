@@ -16,10 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useRef } from 'react'
+
 import { useStatus } from '@/hooks/use-status'
 
 import { PlaygroundChat } from './components/chat/playground-chat'
-import { PlaygroundInput } from './components/input/playground-input'
+import {
+  PlaygroundInput,
+  type PlaygroundInputHandle,
+} from './components/input/playground-input'
 import {
   useChatHandler,
   usePlaygroundConversation,
@@ -32,6 +37,7 @@ export function Playground({
   requestedModel,
 }: { requestedModel?: string } = {}) {
   const { status } = useStatus()
+  const inputRef = useRef<PlaygroundInputHandle>(null)
   const defaultRoutingStrategy =
     status?.default_routing_strategy ||
     status?.data?.default_routing_strategy ||
@@ -95,7 +101,7 @@ export function Playground({
           onRegenerateMessage={handleRegenerateMessage}
           onEditMessage={handleEditMessage}
           onDeleteMessage={handleDeleteMessage}
-          onSelectPrompt={handleSendMessage}
+          onSelectPrompt={(example) => inputRef.current?.insertExample(example)}
           isGenerating={isGenerating}
           editingKey={editingMessageKey}
           onCancelEdit={handleEditOpenChange}
@@ -107,6 +113,7 @@ export function Playground({
       {/* Input area: center content and constrain to the same container width */}
       <div className='mx-auto w-full max-w-4xl'>
         <PlaygroundInput
+          ref={inputRef}
           config={config}
           disabled={isGenerating}
           groups={groups}
@@ -119,7 +126,10 @@ export function Playground({
           routingStrategy={config.routingStrategy}
           defaultRoutingStrategy={defaultRoutingStrategy}
           onRoutingStrategyChange={(strategy) =>
-            updateConfig('routingStrategy', strategy as PlaygroundRoutingStrategy)
+            updateConfig(
+              'routingStrategy',
+              strategy as PlaygroundRoutingStrategy
+            )
           }
           onConfigChange={updateConfig}
           onClearMessages={handleClearMessages}

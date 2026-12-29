@@ -24,6 +24,7 @@ import {
   CheckCircle2,
   Laptop,
   ShieldCheck,
+  Smartphone,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -90,7 +91,7 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
           device_name: props.search.device_name ?? '',
           platform: props.search.platform ?? '',
         },
-        { meta: { errorToast: false } }
+        { skipErrorHandler: true }
       )
       if (res.data.code !== 0 || !res.data.data?.redirect_url) {
         throw new Error(res.data.message || t('Authorization failed'))
@@ -110,8 +111,38 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
     },
   })
 
+  const isMobile =
+    (props.search.client ?? '').toLowerCase() === 'mobile' ||
+    ['android', 'ios'].includes((props.search.platform ?? '').toLowerCase())
+
   const deviceLabel =
-    props.search.device_name || props.search.platform || t('Desktop device')
+    props.search.device_name ||
+    props.search.platform ||
+    (isMobile ? t('Mobile device') : t('Desktop device'))
+
+  const appTitle = isMobile
+    ? t('Authorize MouliMouli Mobile')
+    : t('Authorize MouliMouli Desktop')
+  const appDescription = isMobile
+    ? t('Confirm that you want to connect your mobile app to this account.')
+    : t('Confirm that you want to connect your desktop app to this account.')
+  const invalidParamsDesc = isMobile
+    ? t(
+        'Missing or unsupported OAuth PKCE parameters. Please start sign-in again from the MouliMouli app.'
+      )
+    : t(
+        'Missing or unsupported OAuth PKCE parameters. Please start sign-in again from MouliMouli Desktop.'
+      )
+  const approvedDesc = isMobile
+    ? t(
+        'Redirecting back to MouliMouli. If your browser did not open the app automatically, click the button below.'
+      )
+    : t(
+        'Redirecting back to MouliMouli Desktop. If your browser did not open the app automatically, click the button below.'
+      )
+  const openButtonLabel = isMobile
+    ? t('Open MouliMouli')
+    : t('Open MouliMouli Desktop')
 
   return (
     <PublicLayout>
@@ -119,16 +150,14 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
         <Card className='w-full'>
           <CardHeader className='space-y-3 text-center'>
             <div className='bg-muted mx-auto flex size-12 items-center justify-center rounded-2xl'>
-              <Laptop className='size-6' aria-hidden='true' />
-            </div>
-            <CardTitle className='text-2xl'>
-              {t('Authorize MouliMouli Desktop')}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Confirm that you want to connect your desktop app to this account.'
+              {isMobile ? (
+                <Smartphone className='size-6' aria-hidden='true' />
+              ) : (
+                <Laptop className='size-6' aria-hidden='true' />
               )}
-            </CardDescription>
+            </div>
+            <CardTitle className='text-2xl'>{appTitle}</CardTitle>
+            <CardDescription>{appDescription}</CardDescription>
           </CardHeader>
 
           <CardContent className='space-y-4'>
@@ -136,11 +165,7 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
               <Alert variant='destructive'>
                 <AlertCircle className='size-4' />
                 <AlertTitle>{t('Invalid authorization request')}</AlertTitle>
-                <AlertDescription>
-                  {t(
-                    'Missing or unsupported OAuth PKCE parameters. Please start sign-in again from MouliMouli Desktop.'
-                  )}
-                </AlertDescription>
+                <AlertDescription>{invalidParamsDesc}</AlertDescription>
               </Alert>
             )}
 
@@ -156,11 +181,7 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
               <Alert>
                 <CheckCircle2 className='size-4' />
                 <AlertTitle>{t('Authorization approved')}</AlertTitle>
-                <AlertDescription>
-                  {t(
-                    'Redirecting back to MouliMouli Desktop. If your browser did not open the app automatically, click the button below.'
-                  )}
-                </AlertDescription>
+                <AlertDescription>{approvedDesc}</AlertDescription>
               </Alert>
             )}
 
@@ -204,7 +225,7 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
             {redirectUrl ? (
               <Button className='w-full' render={<a href={redirectUrl} />}>
                 <ArrowUpRight className='mr-2 size-4' aria-hidden='true' />
-                {t('Open MouliMouli Desktop')}
+                {openButtonLabel}
               </Button>
             ) : (
               <Button

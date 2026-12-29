@@ -17,12 +17,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Construction } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { ArrowRight, BookOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { MouliBrandLogo } from '@/components/brand'
+import { DocumentationLink } from '@/components/documentation-link'
+import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { RichContent } from '@/components/rich-content'
+import { buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useStatus } from '@/hooks/use-status'
+import { useSystemConfig } from '@/hooks/use-system-config'
+import { getDocumentationUrl, useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { isHttpUrl, isLikelyHtml } from '@/lib/content-format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
@@ -30,23 +38,67 @@ import { getAboutContent } from './api'
 
 function EmptyAboutState() {
   const { t } = useTranslation()
+  const { status } = useStatus()
+  const { systemName, logo, loading, logoLoaded } = useSystemConfig()
+  const docs = getDocumentationUrl(status)
+  const pricing = useTopNavLinks().find((link) => link.href === '/pricing')
   const currentYear = new Date().getFullYear()
 
   return (
-    <div className='flex min-h-[60vh] items-center justify-center p-8'>
-      <div className='max-w-2xl space-y-6 text-center'>
-        <div className='flex justify-center'>
-          <Construction className='text-muted-foreground h-24 w-24' />
+    <div className='mx-auto max-w-3xl px-1 pt-12 pb-8 text-center wrap-anywhere sm:pt-20'>
+      <div className='mx-auto flex max-w-2xl flex-col items-center gap-6'>
+        <div className='bg-card grid size-20 place-items-center rounded-3xl border shadow-xs'>
+          <MouliBrandLogo
+            src={logo}
+            alt=''
+            loading={loading}
+            logoLoaded={logoLoaded}
+            className='size-14 rounded-xl object-contain'
+          />
         </div>
-        <div className='space-y-2'>
-          <h2 className='text-2xl font-bold'>{t('No About Content Set')}</h2>
-          <p className='text-muted-foreground'>
+        <div>
+          <div className='text-brand-accent-ink text-sm font-medium'>
+            {t('Unified AI gateway')}
+          </div>
+          <h1 className='display-heading mt-3 text-4xl text-balance sm:text-5xl'>
+            {systemName}
+          </h1>
+          <p className='text-muted-foreground mx-auto mt-5 max-w-xl text-base leading-8 text-pretty sm:text-lg'>
             {t(
-              'The administrator has not configured any about content yet. You can set it in the settings page, supporting HTML or URL.'
+              'Use one key for text, images, video, audio and music. Keep your OpenAI SDK and switch between compatible models by changing the model ID.'
             )}
           </p>
         </div>
-        <div className='space-y-4 text-sm'>
+        {(docs || (pricing && !pricing.requiresAuth)) && (
+          <div className='flex flex-wrap justify-center gap-3'>
+            {docs && (
+              <DocumentationLink
+                href={docs}
+                className={buttonVariants({
+                  size: 'lg',
+                  className: 'gateway-action h-11 px-5',
+                })}
+              >
+                <BookOpen aria-hidden='true' />
+                {t('Quick Integration')}
+              </DocumentationLink>
+            )}
+            {pricing && !pricing.requiresAuth && (
+              <Link
+                to='/pricing'
+                className={buttonVariants({
+                  variant: 'outline',
+                  size: 'lg',
+                  className: 'h-11 px-5',
+                })}
+              >
+                {t('View Pricing')}
+                <ArrowRight aria-hidden='true' />
+              </Link>
+            )}
+          </div>
+        )}
+        <div className='text-muted-foreground mt-6 w-full space-y-2 border-t pt-7 text-sm leading-relaxed [&_a]:underline-offset-4'>
           <p>
             {t('New API Project Repository:')}{' '}
             <a
@@ -115,7 +167,7 @@ function EmptyAboutState() {
 
 export function About() {
   const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['about-content'],
     queryFn: async () => requireServerSuccess(await getAboutContent()),
   })
@@ -138,6 +190,17 @@ export function About() {
     )
   }
 
+  if (isError && !data) {
+    return (
+      <PublicLayout>
+        <ErrorState
+          title={t('Unable to load this page')}
+          onRetry={() => void refetch()}
+        />
+      </PublicLayout>
+    )
+  }
+
   if (!hasContent) {
     return (
       <PublicLayout>
@@ -149,12 +212,14 @@ export function About() {
   if (isUrl) {
     return (
       <PublicLayout showMainContainer={false}>
-        <iframe
-          src={rawContent}
-          className='h-[calc(100vh-3.5rem)] w-full border-0'
-          title={t('About')}
-          sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts'
-        />
+        <main className='h-dvh pt-16 lg:pt-18'>
+          <iframe
+            src={rawContent}
+            className='block size-full border-0'
+            title={t('About')}
+            sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts'
+          />
+        </main>
       </PublicLayout>
     )
   }
@@ -162,19 +227,21 @@ export function About() {
   if (contentIsHtml) {
     return (
       <PublicLayout showMainContainer={false}>
-        <RichContent
-          mode='html'
-          htmlVariant='isolated'
-          content={rawContent}
-          className='prose-neutral dark:prose-invert max-w-none'
-        />
+        <main className='pt-16 lg:pt-18'>
+          <RichContent
+            mode='html'
+            htmlVariant='isolated'
+            content={rawContent}
+            className='prose-neutral dark:prose-invert max-w-none'
+          />
+        </main>
       </PublicLayout>
     )
   }
 
   return (
     <PublicLayout>
-      <div className='mx-auto max-w-6xl px-4 py-8'>
+      <div className='mx-auto max-w-3xl py-8 wrap-anywhere sm:py-14'>
         <RichContent
           mode='markdown'
           content={rawContent}

@@ -16,71 +16,63 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
+import { ArrowUpRight } from 'lucide-react'
+import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { buttonVariants } from '@/components/ui/button'
+import { TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
+import { PricingLinksEnabled } from '../lib/pricing-links'
 import type { RankingPeriod } from '../types'
 
-const PERIODS: { id: RankingPeriod; labelKey: string }[] = [
-  { id: 'today', labelKey: 'Today' },
-  { id: 'week', labelKey: 'Week' },
-  { id: 'month', labelKey: 'Month' },
-  { id: 'year', labelKey: 'Year' },
-]
-
-type RankingsHeroProps = {
-  period: RankingPeriod
-  onPeriodChange: (period: RankingPeriod) => void
-}
-
-/**
- * Hero strip for the rankings page. Intentionally minimal — title +
- * subtitle + period tabs only.
- */
-export function RankingsHero(props: RankingsHeroProps) {
+export function RankingsHero(props: { periods: RankingPeriod[] }) {
   const { t } = useTranslation()
-
+  const pricingEnabled = useContext(PricingLinksEnabled)
+  const labels = {
+    today: t('24 hours'),
+    week: t('7 days'),
+    month: t('30 days'),
+    year: t('365 days'),
+  }
   return (
-    <section className='space-y-5'>
-      <div className='space-y-2'>
-        <h1 className='display-heading text-[clamp(2rem,4vw,2.75rem)] leading-[1.12] font-semibold tracking-tight'>
+    <header className='min-w-0'>
+      <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-2'>
+        <h1 className='display-heading text-foreground text-[2rem] leading-tight font-semibold tracking-tight sm:text-[2.625rem]'>
           {t('Rankings')}
+          <span aria-hidden='true' className='gateway-stop' />
         </h1>
-        <p className='text-muted-foreground max-w-2xl text-sm'>
-          {t(
-            'Discover the most-used models and rising vendors on the platform, updated from live usage data.'
-          )}
-        </p>
+        {pricingEnabled && (
+          <Link
+            to='/pricing'
+            className={cn(buttonVariants(), 'h-10 gap-2 px-4')}
+          >
+            {t('View Pricing')}
+            <ArrowUpRight aria-hidden='true' />
+          </Link>
+        )}
       </div>
-
-      {/* Segmented pill bar for period */}
-      <div
-        role='tablist'
+      <p className='text-muted-foreground mt-2 mb-4 max-w-xl text-sm leading-relaxed sm:mb-6'>
+        {t(
+          'Compare token usage, provider share, and changes in model rankings.'
+        )}
+      </p>
+      <TabsList
         aria-label={t('Period')}
-        className='border-border/80 bg-card inline-flex items-center gap-1 rounded-full border p-1'
+        className='grid w-full min-w-0 grid-cols-4 gap-1 group-data-horizontal/tabs:h-auto sm:w-auto'
       >
-        {PERIODS.map((p) => {
-          const isActive = props.period === p.id
-          return (
-            <button
-              key={p.id}
-              role='tab'
-              type='button'
-              aria-selected={isActive}
-              onClick={() => props.onPeriodChange(p.id)}
-              className={cn(
-                'focus-visible:ring-ring/40 relative rounded-full px-4 py-1.5 text-sm font-medium transition-all focus-visible:ring-2 focus-visible:outline-none',
-                isActive
-                  ? 'bg-secondary text-foreground shadow-[0_0_0_1px_color-mix(in_srgb,var(--brand-accent)_40%,transparent)]'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {t(p.labelKey)}
-            </button>
-          )
-        })}
-      </div>
-    </section>
+        {props.periods.map((value) => (
+          <TabsTrigger
+            value={value}
+            key={value}
+            className='h-auto min-h-9 min-w-0 px-1 text-xs leading-tight wrap-anywhere whitespace-normal sm:px-5 sm:text-sm'
+          >
+            {labels[value]}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </header>
   )
 }

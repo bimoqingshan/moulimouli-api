@@ -174,8 +174,13 @@ func SaveClientV1TransferConfig(input ClientV1TransferConfig) (ClientV1TransferC
 		seen[id] = struct{}{}
 
 		endpoint := strings.TrimSpace(item.EndpointURL)
-		if endpoint != "" && !IsSafeClientV1HTTPURL(endpoint) {
-			return ClientV1TransferConfigAdminView{}, errors.New("endpointUrl must be a valid http or https URL")
+		if endpoint != "" {
+			if !IsSafeClientV1HTTPURL(endpoint) {
+				return ClientV1TransferConfigAdminView{}, errors.New("endpointUrl must be a valid http or https URL")
+			}
+			if err := ValidateSSRFProtectedFetchURL(endpoint); err != nil {
+				return ClientV1TransferConfigAdminView{}, fmt.Errorf("endpointUrl rejected by SSRF policy: %w", err)
+			}
 		}
 		secret := strings.TrimSpace(item.HMACSecret)
 		if secret == "" {
@@ -271,11 +276,22 @@ type clientV1BridgeGrantResponse struct {
 	Error         string `json:"error"`
 }
 
-var clientV1BridgeHTTPClient = &http.Client{
-	Timeout: 15 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
+func newClientV1BridgeHTTPClient() *http.Client {
+	base := GetSSRFProtectedHTTPClient()
+	if base != nil {
+		cloned := *base
+		cloned.Timeout = 15 * time.Second
+		cloned.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		return &cloned
+	}
+	return &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 // ExecuteClientV1QuotaTransfer deducts quota from the user's main wallet and
@@ -350,6 +366,9 @@ func ExecuteClientV1QuotaTransfer(ctx context.Context, userID int, targetID stri
 // transfer to the downstream platform. Deterministic 4xx rejections trigger an
 // immediate atomic refund; 5xx/network failures keep the record pending for retry.
 func DispatchClientV1QuotaTransfer(ctx context.Context, entry *model.ClientV1QuotaTransfer, target *ClientV1TransferTarget, issuer string) (*model.ClientV1QuotaTransfer, error) {
+	if err := ValidateSSRFProtectedFetchURL(target.EndpointURL); err != nil {
+		return entry, fmt.Errorf("target endpoint rejected by SSRF policy: %w", err)
+	}
 	note := fmt.Sprintf("MouliMouli 主站算力划转 ($%.2f -> %.2f %s)", entry.USDAmount, entry.TargetCredits, target.UnitLabelZh)
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY && operation_setting.USDExchangeRate > 0 && common.QuotaPerUnit > 0 {
 		cnyAmount := math.Round((float64(entry.QuotaAmount)/common.QuotaPerUnit)*operation_setting.USDExchangeRate*100) / 100
@@ -379,7 +398,7 @@ func DispatchClientV1QuotaTransfer(ctx context.Context, entry *model.ClientV1Quo
 	req.Header.Set(ClientV1BridgeHeaderTransferID, entry.TransferID)
 	req.Header.Set(ClientV1BridgeHeaderSignature, sig)
 
-	resp, err := clientV1BridgeHTTPClient.Do(req)
+	resp, err := newClientV1BridgeHTTPClient().Do(req)
 	if err != nil {
 		return entry, errors.New("target platform unreachable; transfer kept pending for safe retry")
 	}

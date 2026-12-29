@@ -19,15 +19,19 @@ For commercial licensing, please contact support@quantumnous.com
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+interface AccountReminder {
+  loginStartedAt?: number
+  mutedOn?: string
+  readKeys?: string[]
+  // Closing the overview dismisses the prompt, including items only available in the timeline.
+  promptedKeys?: string[]
+}
+
 interface NotificationState {
   lastCatalogUpdate: Record<string, string>
   readCatalogUpdate: (account: string, id: string) => void
-  reminders: Record<string, { loginStartedAt?: number; mutedOn?: string }>
-  dismissReminder: (
-    account: string,
-    loginStartedAt?: number,
-    mutedOn?: string
-  ) => void
+  reminders: Record<string, AccountReminder>
+  dismissReminder: (account: string, reminder: AccountReminder) => void
   // Last read Notice content signature (full trimmed message)
   lastReadNotice: string
   // Array of read announcement keys (id or content hash)
@@ -56,15 +60,11 @@ export const useNotificationStore = create<NotificationState>()(
           lastCatalogUpdate: { ...state.lastCatalogUpdate, [account]: id },
         })),
       reminders: {},
-      dismissReminder: (account, loginStartedAt, mutedOn) =>
+      dismissReminder: (account, reminder) =>
         set((state) => ({
           reminders: {
             ...state.reminders,
-            [account]: {
-              ...state.reminders[account],
-              loginStartedAt,
-              ...(mutedOn ? { mutedOn } : {}),
-            },
+            [account]: { ...state.reminders[account], ...reminder },
           },
         })),
       lastReadNotice: '',

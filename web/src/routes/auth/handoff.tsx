@@ -57,10 +57,18 @@ function HandoffRoutePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   useEffect(() => {
-    const token = search.token?.trim()
+    const hashParams =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.hash.replace(/^#/, ''))
+        : null
+    const token =
+      hashParams?.get('token')?.trim() || search.token?.trim() || ''
     if (!token) {
       setErrorMessage(t('Missing handoff token. Please sign in manually.'))
       return
+    }
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/auth/handoff')
     }
     if (startedRef.current || consumedTokens.has(token)) {
       return

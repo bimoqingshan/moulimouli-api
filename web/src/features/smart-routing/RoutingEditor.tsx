@@ -8,52 +8,82 @@ import {
   ListOrdered,
   Workflow,
   ChevronDown,
+  Route,
+  Check,
+  CircleHelp,
+  Save,
+  AlertCircle,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/empty-state'
+import { PageFooterPortal } from '@/components/layout/components/page-footer'
 import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  PopoverTitle,
+} from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { updateApiKey } from '@/features/keys/api'
 import { AutoGroupOrderEditor } from '@/features/keys/components/auto-group-order-editor'
 import type { ApiKey, TokenAutoGroupsConfig } from '@/features/keys/types'
-import { SearchBar } from '@/features/pricing/components/search-bar'
+import type {
+  RouteMetricsIndex,
+  RouteMetricsState,
+} from '@/features/performance-metrics/lib/route-metrics'
 import type { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
-import {
-  getModelCategory,
-  type ModelCategory,
-} from '@/features/pricing/lib/model-category'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useStatus } from '@/hooks/use-status'
-import { getLobeIcon } from '@/lib/lobe-icon'
 import { memberGroupLabel } from '@/lib/member-group'
-import {
-  classifyModel,
-  groupModelsByProvider,
-  MODEL_MODALITY_ORDER,
-} from '@/lib/model-classification'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+
+import { RouteCatalog } from './RouteCatalog'
+import { buildRoutingCatalog } from './routing-catalog'
 
 type Strategy =
   | NonNullable<NonNullable<ApiKey['routing']>['strategy']>
   | 'inherit'
   | 'custom'
 interface Props {
+  keySelector?: ReactNode
   token: ApiKey
   config: TokenAutoGroupsConfig
   pricing: ReturnType<typeof usePricingData>
+  metrics?: RouteMetricsIndex
+  metricState?: RouteMetricsState
   initialModel?: string
 }
 function initialStrategy(token: ApiKey): Strategy {
-  if (token.group !== 'auto') return 'all'
+  if (token.group !== 'auto') return 'inherit'
   if (token.routing?.strategy) return token.routing.strategy
-  return token.auto_groups?.length ? 'custom' : 'inherit'
+  return token.auto_groups?.length || token.routing?.groups?.length
+    ? 'custom'
+    : 'inherit'
 }
-export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
+export function RoutingEditor({
+  token,
+  keySelector,
+  config,
+  pricing,
+  initialModel,
+  metrics,
+  metricState = 'ready',
+}: Props) {
   const { t } = useTranslation()
+  const stacked = useMediaQuery('(width < 75rem), (height < 38rem)')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const roomy = useMediaQuery('(min-height: 58rem) and (min-width: 75rem)')
   const { status } = useStatus()
   const client = useQueryClient()
   const globalDefaultStrategy =
@@ -64,16 +94,12 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
   const [retry, setRetry] = useState(
     token.group !== 'auto' || token.cross_group_retry
   )
-  const [manual, setManual] = useState(token.auto_groups ?? [])
+  const [manual, setManual] = useState(
+    token.auto_groups ?? token.routing?.groups ?? []
+  )
   const [rules, setRules] = useState(
     () => new Map(Object.entries(token.routing?.models ?? {}))
   )
-  const [search, setSearch] = useState(initialModel ?? '')
-  const [selectedModality, setSelectedModality] = useState<
-    'all' | ModelCategory
-  >('all')
-  const [selectedProvider, setSelectedProvider] = useState('all')
-  const [expanded, setExpanded] = useState(initialModel)
   const options = Object.keys(pricing.groupRatio)
     .filter((g) => g !== 'auto')
     .sort()
@@ -83,18 +109,20 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
       ratio: pricing.groupRatio[value],
     }))
   const hasMultipleGroups = options.length > 1
-  const normalizedGlobalStrategy: Strategy =
+  const siteStrategy: Strategy =
     globalDefaultStrategy === 'balanced' ||
     globalDefaultStrategy === 'cost' ||
     globalDefaultStrategy === 'stability' ||
-    globalDefaultStrategy === 'speed'
+    globalDefaultStrategy === 'speed' ||
+    globalDefaultStrategy === 'all'
       ? globalDefaultStrategy
-      : 'balanced'
-  const effectiveStrategy: Strategy =
-    !hasMultipleGroups &&
-    (strategy === 'all' || strategy === 'inherit' || strategy === 'custom')
-      ? normalizedGlobalStrategy
-      : strategy
+      : 'inherit'
+  const activeStrategy = strategy === 'inherit' ? siteStrategy : strategy
+  const dynamic =
+    activeStrategy === 'balanced' ||
+    activeStrategy === 'cost' ||
+    activeStrategy === 'stability' ||
+    activeStrategy === 'speed'
   const globalOrder = config.groups.filter((g) =>
     Object.hasOwn(pricing.groupRatio, g)
   )
@@ -102,57 +130,25 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
     ...globalOrder,
     ...options.map((o) => o.value).filter((g) => !globalOrder.includes(g)),
   ]
-  if (effectiveStrategy === 'cost') {
+  if (activeStrategy === 'cost' || activeStrategy === 'balanced') {
     order.sort((a, b) => pricing.groupRatio[a] - pricing.groupRatio[b])
   }
-  if (effectiveStrategy === 'inherit') order = globalOrder
-  if (effectiveStrategy === 'custom') order = manual
+  if (activeStrategy === 'inherit') order = globalOrder
+  if (activeStrategy === 'custom') order = manual
   const pool = order.map((value) => ({
     value,
     label: memberGroupLabel(value, t),
     ratio: pricing.groupRatio[value],
   }))
   const allowed = new Set((token.model_limits ?? '').split(','))
-  const models = pricing.models.filter(
+  const authorizedModels = pricing.models.filter(
     (m) => !token.model_limits_enabled || allowed.has(m.model_name)
   )
-  const modalityCounts = new Map<ModelCategory, number>()
-  const providerCounts = new Map<string, number>()
-  for (const m of models) {
-    const mod = getModelCategory(m)
-    modalityCounts.set(mod, (modalityCounts.get(mod) ?? 0) + 1)
-    const { providerName } = classifyModel(m.model_name, m.vendor_name, m)
-    providerCounts.set(providerName, (providerCounts.get(providerName) ?? 0) + 1)
-  }
-  const availableModalities = MODEL_MODALITY_ORDER.filter((mod) =>
-    modalityCounts.has(mod)
-  ).map((mod) => ({ modality: mod, count: modalityCounts.get(mod) ?? 0 }))
-  const availableProviders = [...providerCounts.entries()]
-    .sort(([a], [b]) => {
-      if (a === 'Other') return 1
-      if (b === 'Other') return -1
-      return a.localeCompare(b)
-    })
-    .map(([name, count]) => ({ name, count }))
-
-  const visible = models.filter((m) => {
-    if (selectedModality !== 'all' && getModelCategory(m) !== selectedModality) {
-      return false
-    }
-    const { providerName } = classifyModel(m.model_name, m.vendor_name, m)
-    if (selectedProvider !== 'all' && providerName !== selectedProvider) {
-      return false
-    }
-    return `${m.model_name} ${m.vendor_name ?? ''} ${providerName}`
-      .toLowerCase()
-      .includes(search.trim().toLowerCase())
-  })
-  const groupedVisible = groupModelsByProvider(visible, (m) => ({
-    name: m.model_name,
-    vendorName: m.vendor_name,
-  }))
+  const models = buildRoutingCatalog(authorizedModels, pool, rules, metrics)
   const invalid = [...rules].filter(([name, groups]) => {
-    const model = models.find((m) => m.model_name === name)
+    const model =
+      models.find((m) => m.model_name === name) ??
+      authorizedModels.find((m) => m.model_name === name)
     return (
       !model ||
       groups.length > config.max_count ||
@@ -167,10 +163,10 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
           cross_group_retry: retry,
           routing: {
             strategy:
-              effectiveStrategy === 'inherit' || effectiveStrategy === 'custom'
+              strategy === 'inherit' || strategy === 'custom'
                 ? undefined
-                : effectiveStrategy,
-            groups: effectiveStrategy === 'custom' ? manual : [],
+                : strategy,
+            groups: strategy === 'custom' ? manual : [],
             models: Object.fromEntries(rules),
           },
         })
@@ -183,7 +179,12 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
   })
   if (!Object.hasOwn(pricing.usableGroup, 'auto')) {
     return (
-      <EmptyState title={t('Ask an administrator to enable the Auto group.')} />
+      <>
+        {keySelector}
+        <EmptyState
+          title={t('Ask an administrator to enable the Auto group.')}
+        />
+      </>
     )
   }
   const strategies = {
@@ -192,14 +193,16 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
       label: t('Smart balance'),
       icon: Compass,
       description: t(
-        'Balances price (60%) and 7-day success rate (40%). Without samples, lower multipliers come first.'
+        'Balances reference price (60%) and 7-day success rate (40%).'
       ),
     },
     cost: {
       id: 'cost',
       label: t('Price first'),
       icon: Coins,
-      description: t('Sort all authorized groups by their current multiplier.'),
+      description: t(
+        'Prefers the lowest reference price. Actual charges depend on the selected route and usage.'
+      ),
     },
     stability: {
       id: 'stability',
@@ -214,32 +217,32 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
       label: t('Speed first'),
       icon: Gauge,
       description: t(
-        'Prefers the lowest 7-day average latency. Without samples, the platform order applies.'
+        'Prefers the lowest 7-day time to first token, then average latency.'
       ),
     },
-
     all: {
       id: 'all',
       label: t('All authorized groups'),
       icon: Network,
-      description: t('Try platform groups first, then the remaining groups.'),
+      description: t(
+        'Checks groups in platform order and picks the first compatible ID in each group.'
+      ),
     },
     inherit: {
       id: 'inherit',
-      label: t('Inherit global Auto order'),
+      label: t('Follow site default'),
       icon: Workflow,
       description:
-        globalDefaultStrategy && globalDefaultStrategy !== 'inherit'
-          ? t('Follows site-wide default strategy: {{strategy}}', {
-              strategy: globalDefaultStrategy,
-            })
-          : globalOrder.join(' → ') || t('No data'),
+        globalOrder.map((g) => memberGroupLabel(g, t)).join(' → ') ||
+        t('No available routes'),
     },
     custom: {
       id: 'custom',
-      label: t('Auto group order'),
+      label: t('Manual order'),
       icon: ListOrdered,
-      description: t('Choose and order the groups this API key will try.'),
+      description: t(
+        'Checks your groups in order and picks the first compatible ID in each group.'
+      ),
     },
   } as const
   const presets = [
@@ -249,280 +252,331 @@ export function RoutingEditor({ token, config, pricing, initialModel }: Props) {
     strategies.speed,
   ]
   const fixed = [strategies.all, strategies.inherit, strategies.custom]
-  const selected = strategies[effectiveStrategy]
-  const dynamic =
-    effectiveStrategy === 'balanced' ||
-    effectiveStrategy === 'speed' ||
-    effectiveStrategy === 'stability'
+  const selected = strategies[activeStrategy]
+
+  const dirty =
+    token.group !== 'auto' ||
+    strategy !== initialStrategy(token) ||
+    retry !== token.cross_group_retry ||
+    (strategy === 'custom' &&
+      JSON.stringify(manual) !==
+        JSON.stringify(token.auto_groups ?? token.routing?.groups ?? [])) ||
+    JSON.stringify(Object.fromEntries(rules)) !==
+      JSON.stringify(token.routing?.models ?? {})
   function changeRule(name: string, groups: string[]) {
     const next = new Map(rules)
     if (groups.length) next.set(name, groups)
     else next.delete(name)
     setRules(next)
   }
-  return (
-    <fieldset disabled={save.isPending} className='min-w-0 space-y-4'>
-      <section className='bg-card text-card-foreground border-border/80 space-y-3 rounded-2xl border p-5'>
-        <div className='flex flex-wrap items-center gap-x-5 gap-y-3'>
-          <h2 className='font-semibold'>{t('Default scheduling strategy')}</h2>
-          <ToggleGroup
-            aria-label={t('Default scheduling strategy')}
-            spacing={2}
-            className='max-w-full flex-wrap'
-            variant='outline'
-            size='lg'
-            value={
-              dynamic || effectiveStrategy === 'cost' ? [effectiveStrategy] : []
-            }
-            onValueChange={(values) => {
-              const next = presets.find((item) => item.id === values[0])
-              if (next) setStrategy(next.id)
-            }}
-          >
-            {presets.map(({ id, label, icon: Icon }) => (
-              <ToggleGroupItem
-                key={id}
-                value={id}
-                className='bg-background hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-foreground aria-pressed:hover:bg-primary/20 gap-2 rounded-lg px-3'
-              >
-                <Icon aria-hidden='true' />
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-        <p
-          className='text-muted-foreground text-sm leading-6'
-          aria-live='polite'
-        >
-          {selected.description}
+  const saveControls = (
+    <div
+      className={cn(
+        'flex min-w-0 items-center gap-3',
+        stacked ? 'pe-16 sm:pe-12' : 'shrink-0 border-t px-4 py-3'
+      )}
+    >
+      <div className='min-w-0 flex-1'>
+        <p className='truncate text-sm font-medium' title={token.name}>
+          {token.name}
         </p>
-        {hasMultipleGroups && (
-          <div className='flex flex-wrap items-center justify-between gap-3 border-t pt-3'>
-            <div className='flex min-w-0 flex-wrap gap-1'>
-              {fixed.map(({ id, label, icon: Icon }) => (
-                <Button
-                  key={id}
-                  size='sm'
-                  variant={strategy === id ? 'secondary' : 'ghost'}
-                  aria-pressed={strategy === id}
-                  disabled={
-                    id === 'inherit' &&
-                    !globalOrder.length &&
-                    globalDefaultStrategy === 'inherit'
-                  }
-                  className='aria-pressed:bg-primary/15 aria-pressed:text-foreground rounded-lg'
-                  onClick={() => setStrategy(id)}
-                >
-                  <Icon aria-hidden='true' />
-                  {label}
-                </Button>
-              ))}
-            </div>
-            <label className='flex items-center gap-2 text-sm'>
-              {t('Cross-group retry')}
-              <Switch checked={retry} onCheckedChange={setRetry} />
-            </label>
-          </div>
-        )}
-        {token.group !== 'auto' && (
-          <p className='text-muted-foreground text-sm'>
-            {t('Saving switches this key to Auto. Model limits still apply.')}
-          </p>
-        )}
-        {hasMultipleGroups && effectiveStrategy === 'custom' && (
-          <AutoGroupOrderEditor
-            options={options}
-            globalOptions={options.filter((o) => globalOrder.includes(o.value))}
-            mode='custom'
-            value={manual}
-            maxCount={config.max_count}
-            onChange={(v) => {
-              setManual(v.groups)
-              if (v.mode === 'inherit') setStrategy('inherit')
-            }}
-          />
-        )}
-      </section>
-      <section className='bg-card border-border/80 overflow-hidden rounded-2xl border'>
-        <div className='space-y-3 p-4 sm:p-5'>
-          <div className='flex flex-wrap items-center justify-between gap-3'>
-            <h2 className='font-semibold'>{t('Model routes')}</h2>
-            <SearchBar
-              className='w-full sm:w-80'
-              value={search}
-              onChange={setSearch}
-              onClear={() => setSearch('')}
-            />
-          </div>
-          {availableModalities.length > 1 && (
-            <div className='hover-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'>
-              <Button
-                size='sm'
-                variant={selectedModality === 'all' ? 'secondary' : 'ghost'}
-                className='h-7 shrink-0 rounded-full px-3 text-xs'
-                aria-pressed={selectedModality === 'all'}
-                onClick={() => setSelectedModality('all')}
-              >
-                {t('All')} · {models.length}
-              </Button>
-              {availableModalities.map(({ modality, count }) => (
-                <Button
-                  key={modality}
-                  size='sm'
-                  variant={
-                    selectedModality === modality ? 'secondary' : 'ghost'
-                  }
-                  className='h-7 shrink-0 rounded-full px-3 text-xs'
-                  aria-pressed={selectedModality === modality}
-                  onClick={() => setSelectedModality(modality)}
-                >
-                  {t(modality)} · {count}
-                </Button>
-              ))}
-            </div>
-          )}
-          {availableProviders.length > 1 && (
-            <div className='hover-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'>
-              <Button
-                size='sm'
-                variant={selectedProvider === 'all' ? 'outline' : 'ghost'}
-                className='h-7 shrink-0 rounded-full px-2.5 text-xs'
-                aria-pressed={selectedProvider === 'all'}
-                onClick={() => setSelectedProvider('all')}
-              >
-                {t('All Vendors')}
-              </Button>
-              {availableProviders.map(({ name, count }) => (
-                <Button
-                  key={name}
-                  size='sm'
-                  variant={selectedProvider === name ? 'outline' : 'ghost'}
-                  className='h-7 shrink-0 rounded-full px-2.5 text-xs'
-                  aria-pressed={selectedProvider === name}
-                  onClick={() => setSelectedProvider(name)}
-                >
-                  {name === 'Other' ? t('Other') : name} · {count}
-                </Button>
-              ))}
-            </div>
-          )}
-        </div>
-        {invalid.map(([name]) => (
-          <div
-            className='text-destructive flex flex-wrap items-center gap-2 p-4 text-sm'
-            key={name}
+        {dirty ? (
+          <span
+            className='text-brand-accent-ink flex items-center gap-1.5 text-xs wrap-anywhere'
+            role='status'
           >
-            {name} · {t('Invalid routing rules')}
-            <Button variant='outline' onClick={() => changeRule(name, [])}>
-              {t('Reset')}
-            </Button>
-          </div>
-        ))}
-        {!visible.length && <EmptyState title={t('No models found')} />}
-        {groupedVisible.map((providerGroup) => (
-          <div key={providerGroup.providerName}>
-            {(groupedVisible.length > 1 ||
-              providerGroup.providerName !== 'Other') && (
-              <div className='bg-muted/40 border-border/60 text-muted-foreground flex items-center gap-2 border-t px-4 py-2 text-xs font-medium'>
-                {providerGroup.providerIcon && (
-                  <span className='flex shrink-0' aria-hidden='true'>
-                    {getLobeIcon(providerGroup.providerIcon, 14)}
-                  </span>
+            <span
+              aria-hidden='true'
+              className='bg-brand-accent size-1.5 shrink-0 rounded-full'
+            />
+            {t('Unsaved changes')}
+          </span>
+        ) : (
+          <span className='text-muted-foreground block truncate text-xs'>
+            {selected.label}
+          </span>
+        )}
+      </div>
+      <Button
+        className='h-auto min-h-10 max-w-[60%] rounded-xl px-3 py-2 wrap-anywhere whitespace-normal'
+        disabled={
+          save.isPending ||
+          !order.length ||
+          invalid.length > 0 ||
+          order.some((g) => !Object.hasOwn(pricing.groupRatio, g)) ||
+          (strategy === 'custom' && order.length > config.max_count)
+        }
+        onClick={() => save.mutate()}
+      >
+        <Save className='hidden sm:block' aria-hidden='true' />
+        {save.isPending ? t('Saving...') : t('Save changes')}
+      </Button>
+    </div>
+  )
+  return (
+    <fieldset
+      disabled={save.isPending}
+      className={cn(
+        'grid min-w-0 gap-4',
+        stacked
+          ? 'shrink-0 pb-4'
+          : 'min-h-[24rem] flex-1 grid-cols-[clamp(19rem,26%,23rem)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]'
+      )}
+    >
+      <section className='bg-card text-card-foreground border-border/80 flex min-h-0 min-w-0 flex-col rounded-2xl border'>
+        <div
+          className={cn(
+            'min-w-0 p-4',
+            !stacked && 'min-h-0 flex-1 overflow-y-auto sm:p-5'
+          )}
+        >
+          {keySelector && (
+            <div className='space-y-2'>
+              {!stacked && (
+                <h2 className='text-sm font-semibold'>{t('API Key')}</h2>
+              )}
+              {keySelector}
+              {roomy && (
+                <p className='text-muted-foreground text-xs'>
+                  {t('Each key has its own routing rules.')}
+                </p>
+              )}
+            </div>
+          )}
+          {token.group !== 'auto' && (
+            <div className='mt-3 flex items-start gap-2 rounded-lg bg-amber-500/10 p-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300'>
+              <AlertCircle
+                className='mt-0.5 size-3.5 shrink-0'
+                aria-hidden='true'
+              />
+              <p className='wrap-anywhere'>
+                {memberGroupLabel(token.group ?? '', t)} ·{' '}
+                {t(
+                  'Saving switches this key to Auto. Model limits still apply.'
                 )}
-                <span>
-                  {providerGroup.providerName === 'Other'
-                    ? t('Other')
-                    : providerGroup.providerName}
-                </span>
-                <span className='bg-background/70 rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums'>
-                  {providerGroup.items.length}
-                </span>
-              </div>
+              </p>
+            </div>
+          )}
+          <Collapsible
+            open={!stacked || settingsOpen}
+            onOpenChange={setSettingsOpen}
+            className={cn(
+              keySelector && (stacked ? 'mt-2' : 'mt-4 border-t pt-4')
             )}
-            {providerGroup.items.map((model) => {
-              const name = model.model_name
-              const modality = getModelCategory(model)
-              const routes = pool.filter((o) =>
-                model.enable_groups.includes(o.value)
-              )
-              const override = rules.get(name)
-              const open = expanded === name
-              return (
-                <div key={name} className='border-border/50 scroll-mb-20 border-t'>
+          >
+            {stacked && (
+              <CollapsibleTrigger
+                render={
                   <Button
-                    className='h-auto w-full flex-wrap justify-start gap-3 rounded-none px-4 py-3 text-left whitespace-normal'
                     variant='ghost'
-                    aria-expanded={open}
-                    onClick={() => setExpanded(open ? undefined : name)}
+                    className='h-auto min-h-10 w-full flex-wrap justify-between gap-2 px-0 text-start whitespace-normal'
+                  />
+                }
+              >
+                <span className='font-semibold'>
+                  {t('Default scheduling strategy')}
+                </span>
+                <span className='text-brand-accent-ink flex min-w-0 items-center gap-1.5 text-sm'>
+                  <selected.icon aria-hidden='true' />
+                  {selected.label}
+                  <ChevronDown
+                    aria-hidden='true'
+                    className={cn(
+                      'motion-safe:transition-transform',
+                      settingsOpen && 'rotate-180'
+                    )}
+                  />
+                </span>
+              </CollapsibleTrigger>
+            )}
+            <CollapsibleContent
+              className={cn(
+                'space-y-2.5',
+                roomy && 'space-y-4',
+                stacked && 'pt-2'
+              )}
+            >
+              {!stacked && (
+                <h2 className='text-base font-semibold'>
+                  {t('Default scheduling strategy')}
+                </h2>
+              )}
+              <ToggleGroup
+                aria-label={t('Default scheduling strategy')}
+                spacing={2}
+                className={cn(
+                  'grid w-full grid-cols-2 items-stretch',
+                  stacked && 'sm:grid-cols-4'
+                )}
+                variant='outline'
+                value={presets.some((p) => p.id === strategy) ? [strategy] : []}
+                onValueChange={(values) => {
+                  const next = presets.find((item) => item.id === values[0])
+                  if (next) setStrategy(next.id)
+                }}
+              >
+                {presets.map(({ id, label, icon: Icon }) => (
+                  <ToggleGroupItem
+                    key={id}
+                    value={id}
+                    className={cn(
+                      'border-border hover:border-brand-accent/40 aria-pressed:border-brand-accent/70 aria-pressed:bg-brand-accent/8 aria-pressed:text-brand-accent-ink relative h-auto min-h-12 min-w-0 justify-start gap-2 rounded-xl px-2.5 py-2 text-start whitespace-normal',
+                      roomy &&
+                        'min-h-20 flex-col items-start justify-center px-3'
+                    )}
                   >
-                    <span className='min-w-44 flex-1 wrap-anywhere'>
-                      <span className='flex flex-wrap items-center gap-2'>
-                        <span>{name}</span>
-                        <span className='bg-muted text-muted-foreground rounded-md px-1.5 py-0.5 text-[10px] font-medium'>
-                          {t(modality)}
-                        </span>
-                      </span>
-                      {model.vendor_name && (
-                        <span className='text-muted-foreground block text-xs'>
-                          {model.vendor_name}
-                        </span>
-                      )}
+                    {strategy === id && !roomy ? (
+                      <Check aria-hidden='true' className='size-[18px]' />
+                    ) : (
+                      <Icon aria-hidden='true' className='size-[18px]' />
+                    )}
+                    <span className='min-w-0 text-sm font-semibold wrap-anywhere'>
+                      {label}
                     </span>
-                    <span className='text-muted-foreground max-w-full truncate text-xs'>
-                      {(override ?? routes.map((o) => o.value))
-                        .map((g) => memberGroupLabel(g, t))
-                        .join(dynamic && !override ? ' · ' : ' → ') ||
-                        t('No available routes')}
-                    </span>
-                    <span className='bg-muted rounded-full px-2.5 py-0.5 text-xs'>
-                      {override ? t('Custom') : selected.label}
-                    </span>
-                    <ChevronDown className={cn('size-4', open && 'rotate-180')} />
-                  </Button>
-                  {open && routes.length === 1 && !override && (
-                    <p className='text-muted-foreground px-4 pb-4 text-sm'>
-                      {t(
-                        'Only one group serves this model. Dynamic strategies still optimize channel selection inside it.'
-                      )}
-                    </p>
-                  )}
-                  {open &&
-                    (routes.length > 1 || (override && routes.length > 0)) && (
-                      <AutoGroupOrderEditor
-                        className='bg-muted/25 p-4'
-                        options={routes}
-                        globalOptions={routes}
-                        mode={override ? 'custom' : 'inherit'}
-                        value={override ?? []}
-                        maxCount={config.max_count}
-                        onChange={(v) => changeRule(name, v.groups)}
+                    {strategy === id && roomy && (
+                      <Check
+                        className='absolute end-2.5 top-2.5 size-3.5'
+                        aria-hidden='true'
                       />
                     )}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <div
+                className={cn(
+                  'grid',
+                  roomy && 'gap-1',
+                  stacked && 'sm:grid-cols-3'
+                )}
+              >
+                {fixed.map(({ id, label, icon: Icon }) => (
+                  <Button
+                    key={id}
+                    variant='ghost'
+                    aria-pressed={strategy === id}
+                    disabled={
+                      id === 'inherit' &&
+                      !globalOrder.length &&
+                      siteStrategy === 'inherit'
+                    }
+                    className='text-muted-foreground aria-pressed:bg-brand-accent/8 aria-pressed:text-brand-accent-ink h-auto min-h-9 w-full min-w-0 justify-start gap-2.5 rounded-lg px-3 py-1.5 text-start whitespace-normal'
+                    onClick={() => setStrategy(id)}
+                  >
+                    <Icon aria-hidden='true' />
+                    {label}
+                    {strategy === id && (
+                      <Check className='ms-auto' aria-hidden='true' />
+                    )}
+                  </Button>
+                ))}
+              </div>
+              {strategy === 'custom' && (
+                <AutoGroupOrderEditor
+                  options={options}
+                  globalOptions={options.filter((o) =>
+                    globalOrder.includes(o.value)
+                  )}
+                  mode='custom'
+                  value={manual}
+                  maxCount={config.max_count}
+                  onChange={(v) => {
+                    setManual(v.groups)
+                    if (v.mode === 'inherit') setStrategy('inherit')
+                  }}
+                />
+              )}
+              <div className='bg-muted/55 space-y-1 rounded-xl px-3 py-2 text-xs leading-relaxed'>
+                <div className='flex items-center gap-1.5 font-medium'>
+                  <Route
+                    aria-hidden='true'
+                    className='text-brand-accent-ink size-4 shrink-0'
+                  />
+                  <span>
+                    {dynamic ? t('Automatic selection') : t('Fixed order')}
+                  </span>
+                  <Popover>
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          size='icon-sm'
+                          variant='ghost'
+                          className='text-muted-foreground ms-auto'
+                          aria-label={t('View details')}
+                        />
+                      }
+                    >
+                      <CircleHelp aria-hidden='true' />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      className='max-w-[90vw] p-4 text-sm'
+                      align='end'
+                    >
+                      <PopoverTitle>{selected.label}</PopoverTitle>
+                      <p>
+                        {dynamic
+                          ? t(
+                              'Request the root ID to compare compatible routes, including multiple IDs in the same group.'
+                            )
+                          : t(
+                              'Fixed order uses the first compatible ID. Select a dynamic strategy to compare IDs in the same group.'
+                            )}
+                      </p>
+                    </PopoverContent>
+                  </Popover>
                 </div>
-              )
-            })}
-          </div>
-        ))}
+                <p
+                  className='text-muted-foreground wrap-anywhere'
+                  aria-live='polite'
+                >
+                  {strategy === 'inherit' && (
+                    <strong className='text-foreground'>
+                      {selected.label} ·{' '}
+                    </strong>
+                  )}
+                  {selected.description}
+                </p>
+              </div>
+              {hasMultipleGroups && (
+                <div className='space-y-1 pt-0.5'>
+                  <label className='flex min-h-7 items-center justify-between gap-3 text-sm font-medium'>
+                    {t('Cross-group retry')}
+                    <Switch checked={retry} onCheckedChange={setRetry} />
+                  </label>
+                  <p className='text-muted-foreground text-xs leading-relaxed'>
+                    {retry
+                      ? t(
+                          'Retries can switch groups only for the selected ID. Other IDs will not be retried.'
+                        )
+                      : t(
+                          'Retries stay in the selected group and keep the selected ID.'
+                        )}
+                  </p>
+                </div>
+              )}
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+        {stacked ? (
+          <PageFooterPortal>{saveControls}</PageFooterPortal>
+        ) : (
+          saveControls
+        )}
       </section>
-      <div className='bg-card border-border/80 sticky bottom-0 z-10 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-sm'>
-        <span className='text-muted-foreground min-w-0 truncate text-sm'>
-          {token.name} · {dynamic ? selected.label : order.join(' → ')}
-        </span>
-        <Button
-          className='rounded-full px-5'
-          disabled={
-            save.isPending ||
-            !order.length ||
-            invalid.length > 0 ||
-            order.some((g) => !Object.hasOwn(pricing.groupRatio, g)) ||
-            (effectiveStrategy === 'custom' && order.length > config.max_count)
-          }
-          onClick={() => save.mutate()}
-        >
-          {t('Save changes')}
-        </Button>
-      </div>
+      <RouteCatalog
+        models={models}
+        rules={rules}
+        invalid={invalid}
+        changeRule={changeRule}
+        initialModel={initialModel}
+        strategyLabel={selected.label}
+        dynamic={dynamic}
+        maxCount={config.max_count}
+        priceRate={pricing.priceRate}
+        usdExchangeRate={pricing.usdExchangeRate}
+        metrics={metrics}
+        metricState={metricState}
+        stacked={stacked}
+      />
     </fieldset>
   )
 }

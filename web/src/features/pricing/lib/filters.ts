@@ -57,6 +57,7 @@ export function filterBySearch(
   return models.filter(
     (m) =>
       m.model_name?.toLowerCase().includes(lowerQuery) ||
+      m.route_root?.toLowerCase().includes(lowerQuery) ||
       modelFamily(m.model_name).toLowerCase().includes(lowerQuery) ||
       m.supported_endpoint_types?.some((type) =>
         type.toLowerCase().includes(lowerQuery)

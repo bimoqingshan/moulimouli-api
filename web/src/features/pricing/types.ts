@@ -56,6 +56,14 @@ export type BillingPluginVariant = {
 }
 
 export type PricingModel = {
+  route_root?: string
+  route_order?: number
+  route_constraint?:
+    | 'standard_image'
+    | 'text_video'
+    | 'long_video'
+    | 'min_five_seconds'
+  route_plugins?: Record<string, string>
   price_unset?: boolean
   billing_plugin_variants?: BillingPluginVariant[]
   // Requests outside the plugin variants still pay the model-level price.

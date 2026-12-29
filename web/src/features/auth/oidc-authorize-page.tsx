@@ -111,7 +111,7 @@ export function OidcAuthorizePage(props: { search: OidcAuthorizeSearchParams }) 
           code_challenge: props.search.code_challenge ?? '',
           code_challenge_method: props.search.code_challenge_method ?? 'S256',
         },
-        { meta: { errorToast: false } }
+        { skipErrorHandler: true }
       )
       if (res.data.code !== 0 || !res.data.data?.redirect_url) {
         throw new Error(res.data.message || t('Authorization failed'))

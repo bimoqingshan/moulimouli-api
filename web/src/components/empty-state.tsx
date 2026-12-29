@@ -21,7 +21,6 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { MouliOrb } from '@/components/brand'
-import { FadeIn } from '@/components/page-transition'
 import {
   Empty,
   EmptyContent,
@@ -46,31 +45,29 @@ export function EmptyState(props: EmptyStateProps) {
   const Icon = props.icon
 
   return (
-    <FadeIn>
-      <Empty
-        className={cn(
-          'min-h-[300px]',
-          props.bordered && 'border',
-          props.className
+    <Empty
+      className={cn(
+        'min-h-[300px] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150',
+        props.bordered && 'border',
+        props.className
+      )}
+    >
+      <EmptyHeader>
+        {Icon ? (
+          <EmptyMedia variant='icon'>
+            <Icon className='size-6' />
+          </EmptyMedia>
+        ) : (
+          <div className='mb-1 flex items-center justify-center'>
+            <MouliOrb size={56} state='idle' />
+          </div>
         )}
-      >
-        <EmptyHeader>
-          {Icon ? (
-            <EmptyMedia variant='icon'>
-              <Icon className='size-6' />
-            </EmptyMedia>
-          ) : (
-            <div className='mb-1 flex items-center justify-center'>
-              <MouliOrb size={56} state='idle' />
-            </div>
-          )}
-          <EmptyTitle>{props.title ?? t('No Data')}</EmptyTitle>
-          {props.description != null && (
-            <EmptyDescription>{props.description}</EmptyDescription>
-          )}
-        </EmptyHeader>
-        {props.action != null && <EmptyContent>{props.action}</EmptyContent>}
-      </Empty>
-    </FadeIn>
+        <EmptyTitle>{props.title ?? t('No Data')}</EmptyTitle>
+        {props.description != null && (
+          <EmptyDescription>{props.description}</EmptyDescription>
+        )}
+      </EmptyHeader>
+      {props.action != null && <EmptyContent>{props.action}</EmptyContent>}
+    </Empty>
   )
 }

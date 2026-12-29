@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/shopspring/decimal"
@@ -323,10 +324,14 @@ func TestClientV1QuotaTransferCNYMode(t *testing.T) {
 	}))
 	defer bridge.Close()
 
+	fetchSetting := system_setting.GetFetchSetting()
+	oldSSRF := fetchSetting.EnableSSRFProtection
+	fetchSetting.EnableSSRFProtection = false
 	common.OptionMapRWMutex.Lock()
 	common.OptionMap[service.ClientV1OptionTransferConfig] = ""
 	common.OptionMapRWMutex.Unlock()
 	t.Cleanup(func() {
+		fetchSetting.EnableSSRFProtection = oldSSRF
 		common.QuotaPerUnit = oldQuotaPerUnit
 		operation_setting.GetGeneralSetting().QuotaDisplayType = oldDisplayType
 		operation_setting.USDExchangeRate = oldExchangeRate

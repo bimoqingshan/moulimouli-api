@@ -26,6 +26,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { GeneralError } from '../general-error'
@@ -34,6 +35,7 @@ const reload = vi.fn()
 
 beforeEach(() => {
   sessionStorage.clear()
+  vi.stubGlobal('scrollTo', vi.fn())
   const realWindow = window
   vi.stubGlobal(
     'window',
@@ -165,4 +167,29 @@ test('a chunk failure with blocked session storage shows the error without riski
   expect(await screen.findByText(/Oops! Something went wrong/)).toBeVisible()
   expect(screen.queryByText('500')).not.toBeInTheDocument()
   expect(reload).not.toHaveBeenCalled()
+})
+
+test('a failed route offers manual retry and preserves the external feedback link', async () => {
+  const user = userEvent.setup()
+  const router = createTestRouter(new Error('Render failed'))
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Current page')
+  await act(() => router.navigate({ to: '/wallet' }))
+  const feedback = await screen.findByRole('link', { name: 'Report an issue' })
+  expect(feedback).toHaveAttribute(
+    'href',
+    'https://github.com/QuantumNous/new-api/issues'
+  )
+  expect(feedback).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(reload).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test('a compact rate-limit message keeps inline content free of page recovery controls', () => {
+  render(<GeneralError minimal error={{ response: { status: 429 } }} />)
+  expect(screen.getByText('Too many requests')).toBeInTheDocument()
+  expect(screen.queryByText('429')).toBeNull()
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
 })

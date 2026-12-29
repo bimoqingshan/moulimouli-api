@@ -62,6 +62,26 @@ export type PerfModelSummary = {
   avg_tps: number
   recent_success_series?: SuccessRatePoint[]
   request_count?: number
+  avg_ttft_ms?: number
+  days?: Array<RouteDay | null>
+  unassigned_count?: number
+}
+
+export type RouteDay = { request_count: number; success_rate: number }
+export type RouteSummary = PerfModelSummary & {
+  group: string
+  request_count: number
+  days: Array<RouteDay | null>
+}
+export type RouteMetricsData = {
+  success: boolean
+  message?: string
+  data: {
+    enabled: boolean
+    window_start: number
+    window_end: number
+    routes: RouteSummary[]
+  }
 }
 
 export type PerfSummaryAllData = {

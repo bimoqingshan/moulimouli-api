@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { type ReactNode } from 'react'
+import { Inbox, TriangleAlert } from 'lucide-react'
+import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { EmptyState } from '@/components/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
@@ -26,90 +28,78 @@ interface PanelWrapperProps {
   title: ReactNode
   description?: ReactNode
   loading?: boolean
+  error?: boolean
   empty?: boolean
   emptyMessage?: string
-  height?: string
-  className?: string
   contentClassName?: string
   headerActions?: ReactNode
   children?: ReactNode
 }
 
-function PanelHeader(props: {
-  title: ReactNode
-  description?: ReactNode
-  actions?: ReactNode
-}) {
-  const heading = (
-    <div className='flex flex-col gap-1'>
-      <div className='text-sm font-semibold'>{props.title}</div>
-      {props.description != null && (
-        <div className='text-muted-foreground text-xs'>{props.description}</div>
-      )}
-    </div>
-  )
-
-  return (
-    <div className='border-b px-4 py-3 sm:px-5'>
-      {props.actions != null ? (
-        <div className='flex items-start justify-between gap-2'>
-          {heading}
-          {props.actions}
-        </div>
-      ) : (
-        heading
-      )}
-    </div>
-  )
-}
-
 export function PanelWrapper(props: PanelWrapperProps) {
   const { t } = useTranslation()
-  const resolvedEmptyMessage = props.emptyMessage ?? t('No data available')
-  const height = props.height ?? 'h-64'
-  const frameClassName = cn(
-    'overflow-hidden rounded-2xl border bg-card shadow-xs',
-    props.className
-  )
-
+  const titleId = useId()
+  let content: ReactNode = props.children
   if (props.loading) {
-    return (
-      <div className={frameClassName}>
-        <PanelHeader title={props.title} description={props.description} />
-        <div className={cn('p-4 sm:p-5', props.contentClassName)}>
-          <Skeleton className={`w-full ${height}`} />
-        </div>
+    content = (
+      <div role='status' className='space-y-3 px-4 py-5 sm:px-5'>
+        <span className='sr-only'>{t('Loading')}</span>
+        <Skeleton className='h-5 w-2/3' />
+        <Skeleton className='h-5 w-full' />
+        <Skeleton className='h-5 w-1/2' />
       </div>
     )
-  }
-
-  if (props.empty) {
-    return (
-      <div className={frameClassName}>
-        <PanelHeader title={props.title} description={props.description} />
-        <div
-          className={cn(
-            'text-muted-foreground flex items-center justify-center px-4 text-sm',
-            height,
-            props.contentClassName
-          )}
-        >
-          {resolvedEmptyMessage}
-        </div>
-      </div>
+  } else if (props.empty) {
+    content = (
+      <EmptyState
+        icon={props.error ? TriangleAlert : Inbox}
+        title={
+          props.error
+            ? t('Failed to load')
+            : (props.emptyMessage ?? t('No data available'))
+        }
+        className='text-muted-foreground min-h-32 p-4 md:p-5'
+      />
+    )
+  } else if (props.error) {
+    content = (
+      <>
+        <p role='alert' className='text-destructive px-4 py-2 text-sm sm:px-5'>
+          {t('Failed to load')}
+        </p>
+        {props.children}
+      </>
     )
   }
 
   return (
-    <div className={frameClassName}>
-      <PanelHeader
-        title={props.title}
-        description={props.description}
-        actions={props.headerActions}
-      />
-      <div className={cn('p-4 sm:p-5', props.contentClassName)}>
-        {props.children}
+    <section
+      aria-labelledby={titleId}
+      aria-busy={props.loading}
+      className='bg-card flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border shadow-xs'
+    >
+      <div className='flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-5'>
+        <div className='flex min-w-0 flex-col gap-1.5'>
+          <h3 id={titleId} className='text-base font-semibold tracking-tight'>
+            {props.title}
+          </h3>
+          {props.description != null && (
+            <div className='text-muted-foreground text-xs leading-relaxed'>
+              {props.description}
+            </div>
+          )}
+        </div>
+        {props.headerActions}
       </div>
-    </div>
+      <div
+        className={cn(
+          'min-w-0 flex-1',
+          props.empty && 'grid items-center',
+          props.contentClassName
+        )}
+      >
+        {content}
+      </div>
+    </section>
   )
 }

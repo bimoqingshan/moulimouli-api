@@ -17,32 +17,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpRight, Cpu, Monitor, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Boxes } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { MouliDynamicLogo } from '@/components/brand'
+import { EmptyState } from '@/components/empty-state'
 import { PublicLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import {
   Card,
-  CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
-  CardTitle,
+  CardFooter,
 } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   getLocalizedProductDescription,
   getLocalizedProductName,
   useProductsConfig,
 } from '@/features/products/api'
 
-function ProductGlyph(props: { icon: string }) {
-  if (props.icon === 'desktop') return <Monitor className='size-5' />
-  if (props.icon === 'aigc') return <Sparkles className='size-5' />
-  return <Cpu className='size-5' />
-}
+import { ProductIcon } from './product-icon'
 
 export function ProductsIndexPage() {
   const { t, i18n } = useTranslation()
@@ -60,136 +55,115 @@ export function ProductsIndexPage() {
   }
 
   return (
-    <PublicLayout>
-      <div className='mx-auto w-full max-w-[1320px] px-4 pt-14 pb-20 sm:px-6 lg:px-8 lg:pt-20'>
-        <section className='orbis-dot-grid border-border/80 bg-card relative overflow-hidden rounded-[28px] border px-7 py-12 sm:px-12 lg:px-16 lg:py-16'>
-          <div className='pointer-events-none absolute -top-32 -right-24 size-96 rounded-full bg-[var(--brand-accent)]/12 blur-3xl' />
-          <div className='relative max-w-3xl'>
-            <div className='mb-6'>
-              <MouliDynamicLogo variant='lockup' brandName='MouliMouli' />
-            </div>
-            <span className='border-border/80 bg-secondary/75 text-muted-foreground inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium'>
-              {t('MouliMouli Product Suite')}
-            </span>
-            <h1 className='display-heading mt-5 text-4xl font-semibold tracking-tight sm:text-6xl'>
-              {t('Products')}
-            </h1>
-            <p className='text-muted-foreground mt-4 max-w-2xl text-base leading-relaxed sm:text-lg'>
-              {t(
-                'Explore desktop clients, unified AI gateways, and hosted capabilities powered by one account.'
-              )}
-            </p>
-            <div className='text-muted-foreground mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm'>
-              <span className='inline-flex items-center gap-2'>
-                <Monitor className='size-4' aria-hidden='true' />
-                {t('Desktop')}
-              </span>
-              <span className='inline-flex items-center gap-2'>
-                <Sparkles className='size-4' aria-hidden='true' />
-                {t('AIGC')}
-              </span>
-            </div>
+    <PublicLayout showMainContainer={false}>
+      <main className='mx-auto min-h-svh w-full max-w-6xl px-5 pt-28 pb-20 sm:px-8 lg:pt-36'>
+        <header className='max-w-3xl'>
+          <p className='flex items-center gap-2 text-sm font-medium'>
+            <span className='gateway-mark' aria-hidden='true' />
+            {t('MouliMouli Product Suite')}
+          </p>
+          <h1 className='display-heading mt-4 text-4xl text-balance sm:text-5xl lg:text-[3.5rem]'>
+            {t('Products')}
+          </h1>
+          <p className='text-muted-foreground mt-4 text-lg leading-relaxed text-pretty'>
+            {t('One account for your AI tools')}
+          </p>
+        </header>
+
+        {productsQuery.isPlaceholderData && (
+          <div
+            role='status'
+            aria-label={t('Loading...')}
+            className='mt-9 grid gap-5 md:grid-cols-2'
+          >
+            <Skeleton className='h-72 rounded-2xl' />
+            <Skeleton className='h-72 rounded-2xl' />
           </div>
-        </section>
-
-        <div className='mt-8 grid gap-5 lg:grid-cols-2'>
-          {products.map((product) => {
-            const route = product.route?.trim()
-            let footerAction: React.ReactNode = null
-            if (route) {
-              footerAction = (
-                <Button
-                  className='w-full justify-between'
-                  render={<Link to={route as '/'} />}
-                >
-                  <span>{t('Explore')}</span>
-                  <ArrowRight className='size-4' aria-hidden='true' />
-                </Button>
-              )
-            } else if (product.externalUrl) {
-              footerAction = (
-                <Button
-                  className='w-full justify-between'
-                  render={
-                    <a
-                      href={product.externalUrl}
-                      target='_blank'
-                      rel='noopener noreferrer'
-                    />
-                  }
-                >
-                  <span>{t('Open product')}</span>
-                  <ArrowUpRight className='size-4' aria-hidden='true' />
-                </Button>
-              )
-            }
-
-            return (
-              <Card
-                key={product.id}
-                className='group flex flex-col overflow-hidden rounded-3xl'
-              >
-                <div className='from-muted/80 via-muted/30 to-primary/10 relative min-h-48 overflow-hidden bg-gradient-to-br p-6'>
-                  <div className='border-border bg-background/90 absolute inset-x-6 top-6 bottom-0 overflow-hidden rounded-t-2xl border shadow-lg transition-transform duration-300 group-hover:-translate-y-1'>
-                    <div className='border-border flex h-9 items-center gap-1.5 border-b px-3'>
-                      <span className='bg-muted-foreground/30 size-2 rounded-full' />
-                      <span className='bg-muted-foreground/30 size-2 rounded-full' />
-                      <span className='bg-muted-foreground/30 size-2 rounded-full' />
-                      <span className='bg-muted ml-3 h-2 w-24 rounded-full' />
-                    </div>
-                    <div className='flex h-[calc(100%-2.25rem)] items-center justify-center gap-3'>
-                      <div className='bg-[var(--brand-accent)]/12 text-[var(--brand-accent-ink)] flex size-12 items-center justify-center rounded-2xl'>
-                        <ProductGlyph icon={product.icon} />
+        )}
+        {!productsQuery.isPlaceholderData && products.length === 0 && (
+          <EmptyState
+            bordered
+            icon={Boxes}
+            title={t('No products are available yet.')}
+            className='mt-9'
+          />
+        )}
+        {!productsQuery.isPlaceholderData && products.length > 0 && (
+          <div className='mt-9 grid gap-5 md:grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))]'>
+            {products.map((product) => {
+              const route = product.route?.trim()
+              const externalUrl = product.externalUrl?.trim()
+              const name = getLocalizedProductName(product, lang)
+              const actionStyle = buttonVariants({
+                variant:
+                  product.status === 'coming-soon' ? 'outline' : 'default',
+                className: 'h-10 w-full gap-2 px-4 sm:w-auto',
+              })
+              return (
+                <Card key={product.id} className='gap-6 pt-6 sm:pt-8'>
+                  <CardHeader className='flex flex-1 flex-col gap-3 px-6 sm:px-8'>
+                    <div className='mb-3 flex w-full flex-wrap items-center justify-between gap-3'>
+                      <div className='bg-brand-accent-wash text-brand-accent-ink grid size-14 place-items-center rounded-2xl'>
+                        <ProductIcon icon={product.icon} className='size-7' />
                       </div>
-                      <div className='space-y-2'>
-                        <div className='bg-foreground/80 h-2.5 w-32 rounded-full' />
-                        <div className='bg-muted-foreground/25 h-2 w-48 max-w-[40vw] rounded-full' />
+                      <div className='flex flex-wrap items-center gap-2'>
+                        {product.badge && (
+                          <Badge
+                            variant='secondary'
+                            className='h-auto max-w-full py-1 wrap-anywhere whitespace-normal'
+                          >
+                            {t(product.badge)}
+                          </Badge>
+                        )}
+                        <Badge variant='outline' className='gap-1.5 py-1'>
+                          {product.status === 'available' && (
+                            <span
+                              aria-hidden='true'
+                              className='size-1.5 rounded-full bg-emerald-500'
+                            />
+                          )}
+                          {statusLabel(product.status)}
+                        </Badge>
                       </div>
                     </div>
-                  </div>
-                  <div className='absolute top-9 right-9 flex gap-1.5'>
-                    {product.badge && (
-                      <Badge variant='secondary'>{t(product.badge)}</Badge>
-                    )}
-                  </div>
-                </div>
-                <CardHeader className='pb-3'>
-                  <div className='flex items-start justify-between gap-3'>
-                    <div className='bg-muted flex size-10 items-center justify-center rounded-xl'>
-                      <ProductGlyph icon={product.icon} />
-                    </div>
-                    <div className='flex items-center gap-1.5'>
-                      {product.badge && (
-                        <Badge variant='secondary'>{t(product.badge)}</Badge>
+                    <h2 className='text-2xl leading-snug font-semibold tracking-tight wrap-anywhere'>
+                      {name}
+                    </h2>
+                    <CardDescription className='text-[15px] leading-7 text-pretty wrap-anywhere'>
+                      {getLocalizedProductDescription(product, lang)}
+                    </CardDescription>
+                  </CardHeader>
+                  {(route || externalUrl) && (
+                    <CardFooter className='border-0 bg-transparent px-6 pt-0 pb-6 sm:px-8 sm:pb-8'>
+                      {route ? (
+                        <Link
+                          to={route as '/'}
+                          aria-label={`${t('Explore')} ${name}`}
+                          className={actionStyle}
+                        >
+                          {t('Explore')}
+                          <ArrowRight aria-hidden='true' />
+                        </Link>
+                      ) : (
+                        <a
+                          href={externalUrl}
+                          aria-label={`${t('Open product')} ${name}`}
+                          target='_blank'
+                          rel='noopener noreferrer'
+                          className={actionStyle}
+                        >
+                          {t('Open product')}
+                          <ArrowUpRight aria-hidden='true' />
+                        </a>
                       )}
-                      <Badge
-                        variant={
-                          product.status === 'available' ? 'default' : 'outline'
-                        }
-                      >
-                        {statusLabel(product.status)}
-                      </Badge>
-                    </div>
-                  </div>
-                  <CardTitle className='mt-3 text-xl'>
-                    {getLocalizedProductName(product, lang)}
-                  </CardTitle>
-                  <CardDescription className='leading-relaxed'>
-                    {getLocalizedProductDescription(product, lang)}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className='flex-1 pt-0'>
-                  <div className='text-muted-foreground flex items-center gap-2 text-xs'>
-                    <span className='bg-primary size-1.5 rounded-full' />
-                    {statusLabel(product.status)}
-                  </div>
-                </CardContent>
-                <CardFooter className='pt-2'>{footerAction}</CardFooter>
-              </Card>
-            )
-          })}
-        </div>
-      </div>
+                    </CardFooter>
+                  )}
+                </Card>
+              )
+            })}
+          </div>
+        )}
+      </main>
     </PublicLayout>
   )
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 )
+
+const clientV1MaxAbilityArchiveBytes = 50 << 20
 
 var (
 	clientV1AbilityTypes = []string{"skill", "mcp", "plugin", "bundle"}
@@ -112,7 +115,10 @@ func ClientV1DownloadAbility(c *gin.Context) {
 		return
 	}
 	_ = model.IncrementClientAbilityDownload(abilityType, slug)
-	c.Header("Content-Disposition", `attachment; filename="`+row.Slug+"-"+row.Version+`.zip"`)
+	safeSlug := clientV1SafeSegment.ReplaceAllString(row.Slug, "_")
+	safeVersion := clientV1SafeSegment.ReplaceAllString(row.Version, "_")
+	c.Header("Content-Disposition", `attachment; filename="`+safeSlug+"-"+safeVersion+`.zip"`)
+	c.Header("X-Content-Type-Options", "nosniff")
 	if row.SHA256 != "" {
 		c.Header("X-Content-SHA256", row.SHA256)
 	}
@@ -170,8 +176,14 @@ func ClientV1AdminDeleteAbility(c *gin.Context) {
 }
 
 func ClientV1AdminUpsertAbility(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 70<<20)
 	var req clientV1UpsertAbilityRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			clientV1Fail(c, http.StatusRequestEntityTooLarge, clientV1ErrBadRequest, "request body exceeds size limit")
+			return
+		}
 		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "invalid request body")
 		return
 	}
@@ -186,9 +198,18 @@ func ClientV1AdminUpsertAbility(c *gin.Context) {
 	var filePath string
 	var hash string
 	if strings.TrimSpace(req.ArchiveBase64) != "" {
-		bytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.ArchiveBase64))
+		trimmedArchive := strings.TrimSpace(req.ArchiveBase64)
+		if base64.StdEncoding.DecodedLen(len(trimmedArchive)) > clientV1MaxAbilityArchiveBytes {
+			clientV1Fail(c, http.StatusRequestEntityTooLarge, clientV1ErrBadRequest, "ability archive exceeds 50 MiB limit")
+			return
+		}
+		bytes, err := base64.StdEncoding.DecodeString(trimmedArchive)
 		if err != nil {
 			clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "invalid archive_base64")
+			return
+		}
+		if len(bytes) > clientV1MaxAbilityArchiveBytes {
+			clientV1Fail(c, http.StatusRequestEntityTooLarge, clientV1ErrBadRequest, "ability archive exceeds 50 MiB limit")
 			return
 		}
 		storageDir := strings.TrimSpace(os.Getenv("CLIENT_V1_ABILITIES_DIR"))

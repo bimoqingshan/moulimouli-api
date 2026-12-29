@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { Card } from '@/components/ui/card'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
@@ -42,16 +43,21 @@ export function PulseSection(props: PulseSectionProps) {
   const { t } = useTranslation()
 
   return (
-    <section className='grid grid-cols-1 gap-4 lg:grid-cols-2'>
+    <section className='grid min-w-0 grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2'>
       <PulseCard
         title={t('Trending up')}
         description={t('Models climbing the leaderboard')}
-        icon={<TrendingUp className='size-4 text-emerald-500' />}
+        icon={
+          <TrendingUp
+            aria-hidden='true'
+            className='size-5 text-emerald-700 dark:text-emerald-400'
+          />
+        }
       >
         {props.movers.length === 0 ? (
           <PulseEmpty label={t('No notable climbers right now')} />
         ) : (
-          <ul>
+          <ul className='divide-border/65 divide-y'>
             {props.movers.map((row) => (
               <MoverRow key={row.model_name} row={row} intent='up' />
             ))}
@@ -62,12 +68,17 @@ export function PulseSection(props: PulseSectionProps) {
       <PulseCard
         title={t('Trending down')}
         description={t('Models losing positions')}
-        icon={<TrendingDown className='size-4 text-rose-500' />}
+        icon={
+          <TrendingDown
+            aria-hidden='true'
+            className='size-5 text-rose-700 dark:text-rose-400'
+          />
+        }
       >
         {props.droppers.length === 0 ? (
           <PulseEmpty label={t('No notable drops right now')} />
         ) : (
-          <ul>
+          <ul className='divide-border/65 divide-y'>
             {props.droppers.map((row) => (
               <MoverRow key={row.model_name} row={row} intent='down' />
             ))}
@@ -85,24 +96,29 @@ function PulseCard(props: {
   children: React.ReactNode
 }) {
   return (
-    <div className='bg-card overflow-hidden rounded-lg border'>
-      <header className='border-b px-4 py-3'>
-        <h3 className='text-foreground inline-flex items-center gap-2 text-sm font-semibold'>
+    <Card
+      role='region'
+      aria-label={props.title}
+      data-card-hover='false'
+      className='min-w-0 gap-0 p-0'
+    >
+      <header className='border-b p-4 sm:px-6 sm:py-5'>
+        <h2 className='inline-flex items-center gap-2 text-lg font-semibold tracking-tight'>
           {props.icon}
           {props.title}
-        </h3>
-        <p className='text-muted-foreground/80 mt-0.5 text-xs'>
+        </h2>
+        <p className='text-muted-foreground mt-1 text-sm'>
           {props.description}
         </p>
       </header>
-      <div className='py-1'>{props.children}</div>
-    </div>
+      <div className='px-4 sm:px-6'>{props.children}</div>
+    </Card>
   )
 }
 
 function PulseEmpty(props: { label: string }) {
   return (
-    <div className='text-muted-foreground/80 px-4 py-6 text-center text-xs'>
+    <div className='text-muted-foreground py-8 text-center text-sm'>
       {props.label}
     </div>
   )
@@ -110,35 +126,38 @@ function PulseEmpty(props: { label: string }) {
 
 function MoverRow(props: { row: RankingMover; intent: 'up' | 'down' }) {
   return (
-    <li className='flex items-center gap-3 px-4 py-2'>
-      <span className='shrink-0'>{getLobeIcon(props.row.vendor_icon, 20)}</span>
+    <li className='flex min-w-0 items-center gap-3 py-3'>
+      {props.row.vendor_icon && (
+        <span aria-hidden='true' className='shrink-0'>
+          {getLobeIcon(props.row.vendor_icon, 20)}
+        </span>
+      )}
       <div className='min-w-0 flex-1'>
         <ModelLink
           modelName={props.row.model_name}
-          className='text-foreground block truncate font-mono text-xs font-medium'
+          className='text-foreground block w-fit text-sm font-semibold'
         >
           {props.row.model_name}
         </ModelLink>
-        <p className='text-muted-foreground/80 truncate text-[11px]'>
+        <p className='text-muted-foreground mt-0.5 text-xs'>
           #{props.row.current_rank} ·{' '}
-          <VendorLink vendor={props.row.vendor}>
-            {props.row.vendor.toLowerCase()}
-          </VendorLink>
+          <VendorLink vendor={props.row.vendor}>{props.row.vendor}</VendorLink>
         </p>
       </div>
       <span
         className={cn(
-          'inline-flex shrink-0 items-center gap-0.5 font-mono text-xs font-semibold tabular-nums',
+          'inline-flex shrink-0 items-center gap-0.5 rounded-md px-2 py-1 text-xs font-semibold tabular-nums',
           props.intent === 'up'
-            ? 'text-emerald-600 dark:text-emerald-400'
-            : 'text-rose-600 dark:text-rose-400'
+            ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+            : 'bg-rose-500/10 text-rose-800 dark:text-rose-300'
         )}
       >
         {props.intent === 'up' ? (
-          <ArrowUpRight className='size-3' />
+          <ArrowUpRight className='size-3.5' aria-hidden='true' />
         ) : (
-          <ArrowDownRight className='size-3' />
+          <ArrowDownRight className='size-3.5' aria-hidden='true' />
         )}
+        <span className='sr-only'>{props.row.rank_delta > 0 ? '+' : '−'}</span>
         {Math.abs(props.row.rank_delta)}
       </span>
     </li>

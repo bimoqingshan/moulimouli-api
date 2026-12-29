@@ -1540,6 +1540,15 @@ func TestSharedModelPluginPricingDatabaseMatrix(t *testing.T) {
 				}
 			}
 
+			alpha := model.Channel{Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Models: name, Group: "default"}
+			alpha.SetSetting(dto.ChannelSettings{TaskPluginKey: "matrix-alpha"})
+			require.NoError(t, alpha.Insert())
+			issues, err := model.GetModelPricingIssues("")
+			require.NoError(t, err)
+			assert.Equal(t, []model.ModelPricingIssue{{
+				ModelName: name, PluginKey: "matrix-alpha", PluginName: "matrix-alpha", Reason: model.ModelPricingIssueUnconfigured,
+			}}, issues, "only the bound provider needs a price")
+
 			// Representative existing options have no plugin-expression row.
 			baseJSON, err := common.Marshal(map[string]string{name: base})
 			require.NoError(t, err)
@@ -1560,11 +1569,28 @@ func TestSharedModelPluginPricingDatabaseMatrix(t *testing.T) {
 			assert.True(t, before.Entries[0].PluginVariants[0].Compatible)
 			assert.False(t, before.Entries[0].PluginVariants[1].Compatible)
 			assert.Equal(t, base, before.Entries[0].PluginVariants[1].Effective)
+
+			issues, err = model.GetModelPricingIssues("")
+			require.NoError(t, err)
+			assert.Empty(t, issues, "the unbound provider must not flag the priced channel")
+
+			gateway := model.Channel{Type: constant.ChannelTypeNewAPI, Status: common.ChannelStatusEnabled, Models: name, Group: "default,vip"}
+			gateway.SetSetting(dto.ChannelSettings{TaskExtendPluginKeys: []string{"matrix-alpha", "matrix-beta"}})
+			require.NoError(t, gateway.Insert())
+			issues, err = model.GetModelPricingIssues("")
+			require.NoError(t, err)
+			assert.Equal(t, []model.ModelPricingIssue{{
+				ModelName: name, PluginKey: "matrix-beta", PluginName: "matrix-beta", Reason: model.ModelPricingIssueIncompatible,
+			}}, issues)
+
 			change := model.ModelPricingChange{ModelName: name, ExpectedVersion: before.Entries[0].Version, Pricing: model.PricingValues{
 				"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": base,
 				billing_setting.PluginBillingExprOption: map[string]any{"matrix-beta": variant},
 			}}
 			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+			issues, err = model.GetModelPricingIssues("")
+			require.NoError(t, err)
+			assert.Empty(t, issues)
 			loaded, err := model.GetModelPricingSnapshot([]string{name})
 			require.NoError(t, err)
 			assert.Equal(t, change.Pricing, loaded.Entries[0].Configured)

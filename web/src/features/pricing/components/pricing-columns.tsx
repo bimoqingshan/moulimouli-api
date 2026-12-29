@@ -16,7 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { ColumnDef } from '@tanstack/react-table'
+import { Link } from '@tanstack/react-router'
+import type { CellContext, ColumnDef } from '@tanstack/react-table'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -24,12 +26,14 @@ import {
   BadgeListCell,
   DataTableColumnHeader,
 } from '@/components/data-table'
-import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge } from '@/components/status-badge'
+import { Button } from '@/components/ui/button'
+import type { RouteMetricsState } from '@/features/performance-metrics/lib/route-metrics'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { parseTags } from '../lib/filters'
+import { routePricing } from '../lib/route-families'
 import type { PricingModel } from '../types'
 import { CachedPriceCell } from './cached-price-cell'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
@@ -41,13 +45,65 @@ import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 // ----------------------------------------------------------------------------
 
 export type PricingColumnsOptions = ModelPriceCellOptions & {
+  onModelClick?: (name: string) => void
+  showRouting?: boolean
   perfByModel?: ReadonlyMap<string, PerfModelSummary>
+  metricState?: RouteMetricsState
 }
 
 export function usePricingColumns(
   options: PricingColumnsOptions = {}
 ): ColumnDef<PricingModel>[] {
   const { t } = useTranslation()
+
+  // flexRender mounts cell functions as components. Preserve keyboard focus
+  // on the model name when new measurements refresh the other columns.
+  const { onModelClick, showRouting } = options
+  const modelCell = useCallback(
+    ({ row }: CellContext<PricingModel, unknown>) => {
+      const model = row.original
+      const root = model.route_root || model.model_name
+      const modelIconKey = model.icon || model.vendor_icon
+      const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 14) : null
+
+      return (
+        <div className='flex max-w-full min-w-0 items-center gap-2'>
+          {modelIcon}
+          <div className='flex min-w-0 flex-col items-start gap-0.5'>
+            {onModelClick ? (
+              <Button
+                variant='link'
+                aria-haspopup='dialog'
+                className='min-w-0 shrink justify-start px-0 font-mono'
+                title={root}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onModelClick(model.model_name)
+                }}
+              >
+                <span className='truncate'>{root}</span>
+              </Button>
+            ) : (
+              <span className='truncate font-mono text-sm font-medium'>
+                {root}
+              </span>
+            )}
+            {showRouting && (
+              <Link
+                to='/smart-routing'
+                search={{ model: root }}
+                className='text-muted-foreground hover:text-foreground text-xs hover:underline'
+                onClick={(event) => event.stopPropagation()}
+              >
+                {t('Smart Routing')}
+              </Link>
+            )}
+          </div>
+        </div>
+      )
+    },
+    [onModelClick, showRouting, t]
+  )
 
   return [
     // Model column
@@ -57,20 +113,7 @@ export function usePricingColumns(
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('Model')} />
       ),
-      cell: ({ row }) => {
-        const model = row.original
-        const modelIconKey = model.icon || model.vendor_icon
-        const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 14) : null
-
-        return (
-          <div className='flex max-w-full min-w-0 items-center gap-2'>
-            {modelIcon}
-            <span className='truncate font-mono text-sm font-medium'>
-              {model.model_name}
-            </span>
-          </div>
-        )
-      },
+      cell: modelCell,
       minSize: 200,
     },
 
@@ -90,10 +133,17 @@ export function usePricingColumns(
       accessorKey: 'price',
       meta: { label: t('Price') },
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={t('Price')} />
+        <DataTableColumnHeader column={column} title={t('Example price')} />
       ),
       cell: ({ row }) => (
-        <ModelPriceCell model={row.original} options={options} />
+        <ModelPriceCell
+          model={
+            options.selectedGroup
+              ? routePricing(row.original, options.selectedGroup)
+              : row.original
+          }
+          options={options}
+        />
       ),
       size: 180,
       enableSorting: false,
@@ -102,9 +152,10 @@ export function usePricingColumns(
     // Success rate column
     {
       id: 'success_rate',
-      header: t('Success rate'),
+      header: t('7-day success rate'),
       cell: ({ row }) => (
         <ModelPerfStrip
+          state={options.metricState}
           perf={options.perfByModel?.get(row.original.model_name)}
           variant='compact'
         />
@@ -193,25 +244,6 @@ export function usePricingColumns(
                 copyable={false}
               />
             ))}
-          />
-        )
-      },
-      size: 130,
-      enableSorting: false,
-    },
-
-    // Enable Groups column
-    {
-      accessorKey: 'enable_groups',
-      header: t('Groups'),
-      cell: ({ row }) => {
-        const groups = row.original.enable_groups || []
-        return (
-          <BadgeListCell
-            items={groups.map((group) => (
-              <GroupBadge key={group} group={group} size='sm' />
-            ))}
-            tooltipClassName='max-w-[280px] p-2'
           />
         )
       },

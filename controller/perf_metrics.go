@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/logger"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -29,6 +30,16 @@ func usablePerfMetricGroups(c *gin.Context) []string {
 
 func GetPerfMetricsSummary(c *gin.Context) {
 	getPerfMetricsSummary(c, usablePerfMetricGroups(c))
+}
+
+func GetRouteMetrics(c *gin.Context) {
+	result, err := perfmetrics.QueryRoutes(usablePerfMetricGroups(c))
+	if err != nil {
+		logger.LogError(c, "Failed to load route metrics: "+err.Error())
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Metrics unavailable"))
+		return
+	}
+	common.ApiSuccess(c, result)
 }
 
 func GetDashboardPerfMetricsSummary(c *gin.Context) {

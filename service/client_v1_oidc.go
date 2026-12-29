@@ -28,6 +28,7 @@ const (
 	ClientV1OIDCCodeTTL        = 60 * time.Second
 	ClientV1OIDCAccessTokenTTL = 15 * time.Minute
 	ClientV1OIDCIDTokenTTL     = 15 * time.Minute
+	clientV1OIDCStoreMaxItems  = 10000
 )
 
 var (
@@ -471,6 +472,10 @@ func (s *ClientV1OIDCStore) IssueCode(entry ClientV1OIDCCode) (string, error) {
 	}
 	s.mu.Lock()
 	s.pruneLocked(now)
+	if len(s.codes) >= clientV1OIDCStoreMaxItems {
+		s.mu.Unlock()
+		return "", errors.New("authorization code store is full")
+	}
 	s.codes[HashClientV1Secret(raw)] = entry
 	s.mu.Unlock()
 	return raw, nil
@@ -516,6 +521,10 @@ func (s *ClientV1OIDCStore) IssueAccessToken(userID int, clientID, scope string)
 	now := time.Now()
 	s.mu.Lock()
 	s.pruneLocked(now)
+	if len(s.tokens) >= clientV1OIDCStoreMaxItems {
+		s.mu.Unlock()
+		return "", 0, errors.New("oidc access token store is full")
+	}
 	s.tokens[HashClientV1Secret(raw)] = ClientV1OIDCAccessToken{
 		UserID:    userID,
 		ClientID:  clientID,

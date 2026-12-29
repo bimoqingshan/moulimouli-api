@@ -26,6 +26,7 @@ import {
   DataTableView,
   useDataTable,
 } from '@/components/data-table'
+import type { RouteMetricsState } from '@/features/performance-metrics/lib/route-metrics'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
@@ -40,7 +41,9 @@ export interface PricingTableProps {
   tokenUnit?: TokenUnit
   showRechargePrice?: boolean
   selectedGroup?: string
+  showRouting?: boolean
   perfByModel?: ReadonlyMap<string, PerfModelSummary>
+  metricState?: RouteMetricsState
   onModelClick?: (modelName: string) => void
 }
 
@@ -68,7 +71,10 @@ export function PricingTable(props: PricingTableProps) {
     usdExchangeRate,
     showRechargePrice,
     selectedGroup,
+    onModelClick,
+    showRouting: props.showRouting,
     perfByModel: props.perfByModel,
+    metricState: props.metricState,
   })
 
   const { table } = useDataTable({
@@ -106,6 +112,7 @@ export function PricingTable(props: PricingTableProps) {
           <DataTableRow
             key={row.id}
             row={row}
+            cellRenderColumns={columns}
             className='hover:bg-muted/30 cursor-pointer transition-colors'
             onClick={() => handleRowClick(row.original)}
           />

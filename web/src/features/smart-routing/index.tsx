@@ -35,6 +35,7 @@ import {
   SelectItem,
 } from '@/components/ui/select'
 import { getApiKey, getApiKeys, getTokenAutoGroups } from '@/features/keys/api'
+import { useRouteMetrics } from '@/features/performance-metrics/use-route-metrics'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
@@ -66,71 +67,78 @@ export function SmartRouting(props: { model?: string; keyId?: number }) {
   })
   const pricing = usePricingData()
   const target = key.data?.data
+  const { metrics, state: metricState } = useRouteMetrics(
+    !!target && pricing.models.length > 0
+  )
   const choices =
     target && !keys.some((k) => k.id === target.id) ? [target, ...keys] : keys
   const failed = list.isError || key.isError || groups.isError || pricing.error
   const pending =
     list.isLoading || key.isLoading || groups.isLoading || pricing.isLoading
+  const keySelector = choices.length > 0 && (
+    <div className='flex min-w-0 flex-wrap items-center gap-2'>
+      <Select
+        items={choices.map((k) => ({
+          value: k.id,
+          label: `${k.name} (#${k.id})`,
+        }))}
+        value={id}
+        onValueChange={(v) => {
+          if (v) setSelected(v)
+        }}
+      >
+        <SelectTrigger
+          aria-label={t('API Key')}
+          className='bg-background min-w-0 flex-[1_1_12rem] data-[size=default]:h-10'
+        >
+          <KeyRound className='text-muted-foreground' aria-hidden='true' />
+          <SelectValue className='min-w-0 truncate' />
+        </SelectTrigger>
+        <SelectContent
+          alignItemWithTrigger={false}
+          align='start'
+          className='[&_[data-slot=select-item-text]]:min-w-0 [&_[data-slot=select-item-text]]:wrap-anywhere [&_[data-slot=select-item-text]]:whitespace-normal'
+        >
+          {choices.map((k) => (
+            <SelectItem key={k.id} value={k.id}>
+              {k.name} (#{k.id})
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {list.hasNextPage && (
+        <Button
+          size='sm'
+          variant='outline'
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {t('Load more')}
+        </Button>
+      )}
+    </div>
+  )
+
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Smart Routing')}</SectionPageLayout.Title>
       <SectionPageLayout.Actions>
-        <Button variant='outline' render={<Link to='/keys' />}>
-          {t('API Keys')}
+        <Button
+          variant='outline'
+          className='max-sm:size-10'
+          title={t('API Keys')}
+          render={<Link to='/keys' />}
+        >
+          <KeyRound aria-hidden='true' />
+          <span className='max-sm:sr-only'>{t('API Keys')}</span>
         </Button>
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='mx-auto w-full max-w-6xl space-y-4 pb-4'>
-          <section className='bg-card text-card-foreground flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between'>
-            <div className='flex min-w-0 items-center gap-3'>
-              <span className='bg-primary/10 flex size-9 shrink-0 items-center justify-center rounded-lg'>
-                <KeyRound className='size-4' aria-hidden='true' />
-              </span>
-              <div>
-                <h2 className='text-sm font-semibold'>{t('API Key')}</h2>
-                <p className='text-muted-foreground mt-0.5 text-xs'>
-                  {t('Each key has its own routing rules.')}
-                </p>
-              </div>
-            </div>
-            <div className='flex max-w-full min-w-0 flex-wrap gap-2'>
-              {choices.length > 0 && (
-                <Select
-                  items={choices.map((k) => ({
-                    value: k.id,
-                    label: `${k.name} (#${k.id})`,
-                  }))}
-                  value={id}
-                  onValueChange={(v) => {
-                    if (v) setSelected(v)
-                  }}
-                >
-                  <SelectTrigger
-                    aria-label={t('API Key')}
-                    className='bg-background w-full max-w-full min-w-0 sm:w-64'
-                  >
-                    <SelectValue className='min-w-0 truncate' />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {choices.map((k) => (
-                      <SelectItem key={k.id} value={k.id}>
-                        {k.name} (#{k.id})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-              {list.hasNextPage && (
-                <Button
-                  variant='outline'
-                  disabled={list.isFetchingNextPage}
-                  onClick={() => void list.fetchNextPage()}
-                >
-                  {t('Load more')}
-                </Button>
-              )}
-            </div>
-          </section>
+        <div className='mx-auto flex h-full w-full max-w-[100rem] flex-col gap-4'>
+          {keySelector &&
+            (failed || pending || !target || !groups.data?.data) && (
+              <div className='max-w-sm'>{keySelector}</div>
+            )}
           {failed && (
             <ErrorState
               onRetry={() => {
@@ -150,12 +158,30 @@ export function SmartRouting(props: { model?: string; keyId?: number }) {
               }
             />
           )}
+          {metrics.isError && (
+            <div
+              role='alert'
+              className='text-muted-foreground flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm'
+            >
+              {t('Metrics unavailable')}
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() => void metrics.refetch()}
+              >
+                {t('Retry')}
+              </Button>
+            </div>
+          )}
           {!failed && !pending && target && groups.data?.data && (
             <RoutingEditor
               key={target.id}
               token={target}
+              keySelector={keySelector}
               config={groups.data.data}
               pricing={pricing}
+              metrics={metrics.data}
+              metricState={metricState}
               initialModel={props.model}
             />
           )}

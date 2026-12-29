@@ -21,9 +21,17 @@ import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { MouliBrandLogo } from '@/components/brand'
+import { DocumentationLink } from '@/components/documentation-link'
 import { HtmlContent } from '@/components/html-content'
+import { buttonVariants } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { getDocumentationUrl } from '@/hooks/use-top-nav-links'
+import {
+  isApiKeyLinkEnabled,
+  isSidebarModuleEnabled,
+  parseHeaderNavModulesFromStatus,
+} from '@/lib/nav-modules'
 import { cn } from '@/lib/utils'
 
 interface FooterLink {
@@ -160,6 +168,7 @@ export function Footer(props: FooterProps) {
     demoSiteEnabled,
   } = useSystemConfig()
 
+  const { status } = useStatus()
   const displayLogo = systemLogo || props.logo || '/logo.png'
   const displayName = systemName || props.name || 'New API'
   const isDemoSiteMode = Boolean(demoSiteEnabled)
@@ -222,8 +231,6 @@ export function Footer(props: FooterProps) {
     [t]
   )
 
-  const displayColumns = props.columns ?? fallbackColumns
-
   if (footerHtml) {
     return (
       <footer
@@ -249,14 +256,45 @@ export function Footer(props: FooterProps) {
     )
   }
 
+  const modules = parseHeaderNavModulesFromStatus(status)
+  const docsUrl = getDocumentationUrl(status, modules.docs)
+  const showKeys = isApiKeyLinkEnabled(status)
+  const products: FooterLink[] = [{ text: 'Products', href: '/products' }]
+  if (modules.pricing.enabled) {
+    products.unshift({ text: 'Model Square', href: '/pricing' })
+  }
+  if (isSidebarModuleEnabled('chat', 'playground', status)) {
+    products.push({ text: 'Playground', href: '/playground' })
+  }
+  const resources: FooterLink[] = []
+  if (docsUrl) resources.push({ text: 'API Reference', href: docsUrl })
+  if (modules.rankings.enabled) {
+    resources.push({ text: 'Rankings', href: '/rankings' })
+  }
+  const account: FooterLink[] = []
+  if (modules.console && isSidebarModuleEnabled('console', 'detail', status)) {
+    account.push({ text: 'Overview', href: '/dashboard' })
+  }
+  if (showKeys) account.push({ text: 'API Keys', href: '/keys' })
+  if (modules.console && isSidebarModuleEnabled('personal', 'topup', status)) {
+    account.push({ text: 'Wallet', href: '/wallet' })
+  }
+  const displayColumns = isDemoSiteMode
+    ? (props.columns ?? fallbackColumns)
+    : [
+        { title: 'Products', links: products },
+        { title: 'Docs', links: resources },
+        { title: 'Console', links: account },
+      ].filter((column) => column.links.length)
+
   return (
     <footer
       className={cn('border-border/60 relative z-10 border-t', props.className)}
     >
-      <div className='mx-auto max-w-[1320px] px-4 py-12 sm:px-6 md:py-16 lg:px-8'>
-        <div className='flex flex-col justify-between gap-10 md:flex-row md:gap-16'>
+      <div className='mx-auto max-w-[1280px] px-5 py-12 sm:px-8 md:py-16'>
+        <div className='flex flex-col justify-between gap-10 lg:flex-row lg:gap-16'>
           {/* Brand column */}
-          <div className='shrink-0'>
+          <div className='min-w-0 lg:max-w-[23rem]'>
             <Link to='/' className='group flex items-center gap-2.5'>
               <div className='flex size-7 shrink-0 items-center justify-center'>
                 <MouliBrandLogo
@@ -265,112 +303,57 @@ export function Footer(props: FooterProps) {
                   className='size-full rounded-lg object-contain'
                 />
               </div>
-              <span className='text-foreground text-sm font-semibold tracking-tight'>
+              <span className='text-foreground truncate text-lg font-bold tracking-tight'>
                 {displayName}
               </span>
             </Link>
-            <p className='text-muted-foreground mt-3 max-w-[260px] text-xs leading-relaxed'>
-              {t('Powerful API Management Platform')}
+            <p className='text-muted-foreground mt-3 max-w-[260px] text-sm leading-relaxed'>
+              {t('Unified AI gateway')}
             </p>
-            <div className='mt-5 flex flex-wrap items-center gap-2'>
-              <Link
-                to='/keys'
-                className='bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-8 items-center rounded-full px-3.5 text-xs font-medium transition-colors'
-              >
-                {t('Get API Key')}
-              </Link>
-              <Link
-                to='/docs'
-                className='bg-secondary text-foreground hover:bg-secondary/80 border-border/70 inline-flex h-8 items-center rounded-full border px-3.5 text-xs font-medium transition-colors'
-              >
-                {t('API Reference')}
-              </Link>
-            </div>
+            {(showKeys || docsUrl) && (
+              <div className='mt-5 flex flex-wrap items-center gap-2'>
+                {showKeys && (
+                  <Link
+                    to='/keys'
+                    className={cn(
+                      buttonVariants(),
+                      'gateway-action h-10 px-4 font-semibold'
+                    )}
+                  >
+                    {t('Get API Key')}
+                  </Link>
+                )}
+                {docsUrl && (
+                  <DocumentationLink
+                    href={docsUrl}
+                    className={cn(
+                      buttonVariants({ variant: 'outline' }),
+                      'h-10 px-4'
+                    )}
+                  >
+                    {t('API Reference')}
+                  </DocumentationLink>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Links columns */}
-          {isDemoSiteMode ? (
-            <div className='grid grid-cols-3 gap-8 md:gap-16'>
-              {displayColumns.map((column) => (
-                <div key={column.title}>
-                  <p className='text-muted-foreground/60 mb-3 text-xs font-medium tracking-wider uppercase'>
-                    {t(column.title)}
-                  </p>
-                  <ul className='space-y-2.5'>
-                    {column.links.map((link) => (
-                      <li key={link.href}>
-                        <FooterLinkItem link={link} />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className='grid grid-cols-2 gap-8 sm:grid-cols-3 md:gap-16'>
-              <div>
-                <p className='text-muted-foreground/60 mb-3 text-xs font-medium tracking-wider uppercase'>
-                  {t('Products')}
+          <div className='grid min-w-0 grid-cols-2 gap-7 sm:grid-cols-3 xl:gap-16'>
+            {displayColumns.map((column) => (
+              <div key={column.title} className='wrap-anywhere'>
+                <p className='text-foreground mb-3 text-sm font-semibold'>
+                  {t(column.title)}
                 </p>
                 <ul className='space-y-2.5'>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'Model Square', href: '/pricing' }}
-                    />
-                  </li>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'Products', href: '/products' }}
-                    />
-                  </li>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'Playground', href: '/playground' }}
-                    />
-                  </li>
+                  {column.links.map((link) => (
+                    <li key={link.href}>
+                      <FooterLinkItem link={link} />
+                    </li>
+                  ))}
                 </ul>
               </div>
-              <div>
-                <p className='text-muted-foreground/60 mb-3 text-xs font-medium tracking-wider uppercase'>
-                  {t('Docs')}
-                </p>
-                <ul className='space-y-2.5'>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'API Reference', href: '/docs' }}
-                    />
-                  </li>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'Rankings', href: '/rankings' }}
-                    />
-                  </li>
-                </ul>
-              </div>
-              <div>
-                <p className='text-muted-foreground/60 mb-3 text-xs font-medium tracking-wider uppercase'>
-                  {t('Console')}
-                </p>
-                <ul className='space-y-2.5'>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'Overview', href: '/dashboard' }}
-                    />
-                  </li>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'API Keys', href: '/keys' }}
-                    />
-                  </li>
-                  <li>
-                    <FooterLinkItem
-                      link={{ text: 'Wallet', href: '/wallet' }}
-                    />
-                  </li>
-                </ul>
-              </div>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
 
         {/* Copyright + optional legal links inline on the left, project

@@ -59,6 +59,17 @@ func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64) 
 	return metrics, err
 }
 
+// Each row is already unique by model, group and bucket. Fetch the visible
+// window in one read instead of querying each model when its card opens.
+func GetRoutePerfMetrics(groups []string, startTs, endTs int64) ([]PerfMetric, error) {
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	var rows []PerfMetric
+	err := DB.Where(commonGroupCol+" IN ? AND bucket_ts >= ? AND bucket_ts <= ?", groups, startTs, endTs).Find(&rows).Error
+	return rows, err
+}
+
 type PerfMetricSummary struct {
 	ModelName      string `json:"model_name"`
 	RequestCount   int64  `json:"request_count"`

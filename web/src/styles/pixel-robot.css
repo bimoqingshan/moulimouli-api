@@ -31,21 +31,6 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @layer components {
-  .public-navigation-overlay {
-    background:
-      radial-gradient(
-        ellipse at 18% 80%,
-        color-mix(in srgb, var(--brand-accent) 12%, transparent),
-        transparent 44%
-      ),
-      radial-gradient(
-        ellipse at 85% 10%,
-        color-mix(in srgb, var(--brand-accent-strong) 14%, transparent),
-        transparent 48%
-      ),
-      rgb(9 9 11 / 97%);
-  }
-
   .home-agent.pixel-grid {
     --grid-line: color-mix(in srgb, var(--brand-accent) 8%, transparent);
     color-scheme: dark;
@@ -156,54 +141,6 @@ For commercial licensing, please contact support@quantumnous.com
       #f3be99 76%,
       #fbbf24
     );
-  }
-
-  .home-topology__canvas {
-    --node: #78716c;
-    --signal: #b35d27;
-    --packet: #9c4e1f;
-    opacity: 0.22;
-    mask-image: radial-gradient(
-      ellipse 68% 60% at 50% 44%,
-      transparent 0%,
-      transparent 56%,
-      black 92%
-    );
-  }
-
-  .dark .home-topology__canvas {
-    --node: #8c7b70;
-    --signal: #d9854f;
-    --packet: #e8a87c;
-    opacity: 0.32;
-  }
-
-  .home-topology {
-    background: radial-gradient(
-      ellipse 52% 44% at 50% 42%,
-      var(--background) 18%,
-      transparent 100%
-    );
-  }
-
-  .home-topology__cluster {
-    opacity: 0.48;
-  }
-
-  .home-topology__packet {
-    opacity: 0;
-    stroke: var(--packet);
-    stroke-width: 4.5;
-    stroke-linecap: round;
-    stroke-dasharray: 0.001 1;
-  }
-
-  .home-topology__provider {
-    color: var(--muted-foreground);
-    font-size: 11px;
-    line-height: 15px;
-    font-weight: 500;
-    text-shadow: 0 0 3px var(--background);
   }
 
   .home-agent::before {
@@ -401,51 +338,7 @@ For commercial licensing, please contact support@quantumnous.com
   }
 }
 
-@keyframes home-cluster-drift {
-  to {
-    transform: translate(var(--drift-x), var(--drift-y));
-  }
-}
-
-@keyframes home-cluster-fade {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  45%,
-  55% {
-    opacity: 0.85;
-  }
-}
-
-@keyframes home-route-travel {
-  0% {
-    opacity: 0;
-    stroke-dashoffset: 0;
-  }
-  12%,
-  40% {
-    opacity: 1;
-  }
-  55%,
-  100% {
-    opacity: 0;
-    stroke-dashoffset: -1;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .home-topology__cluster {
-    animation:
-      home-cluster-drift var(--travel) ease-in-out var(--phase) infinite
-        alternate,
-      home-cluster-fade var(--fade) ease-in-out var(--phase) infinite;
-  }
-
-  .home-topology__packet {
-    animation: home-route-travel var(--travel) linear var(--phase) infinite;
-  }
-
   .pixel-drone {
     animation: pixel-drone-drift 16s ease-in-out infinite alternate;
   }

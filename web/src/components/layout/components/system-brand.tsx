@@ -60,7 +60,7 @@ export function SystemBrand(props: SystemBrandProps) {
         to='/'
         aria-label={t('Go to home')}
         className={cn(
-          'text-foreground inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium transition-colors outline-none select-none',
+          'text-foreground inline-flex h-9 max-w-full min-w-0 items-center gap-2 rounded-lg px-1 text-sm font-medium transition-colors outline-none select-none',
           'hover:bg-accent focus-visible:ring-ring/40 focus-visible:ring-2'
         )}
       >
@@ -71,7 +71,7 @@ export function SystemBrand(props: SystemBrandProps) {
             className='size-full rounded-md object-contain'
           />
         </div>
-        <span className='max-w-[12rem] truncate font-semibold tracking-tight'>
+        <span className='max-w-[12rem] truncate font-semibold tracking-tight max-[460px]:hidden'>
           {name}
         </span>
       </Link>
@@ -86,14 +86,14 @@ export function SystemBrand(props: SystemBrandProps) {
           className='hover:text-sidebar-foreground active:text-sidebar-foreground h-10 hover:bg-transparent active:bg-transparent'
           render={<Link to='/' aria-label={t('Go to home')} />}
         >
-          <div className='flex aspect-square size-7 shrink-0 items-center justify-center overflow-hidden rounded-lg'>
+          <div className='flex aspect-square size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg'>
             <MouliBrandLogo
               src={logo}
               alt={name}
               className='size-full rounded-lg object-contain'
             />
           </div>
-          <span className='text-foreground truncate text-base font-semibold tracking-tight group-data-[collapsible=icon]:hidden'>
+          <span className='text-foreground truncate text-[17px] font-bold tracking-tight group-data-[collapsible=icon]:hidden'>
             {name}
           </span>
         </SidebarMenuButton>

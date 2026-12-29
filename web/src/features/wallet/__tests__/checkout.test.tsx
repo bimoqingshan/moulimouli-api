@@ -35,6 +35,7 @@ import {
 } from '@/stores/system-config-store'
 
 import { Wallet } from '..'
+import { CreemProductsSection } from '../components/creem-products-section'
 
 const info = {
   enable_online_topup: true,
@@ -132,6 +133,7 @@ it('lets the user reload the balance instead of showing zero after a failed look
   renderWallet('/api/user/self')
   await screen.findByText('9.98')
   expect(screen.queryByText('Current Balance')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Order History' })).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('Current Balance')).toBeVisible()
 })
@@ -398,4 +400,51 @@ it('renders product quota transfer card in CNY yuan in CNY mode', async () => {
   await user.click(screen.getByRole('button', { name: 'Transfer now' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog).toHaveTextContent('Transfer ¥10.00')
+})
+
+it('offers a direct link to the recharge form without advertising unavailable subscriptions', async () => {
+  renderWallet()
+  const recharge = await screen.findByRole('link', { name: 'Recharge' })
+  expect(recharge).toHaveAttribute('href', '#wallet-add-funds')
+  expect(screen.getByRole('region', { name: 'Recharge' })).toContainElement(
+    await screen.findByRole('spinbutton')
+  )
+  expect(screen.queryByRole('link', { name: 'Subscription Plans' })).toBeNull()
+  expect(screen.getByRole('group', { name: 'Amount' })).toHaveClass(
+    'grid-cols-2'
+  )
+  expect(
+    screen.getByRole('group', { name: 'Payment Method' })
+  ).toContainElement(screen.getByRole('button', { name: 'Alipay' }))
+  expect(
+    screen.getByRole('textbox', { name: 'Your Referral Link' })
+  ).toHaveAttribute('readonly')
+})
+
+it('opens only the chosen fixed-amount product using the keyboard', async () => {
+  const user = userEvent.setup()
+  const choose = vi.fn()
+  const products = [
+    {
+      productId: 'one',
+      name: 'Starter',
+      price: 1.5,
+      quota: 10,
+      currency: 'EUR' as const,
+    },
+    {
+      productId: 'two',
+      name: 'Developer',
+      price: 10,
+      quota: 100,
+      currency: 'USD' as const,
+    },
+  ]
+  render(<CreemProductsSection products={products} onProductSelect={choose} />)
+  await user.tab()
+  expect(screen.getByRole('button', { name: /Starter/ })).toHaveFocus()
+  await user.tab()
+  await user.keyboard('{Enter}')
+  expect(choose).toHaveBeenCalledWith(products[1])
+  expect(choose).toHaveBeenCalledOnce()
 })

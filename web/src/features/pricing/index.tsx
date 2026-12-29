@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
+import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -24,40 +24,41 @@ import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { Button } from '@/components/ui/button'
-import {
-  formatUptimePct,
-  getSuccessRateDotClass,
-  getSuccessRateTextClass,
-} from '@/features/performance-metrics/lib/format'
+import { ComboboxInput } from '@/components/ui/combobox-input'
+import { useStatus } from '@/hooks/use-status'
+import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
+import { isApiKeyLinkEnabled } from '@/lib/nav-modules'
 
 import {
   LoadingSkeleton,
   EmptyState,
-  SearchBar,
   PricingSidebar,
   PricingTable,
   PricingToolbar,
   ModelDetailsDrawer,
 } from './components'
+import { CatalogHeader } from './components/catalog-header'
 import { ModelRoutes } from './components/ModelRoutes'
 import { EXCLUDED_GROUPS, VIEW_MODES, FILTER_ALL } from './constants'
 import { useDiscovery } from './hooks/use-discovery'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
 import {
-  CATEGORY_ORDER,
   modelFamily,
   modelResolutions,
   getModelCategory,
   type ModelCategory,
 } from './lib/model-category'
+import { routeFamilies, matchingFamilies } from './lib/route-families'
 
 export function Pricing() {
-  const { t } = useTranslation()
-  const [selectedModelName, setSelectedModelName] = useState<string | null>(
-    null
-  )
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const { status } = useStatus()
+  const router = useRouter()
+  const navigate = useNavigate({ from: '/pricing/' })
+  const { model: selectedModelName } = useSearch({ from: '/pricing/' })
 
   const {
     models,
@@ -103,16 +104,15 @@ export function Pricing() {
     clearSearch,
   } = useFilters(models || [], modelOrder)
 
-  const discovery = useDiscovery(matches, groupFilter)
-  const overallSuccessRate = discovery.perfSummary?.summary?.success_rate
-  const hasOverallSuccessRate =
-    overallSuccessRate != null &&
-    Number.isFinite(overallSuccessRate) &&
-    overallSuccessRate >= 0 &&
-    overallSuccessRate <= 100
+  const discovery = useDiscovery(matches, groupFilter, models)
   const [category, setCategory] = useState<ModelCategory>()
+  const catalog = useMemo(() => routeFamilies(models), [models])
+  const displayedModels = [
+    ...matchingFamilies(discovery.results, catalog).keys(),
+  ]
+  const modelCount = catalog.length
   const counts = new Map<ModelCategory, number>()
-  for (const model of discovery.results) {
+  for (const model of displayedModels) {
     const kind = getModelCategory(model)
     counts.set(kind, (counts.get(kind) ?? 0) + 1)
   }
@@ -133,6 +133,8 @@ export function Pricing() {
       (family === FILTER_ALL || modelFamily(name) === family) &&
       (resolution === FILTER_ALL || modelResolutions(name).includes(resolution))
   )
+  const filteredFamilies = matchingFamilies(filteredModels, catalog)
+  const filteredCount = filteredFamilies.size
   const extraCount =
     Number(!!category) +
     Number(family !== FILTER_ALL) +
@@ -142,9 +144,35 @@ export function Pricing() {
     setFamily(FILTER_ALL)
     setResolution(FILTER_ALL)
   }
-  const handleModelClick = useCallback((modelName: string) => {
-    setSelectedModelName(modelName)
-  }, [])
+  const handleModelClick = useCallback(
+    (model: string) => {
+      void navigate({
+        to: '/pricing',
+        search: (prev) => ({ ...prev, model }),
+        state: { pricingDrawer: true },
+        resetScroll: false,
+      })
+    },
+    [navigate]
+  )
+
+  function closeModelDetails() {
+    // Only pop an entry that was opened from this list. A shared URL can be
+    // the first visit or come from another page, such as the home page.
+    if (
+      router.state.location.state.pricingDrawer &&
+      router.history.canGoBack()
+    ) {
+      router.history.back()
+      return
+    }
+    void navigate({
+      to: '/pricing',
+      search: (prev) => ({ ...prev, model: undefined }),
+      replace: true,
+      resetScroll: false,
+    })
+  }
 
   const selectedModel = useMemo(
     () =>
@@ -173,7 +201,7 @@ export function Pricing() {
 
   const renderPricingContent = () => {
     if (discovery.query?.isLoading) {
-      return <LoadingSkeleton viewMode={viewMode} />
+      return <LoadingSkeleton viewMode={viewMode} resultsOnly />
     }
     if (discovery.query?.isError) {
       return <ErrorState onRetry={() => void discovery.query?.refetch()} />
@@ -193,11 +221,15 @@ export function Pricing() {
     if (viewMode === VIEW_MODES.CARD) {
       return (
         <ModelRoutes
+          showRouting={isApiKeyLinkEnabled(status)}
           favorites={discovery.favorites}
           onFavorite={discovery.toggle}
           models={filteredModels}
+          catalog={models}
           onDetails={handleModelClick}
           perfByModel={discovery.perfByModel}
+          metrics={discovery.metrics.data}
+          metricState={discovery.metricState}
           options={{
             priceRate,
             usdExchangeRate,
@@ -211,13 +243,18 @@ export function Pricing() {
 
     return (
       <PricingTable
-        models={filteredModels}
+        showRouting={isApiKeyLinkEnabled(status)}
+        models={Array.from(filteredFamilies, ([family, match]) => ({
+          ...match,
+          route_root: family.model_name,
+        }))}
         priceRate={priceRate}
         usdExchangeRate={usdExchangeRate}
         tokenUnit={tokenUnit}
         showRechargePrice={showRechargePrice}
         selectedGroup={groupFilter}
         perfByModel={discovery.perfByModel}
+        metricState={discovery.metricState}
         onModelClick={handleModelClick}
       />
     )
@@ -226,189 +263,118 @@ export function Pricing() {
   if (isLoading) {
     return (
       <PublicLayout showMainContainer={false}>
-        <div className='mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
+        <div className='mx-auto w-full max-w-7xl px-5 pt-24 pb-12 sm:px-8 sm:pt-28'>
           <LoadingSkeleton viewMode={viewMode} />
         </div>
       </PublicLayout>
     )
   }
 
+  const filterProps = {
+    quotaTypeFilter,
+    endpointTypeFilter,
+    vendorFilter,
+    groupFilter,
+    tagFilter,
+    onQuotaTypeChange: setQuotaTypeFilter,
+    onEndpointTypeChange: setEndpointTypeFilter,
+    onVendorChange: setVendorFilter,
+    onGroupChange: setGroupFilter,
+    onTagChange: setTagFilter,
+    vendors,
+    groups: availableGroups,
+    groupRatios: groupRatio,
+    tags: availableTags,
+    models: catalog,
+    hasActiveFilters:
+      hasActiveFilters ||
+      extraCount > 0 ||
+      discovery.mode !== 'all' ||
+      Boolean(searchInput),
+    onClearFilters: handleClearAll,
+    variantFilters: (
+      <>
+        {(families.size > 1 || family !== FILTER_ALL) && (
+          <ComboboxInput
+            openOnFocus={false}
+            aria-label={t('Model families')}
+            placeholder={t('Model families')}
+            options={[
+              { value: FILTER_ALL, label: t('All families') },
+              ...Array.from(families, ([key, count]) => ({
+                value: key,
+                label: key,
+                description: formatNumber(count, locale),
+              })),
+            ]}
+            value={family}
+            onValueChange={setFamily}
+          />
+        )}
+        {(resolutions.size > 0 || resolution !== FILTER_ALL) && (
+          <ComboboxInput
+            openOnFocus={false}
+            aria-label={t('Resolution')}
+            placeholder={t('Resolution')}
+            options={[
+              { value: FILTER_ALL, label: t('All resolutions') },
+              ...Array.from(resolutions, (size) => ({
+                value: size,
+                label: size,
+              })),
+            ]}
+            value={resolution}
+            onValueChange={setResolution}
+          />
+        )}
+      </>
+    ),
+  }
+
   return (
     <PublicLayout showMainContainer={false}>
-      <div className='relative'>
-        <PageTransition className='relative mx-auto w-full max-w-[1320px] space-y-5 px-4 pt-24 pb-12 sm:px-6 xl:px-8'>
-          <header className='flex flex-wrap items-end justify-between gap-4 pb-2'>
-            <div className='space-y-2.5'>
-              <h1 className='display-heading text-3xl font-semibold tracking-tight sm:text-4xl'>
-                {t('Model Square')}
-              </h1>
-              <p className='text-muted-foreground max-w-2xl text-sm'>
-                {t('Browse model families and compare prices across routes.')}
-              </p>
-            </div>
-            <div className='flex flex-wrap items-center gap-2.5'>
-              {models.length > 0 && !error && (
-                <div className='border-border/80 bg-card inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-mono text-xs'>
-                  <span
-                    aria-hidden='true'
-                    className={
-                      hasOverallSuccessRate
-                        ? `${getSuccessRateDotClass(overallSuccessRate)} size-2 rounded-full`
-                        : 'bg-success size-2 rounded-full'
-                    }
-                  />
-                  <span className='tabular-nums'>
-                    <strong className='text-foreground font-semibold'>
-                      {formatNumber(models.length)}
-                    </strong>{' '}
-                    <span className='text-muted-foreground'>{t('models')}</span>
-                  </span>
-                  {vendors.length > 0 && (
-                    <>
-                      <span className='text-border'>·</span>
-                      <span className='tabular-nums'>
-                        <strong className='text-foreground font-semibold'>
-                          {formatNumber(vendors.length)}
-                        </strong>{' '}
-                        <span className='text-muted-foreground'>
-                          {t('Connected providers')}
-                        </span>
-                      </span>
-                    </>
-                  )}
-                  {hasOverallSuccessRate && (
-                    <>
-                      <span className='text-border'>·</span>
-                      <span className='tabular-nums'>
-                        <strong
-                          className={`font-semibold ${getSuccessRateTextClass(overallSuccessRate)}`}
-                        >
-                          {formatUptimePct(overallSuccessRate)}
-                        </strong>{' '}
-                        <span className='text-muted-foreground'>
-                          {t('24h success rate')}
-                        </span>
-                      </span>
-                    </>
-                  )}
-                </div>
-              )}
-              <Button
-                variant='outline'
-                size='sm'
-                className='h-9 rounded-full px-4'
-                render={<Link to='/docs' />}
-              >
-                {t('Docs')}
-              </Button>
-              <Button
-                size='sm'
-                className='h-9 rounded-full px-4'
-                render={<Link to='/smart-routing' />}
-              >
-                {t('Smart Routing')}
-              </Button>
-            </div>
-          </header>
-          <div className='space-y-4'>
-            <SearchBar
-              className='text-foreground w-full'
-              value={searchInput}
-              onChange={setSearchInput}
-              onClear={clearSearch}
-              placeholder={t(
-                'Search model name, provider, endpoint, or tag...'
-              )}
-            />
-
-            <div className='flex flex-wrap items-center justify-between gap-3'>
-              <div className='flex flex-wrap items-center gap-1.5'>
-                <Button
-                  size='sm'
-                  aria-pressed={!category}
-                  className='rounded-full px-3.5'
-                  variant={category ? 'ghost' : 'secondary'}
-                  onClick={() => chooseCategory()}
-                >
-                  {t('All')}
-                  <span className='text-muted-foreground ms-1 font-mono text-[11px] tabular-nums'>
-                    {formatNumber(discovery.results.length)}
-                  </span>
-                </Button>
-                {CATEGORY_ORDER.filter(
-                  (k) => counts.has(k) || k === category
-                ).map((k) => (
-                  <Button
-                    key={k}
-                    size='sm'
-                    aria-pressed={category === k}
-                    className='rounded-full px-3.5'
-                    variant={category === k ? 'secondary' : 'ghost'}
-                    onClick={() => chooseCategory(k)}
-                  >
-                    {t(k)}
-                    <span className='text-muted-foreground ms-1 font-mono text-[11px] tabular-nums'>
-                      {formatNumber(counts.get(k) ?? 0)}
-                    </span>
-                  </Button>
-                ))}
-              </div>
-
-              <div className='flex flex-wrap items-center gap-1.5'>
-                {discovery.choices.map(([value, label]) => (
-                  <Button
-                    key={value}
-                    size='sm'
-                    aria-pressed={value === discovery.mode}
-                    className='rounded-full px-3 text-xs'
-                    variant={value === discovery.mode ? 'default' : 'outline'}
-                    onClick={() => {
-                      chooseCategory()
-                      discovery.setMode(value)
-                    }}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            {['value', 'drops'].includes(discovery.mode) && (
-              <p className='text-muted-foreground text-xs'>
-                {t('Per chat: 1,000 input + 500 output tokens')}
-              </p>
-            )}
-          </div>
-
+      <main className='relative'>
+        <PageTransition className='relative mx-auto flex w-full max-w-7xl flex-col gap-5 px-5 pt-24 pb-12 sm:gap-6 sm:px-8 sm:pt-28'>
+          <CatalogHeader
+            modelCount={modelCount}
+            providerCount={vendors.length}
+            successRate={discovery.perfSummary?.summary?.success_rate}
+            search={{
+              value: searchInput,
+              onChange: setSearchInput,
+              onClear: clearSearch,
+            }}
+            resultCount={displayedModels.length}
+            counts={counts}
+            category={category}
+            onCategoryChange={chooseCategory}
+            mode={discovery.mode}
+            choices={discovery.choices}
+            onModeChange={(value) => {
+              chooseCategory()
+              discovery.setMode(value)
+            }}
+          />
           {error && <ErrorState onRetry={() => void refetch()} />}
-
-          <div className='grid grid-cols-1 gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:items-start'>
-            <div className='hidden lg:sticky lg:top-20 lg:block'>
-              <PricingSidebar
-                quotaTypeFilter={quotaTypeFilter}
-                endpointTypeFilter={endpointTypeFilter}
-                vendorFilter={vendorFilter}
-                groupFilter={groupFilter}
-                tagFilter={tagFilter}
-                onQuotaTypeChange={setQuotaTypeFilter}
-                onEndpointTypeChange={setEndpointTypeFilter}
-                onVendorChange={setVendorFilter}
-                onGroupChange={setGroupFilter}
-                onTagChange={setTagFilter}
-                vendors={vendors || []}
-                groups={availableGroups}
-                groupRatios={groupRatio}
-                tags={availableTags}
-                models={models || []}
-                hasActiveFilters={hasActiveFilters || extraCount > 0}
-                onClearFilters={handleClearAll}
-              />
+          {selectedModelName && !selectedModel && !error && (
+            <div
+              role='status'
+              className='bg-muted flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm'
+            >
+              {t('Model not found')}
+              <Button variant='outline' onClick={closeModelDetails}>
+                {t('Back to Models')}
+              </Button>
             </div>
-
-            <main className='min-w-0 space-y-4'>
+          )}
+          <div className='grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start'>
+            <div className='hover-scrollbar hidden lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto'>
+              <PricingSidebar {...filterProps} />
+            </div>
+            <div className='flex min-w-0 flex-col gap-3'>
               <PricingToolbar
-                filteredCount={filteredModels.length}
-                totalCount={models?.length}
+                filteredCount={filteredCount}
+                totalCount={modelCount}
                 sortBy={sortBy}
                 onSortChange={setSortBy}
                 tokenUnit={tokenUnit}
@@ -417,90 +383,35 @@ export function Pricing() {
                 onRechargePriceChange={setShowRechargePrice}
                 viewMode={viewMode}
                 onViewModeChange={setViewMode}
-                quotaTypeFilter={quotaTypeFilter}
-                endpointTypeFilter={endpointTypeFilter}
-                vendorFilter={vendorFilter}
-                groupFilter={groupFilter}
-                tagFilter={tagFilter}
-                onQuotaTypeChange={setQuotaTypeFilter}
-                onEndpointTypeChange={setEndpointTypeFilter}
-                onVendorChange={setVendorFilter}
-                onGroupChange={setGroupFilter}
-                onTagChange={setTagFilter}
-                vendors={vendors || []}
-                groups={availableGroups}
-                groupRatios={groupRatio}
-                tags={availableTags}
-                models={models || []}
-                hasActiveFilters={hasActiveFilters || extraCount > 0}
+                {...filterProps}
                 activeFilterCount={activeFilterCount + extraCount}
-                onClearFilters={handleClearAll}
               />
-
-              {(families.size > 1 ||
-                resolutions.size > 0 ||
-                family !== FILTER_ALL ||
-                resolution !== FILTER_ALL) && (
-                <div className='flex flex-wrap items-center gap-x-4 gap-y-2 pb-1'>
-                  {families.size > 1 && (
-                    <div className='hover-scrollbar flex items-center gap-1 overflow-x-auto'>
-                      <span className='text-muted-foreground me-1 shrink-0 text-xs'>
-                        {t('Model families')}
-                      </span>
-                      {[
-                        [FILTER_ALL, t('All')],
-                        ...[...families].map(([key, count]) => [
-                          key,
-                          `${key} · ${formatNumber(count)}`,
-                        ]),
-                      ].map(([value, label]) => (
-                        <Button
-                          key={value}
-                          size='sm'
-                          className='h-7 rounded-full px-2.5 text-xs'
-                          variant={family === value ? 'secondary' : 'ghost'}
-                          aria-pressed={family === value}
-                          onClick={() => setFamily(value)}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                  {(resolutions.size > 0 || resolution !== FILTER_ALL) && (
-                    <div className='hover-scrollbar flex items-center gap-1 overflow-x-auto'>
-                      <span className='text-muted-foreground me-1 shrink-0 text-xs'>
-                        {t('Resolution')}
-                      </span>
-                      {[
-                        [FILTER_ALL, t('All')],
-                        ...[...resolutions].map((size) => [size, size]),
-                      ].map(([value, label]) => (
-                        <Button
-                          key={value}
-                          size='sm'
-                          className='h-7 rounded-full px-2.5 text-xs'
-                          variant={resolution === value ? 'secondary' : 'ghost'}
-                          aria-pressed={resolution === value}
-                          onClick={() => setResolution(value)}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
+              {!error &&
+                discovery.metrics.isError &&
+                !discovery.query?.isError && (
+                  <div
+                    role='alert'
+                    className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm'
+                  >
+                    {t('Metrics unavailable')}
+                    <Button
+                      variant='outline'
+                      size='sm'
+                      onClick={() => void discovery.metrics.refetch()}
+                    >
+                      {t('Retry')}
+                    </Button>
+                  </div>
+                )}
               {!error && renderPricingContent()}
-            </main>
+            </div>
           </div>
 
           {selectedModel && (
             <ModelDetailsDrawer
               open={Boolean(selectedModel)}
               onOpenChange={(open) => {
-                if (!open) setSelectedModelName(null)
+                if (!open) closeModelDetails()
               }}
               model={selectedModel}
               groupRatio={groupRatio || {}}
@@ -519,7 +430,7 @@ export function Pricing() {
             />
           )}
         </PageTransition>
-      </div>
+      </main>
     </PublicLayout>
   )
 }

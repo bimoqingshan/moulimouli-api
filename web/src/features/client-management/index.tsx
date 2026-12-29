@@ -32,47 +32,58 @@ export function ClientManagement() {
   const { t } = useTranslation()
 
   return (
-    <Main className='space-y-6'>
-      <div>
-        <h1 className='text-2xl font-semibold tracking-tight'>
-          {t('Client Management')}
-        </h1>
-        <p className='text-muted-foreground mt-1 text-sm'>
-          {t(
-            'Manage desktop model delivery, product pages, hosted abilities, and live announcements.'
-          )}
-        </p>
+    <Main className='min-w-0'>
+      <div className='min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 sm:px-7 sm:py-6'>
+        <div className='@container/client mx-auto w-full max-w-7xl space-y-6'>
+          <div>
+            <h1 className='console-page-title text-2xl font-semibold tracking-tight sm:text-[1.75rem]'>
+              {t('Client Management')}
+            </h1>
+            <p className='text-muted-foreground mt-1 text-sm'>
+              {t(
+                'Manage desktop model delivery, product pages, hosted abilities, and live announcements.'
+              )}
+            </p>
+          </div>
+
+          <Tabs defaultValue='models' className='min-w-0 gap-5'>
+            <TabsList
+              aria-label={t('Client Management')}
+              className='grid w-full grid-cols-2 items-stretch gap-1 group-data-horizontal/tabs:h-auto @lg/client:grid-cols-3 @5xl/client:grid-cols-6 [&_[role=tab]]:h-auto [&_[role=tab]]:min-h-9 [&_[role=tab]]:min-w-0 [&_[role=tab]]:px-3 [&_[role=tab]]:py-1.5 [&_[role=tab]]:wrap-anywhere [&_[role=tab]]:whitespace-normal'
+            >
+              <TabsTrigger value='models'>{t('Desktop Models')}</TabsTrigger>
+              <TabsTrigger value='products'>
+                {t('Products & Downloads')}
+              </TabsTrigger>
+              <TabsTrigger value='oidc'>{t('OIDC SSO')}</TabsTrigger>
+              <TabsTrigger value='transfers'>{t('Quota Transfer')}</TabsTrigger>
+              <TabsTrigger value='abilities'>{t('Ability Market')}</TabsTrigger>
+              <TabsTrigger value='announcements'>
+                {t('Announcements')}
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value='models'>
+              <ModelCatalogTab />
+            </TabsContent>
+            <TabsContent value='products'>
+              <ProductsConfigTab />
+            </TabsContent>
+            <TabsContent value='oidc'>
+              <OidcConfigTab />
+            </TabsContent>
+            <TabsContent value='transfers'>
+              <TransferConfigTab />
+            </TabsContent>
+            <TabsContent value='abilities'>
+              <AbilitiesTab />
+            </TabsContent>
+            <TabsContent value='announcements'>
+              <AnnouncementsTab />
+            </TabsContent>
+          </Tabs>
+        </div>
       </div>
-
-      <Tabs defaultValue='models' className='space-y-4'>
-        <TabsList className='flex flex-wrap'>
-          <TabsTrigger value='models'>{t('Desktop Models')}</TabsTrigger>
-          <TabsTrigger value='products'>{t('Products & Downloads')}</TabsTrigger>
-          <TabsTrigger value='oidc'>{t('OIDC SSO')}</TabsTrigger>
-          <TabsTrigger value='transfers'>{t('Quota Transfer')}</TabsTrigger>
-          <TabsTrigger value='abilities'>{t('Ability Market')}</TabsTrigger>
-          <TabsTrigger value='announcements'>{t('Announcements')}</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value='models'>
-          <ModelCatalogTab />
-        </TabsContent>
-        <TabsContent value='products'>
-          <ProductsConfigTab />
-        </TabsContent>
-        <TabsContent value='oidc'>
-          <OidcConfigTab />
-        </TabsContent>
-        <TabsContent value='transfers'>
-          <TransferConfigTab />
-        </TabsContent>
-        <TabsContent value='abilities'>
-          <AbilitiesTab />
-        </TabsContent>
-        <TabsContent value='announcements'>
-          <AnnouncementsTab />
-        </TabsContent>
-      </Tabs>
     </Main>
   )
 }

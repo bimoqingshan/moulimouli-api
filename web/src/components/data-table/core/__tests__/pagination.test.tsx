@@ -63,5 +63,19 @@ it('shows a valid empty page with navigation disabled', () => {
 })
 it('keeps page size selection available in the default layout', () => {
   render(<Fixture />)
-  expect(screen.getByRole('combobox')).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'Rows per page' })).toBeVisible()
+})
+
+it('indicates the active page and keeps the compact counter in sync', async () => {
+  const user = userEvent.setup()
+  render(<Fixture />)
+  const next = screen.getByRole('button', { name: 'Go to page 2' })
+  expect(screen.getByRole('button', { name: 'Go to page 1' })).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
+  await user.click(next)
+  expect(next).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByText('2 / 2')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDisabled()
 })

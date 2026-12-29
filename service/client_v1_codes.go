@@ -16,6 +16,7 @@ import (
 const (
 	ClientV1PKCECodeTTL       = 60 * time.Second
 	ClientV1HandoffTokenTTL   = 120 * time.Second
+	ClientV1SSETicketTTL      = 30 * time.Second
 	clientV1CodeStoreMaxItems = 10000
 )
 
@@ -63,21 +64,31 @@ type ClientV1HandoffToken struct {
 	ExpiresAt time.Time
 }
 
-// ClientV1CodeStore holds bounded single-use PKCE and web-handoff codes.
+// ClientV1SSETicket stores a single-use short-lived ticket for authenticating
+// /api/v1/events/stream without exposing a long-lived JWT in the URL query string.
+type ClientV1SSETicket struct {
+	Ticket    string
+	UserID    int
+	ExpiresAt time.Time
+}
+
+// ClientV1CodeStore holds bounded single-use PKCE, web-handoff, and SSE ticket codes.
 type ClientV1CodeStore struct {
-	mu       sync.Mutex
-	pkce     map[string]*ClientV1PKCECode
-	handoff  map[string]*ClientV1HandoffToken
-	nowFunc  func() time.Time
-	maxItems int
+	mu         sync.Mutex
+	pkce       map[string]*ClientV1PKCECode
+	handoff    map[string]*ClientV1HandoffToken
+	sseTickets map[string]*ClientV1SSETicket
+	nowFunc    func() time.Time
+	maxItems   int
 }
 
 func NewClientV1CodeStore() *ClientV1CodeStore {
 	return &ClientV1CodeStore{
-		pkce:     make(map[string]*ClientV1PKCECode),
-		handoff:  make(map[string]*ClientV1HandoffToken),
-		nowFunc:  time.Now,
-		maxItems: clientV1CodeStoreMaxItems,
+		pkce:       make(map[string]*ClientV1PKCECode),
+		handoff:    make(map[string]*ClientV1HandoffToken),
+		sseTickets: make(map[string]*ClientV1SSETicket),
+		nowFunc:    time.Now,
+		maxItems:   clientV1CodeStoreMaxItems,
 	}
 }
 
@@ -107,6 +118,11 @@ func (s *ClientV1CodeStore) pruneLocked(now time.Time) {
 	for k, v := range s.handoff {
 		if now.After(v.ExpiresAt) {
 			delete(s.handoff, k)
+		}
+	}
+	for k, v := range s.sseTickets {
+		if now.After(v.ExpiresAt) {
+			delete(s.sseTickets, k)
 		}
 	}
 }
@@ -204,6 +220,148 @@ func (s *ClientV1CodeStore) ConsumeWebHandoffToken(token string) (*ClientV1Hando
 		return nil, ErrClientV1CodeExpired
 	}
 	return entry, nil
+}
+
+// IssueSSETicket issues a single-use SSE connection ticket with a 30s TTL.
+func (s *ClientV1CodeStore) IssueSSETicket(userID int) (string, error) {
+	if userID <= 0 {
+		return "", ErrClientV1CodeInvalid
+	}
+	ticket, err := generateClientV1OpaqueToken()
+	if err != nil {
+		return "", err
+	}
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(now)
+	if s.sseTickets == nil {
+		s.sseTickets = make(map[string]*ClientV1SSETicket)
+	}
+	if len(s.sseTickets) >= s.maxItems {
+		return "", errors.New("SSE ticket store is full")
+	}
+	s.sseTickets[ticket] = &ClientV1SSETicket{
+		Ticket:    ticket,
+		UserID:    userID,
+		ExpiresAt: now.Add(ClientV1SSETicketTTL),
+	}
+	return ticket, nil
+}
+
+// ConsumeSSETicket atomically consumes a single-use SSE connection ticket.
+func (s *ClientV1CodeStore) ConsumeSSETicket(ticket string) (int, error) {
+	trimmed := strings.TrimSpace(ticket)
+	if trimmed == "" {
+		return 0, ErrClientV1CodeInvalid
+	}
+	now := s.now()
+	s.mu.Lock()
+	entry, ok := s.sseTickets[trimmed]
+	if ok {
+		delete(s.sseTickets, trimmed)
+	}
+	s.mu.Unlock()
+	if !ok {
+		return 0, ErrClientV1CodeInvalid
+	}
+	if now.After(entry.ExpiresAt) {
+		return 0, ErrClientV1CodeExpired
+	}
+	return entry.UserID, nil
+}
+
+const (
+	clientV1LoginMaxFailures  = 5
+	clientV1LoginLockWindow   = 15 * time.Minute
+	clientV1LoginGuardMaxKeys = 20000
+)
+
+type clientV1LoginFailure struct {
+	count   int
+	resetAt time.Time
+}
+
+// ClientV1LoginGuard tracks recent failed password attempts per username and
+// IP+username pair to mitigate brute-force attacks on /api/v1/auth/login.
+type ClientV1LoginGuard struct {
+	mu       sync.Mutex
+	failures map[string]*clientV1LoginFailure
+	nowFunc  func() time.Time
+}
+
+func NewClientV1LoginGuard() *ClientV1LoginGuard {
+	return &ClientV1LoginGuard{
+		failures: make(map[string]*clientV1LoginFailure),
+		nowFunc:  time.Now,
+	}
+}
+
+var DefaultClientV1LoginGuard = NewClientV1LoginGuard()
+
+func (g *ClientV1LoginGuard) now() time.Time {
+	if g.nowFunc != nil {
+		return g.nowFunc()
+	}
+	return time.Now()
+}
+
+func (g *ClientV1LoginGuard) pruneLocked(now time.Time) {
+	for k, v := range g.failures {
+		if now.After(v.resetAt) {
+			delete(g.failures, k)
+		}
+	}
+}
+
+func clientV1LoginGuardKeys(username, ip string) (string, string) {
+	u := strings.ToLower(strings.TrimSpace(username))
+	return u, strings.TrimSpace(ip) + "|" + u
+}
+
+func (g *ClientV1LoginGuard) Allow(username, ip string) bool {
+	uKey, ipKey := clientV1LoginGuardKeys(username, ip)
+	now := g.now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.pruneLocked(now)
+	if f := g.failures[uKey]; f != nil && f.count >= clientV1LoginMaxFailures {
+		return false
+	}
+	if f := g.failures[ipKey]; f != nil && f.count >= clientV1LoginMaxFailures {
+		return false
+	}
+	return true
+}
+
+func (g *ClientV1LoginGuard) RecordFailure(username, ip string) {
+	uKey, ipKey := clientV1LoginGuardKeys(username, ip)
+	now := g.now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.pruneLocked(now)
+	if len(g.failures) >= clientV1LoginGuardMaxKeys {
+		clear(g.failures)
+	}
+	for _, key := range []string{uKey, ipKey} {
+		entry := g.failures[key]
+		if entry == nil || now.After(entry.resetAt) {
+			g.failures[key] = &clientV1LoginFailure{
+				count:   1,
+				resetAt: now.Add(clientV1LoginLockWindow),
+			}
+		} else {
+			entry.count++
+		}
+	}
+}
+
+func (g *ClientV1LoginGuard) Reset(username, ip string) {
+	uKey, ipKey := clientV1LoginGuardKeys(username, ip)
+	g.mu.Lock()
+	delete(g.failures, uKey)
+	delete(g.failures, ipKey)
+	g.mu.Unlock()
 }
 
 // ValidateClientV1RedirectURI strictly allows only the desktop custom scheme

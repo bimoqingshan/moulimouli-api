@@ -3,6 +3,8 @@ package controller
 import (
 	"net/http"
 	"net/url"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -18,15 +21,17 @@ func resolveClientV1OIDCIssuer(c *gin.Context) string {
 	if cfg.Issuer != "" {
 		return cfg.Issuer
 	}
+	if configured := strings.TrimRight(strings.TrimSpace(os.Getenv("CLIENT_V1_PUBLIC_BASE_URL")), "/"); configured != "" {
+		return configured
+	}
+	if serverAddr := strings.TrimRight(strings.TrimSpace(system_setting.ServerAddress), "/"); serverAddr != "" {
+		return serverAddr
+	}
 	scheme := "http"
 	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
 		scheme = "https"
 	}
-	host := strings.TrimSpace(c.GetHeader("X-Forwarded-Host"))
-	if host == "" {
-		host = c.Request.Host
-	}
-	return scheme + "://" + host
+	return scheme + "://" + c.Request.Host
 }
 
 func setOIDCNoStore(c *gin.Context) {
@@ -297,26 +302,29 @@ func ClientV1OIDCToken(c *gin.Context) {
 
 	now := time.Now().UTC()
 	issuer := resolveClientV1OIDCIssuer(c)
-	displayName := strings.TrimSpace(user.DisplayName)
-	if displayName == "" {
-		displayName = user.Username
-	}
+	scopes := strings.Fields(entry.Scope)
 	claims := map[string]any{
-		"iss":                issuer,
-		"sub":                strconv.Itoa(user.Id),
-		"aud":                cl.ClientID,
-		"azp":                cl.ClientID,
-		"iat":                now.Unix(),
-		"exp":                now.Add(service.ClientV1OIDCIDTokenTTL).Unix(),
-		"preferred_username": user.Username,
-		"name":               displayName,
+		"iss": issuer,
+		"sub": strconv.Itoa(user.Id),
+		"aud": cl.ClientID,
+		"azp": cl.ClientID,
+		"iat": now.Unix(),
+		"exp": now.Add(service.ClientV1OIDCIDTokenTTL).Unix(),
 	}
 	if entry.Nonce != "" {
 		claims["nonce"] = entry.Nonce
 	}
-	if user.Email != "" {
+	if slices.Contains(scopes, "profile") {
+		displayName := strings.TrimSpace(user.DisplayName)
+		if displayName == "" {
+			displayName = user.Username
+		}
+		claims["preferred_username"] = user.Username
+		claims["name"] = displayName
+	}
+	if slices.Contains(scopes, "email") && user.Email != "" {
 		claims["email"] = user.Email
-		claims["email_verified"] = true
+		claims["email_verified"] = model.EnsureEmailAvailable(user.Email, user.Id) == nil
 	}
 
 	idToken, err := service.SignClientV1IDToken(claims)
@@ -358,18 +366,21 @@ func ClientV1OIDCUserInfo(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_token"})
 		return
 	}
-	displayName := strings.TrimSpace(user.DisplayName)
-	if displayName == "" {
-		displayName = user.Username
-	}
+	scopes := strings.Fields(entry.Scope)
 	resp := gin.H{
-		"sub":                strconv.Itoa(user.Id),
-		"preferred_username": user.Username,
-		"name":               displayName,
+		"sub": strconv.Itoa(user.Id),
 	}
-	if user.Email != "" {
+	if slices.Contains(scopes, "profile") {
+		displayName := strings.TrimSpace(user.DisplayName)
+		if displayName == "" {
+			displayName = user.Username
+		}
+		resp["preferred_username"] = user.Username
+		resp["name"] = displayName
+	}
+	if slices.Contains(scopes, "email") && user.Email != "" {
 		resp["email"] = user.Email
-		resp["email_verified"] = true
+		resp["email_verified"] = model.EnsureEmailAvailable(user.Email, user.Id) == nil
 	}
 	c.JSON(http.StatusOK, resp)
 }

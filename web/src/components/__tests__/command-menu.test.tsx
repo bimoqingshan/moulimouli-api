@@ -142,3 +142,20 @@ test('pages hidden in the sidebar settings stay out of search', async () => {
   expect(entries).not.toContain('Wallet')
   expect(entries).toContain('Profile')
 })
+test('finds a visible page by its route and dismisses search without changing the page', async () => {
+  await searchEntriesFor(ROLE.USER)
+  const user = userEvent.setup()
+  const search = screen.getByRole('combobox', { name: 'Search' })
+  await user.type(search, '/keys')
+  expect(await screen.findByRole('option', { name: 'API Keys' })).toBeVisible()
+  expect(
+    screen.queryByRole('option', { name: 'Wallet' })
+  ).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.keyboard('{Control>}k{/Control}')
+  expect(await screen.findByRole('combobox', { name: 'Search' })).toHaveValue(
+    ''
+  )
+  expect(await screen.findByRole('option', { name: 'Wallet' })).toBeVisible()
+})

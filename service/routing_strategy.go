@@ -20,23 +20,33 @@ import (
 // explicit token routing first, empty rules for explicit custom group snapshots,
 // and otherwise the site-wide default strategy.
 func EffectiveRequestRouting(c *gin.Context) model.TokenRouting {
-	if routing, ok := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting); ok {
+	routing, _ := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting)
+	if routing.Strategy != "" || len(routing.Groups) > 0 {
 		return routing
 	}
 	if _, ok := common.GetContextKey(c, constant.ContextKeyTokenAutoGroups); ok {
-		return model.TokenRouting{}
+		return routing
 	}
 	strategy := setting.GetDefaultRoutingStrategy()
-	if strategy == "" || strategy == "inherit" {
-		return model.TokenRouting{}
+	if strategy != "inherit" {
+		routing.Strategy = strategy
 	}
-	return model.TokenRouting{Strategy: strategy}
+	return routing
 }
 
 // Keep one ranking per request: a retry continues at the next index even if
 // new samples arrive. Rebuild the allowed pool before applying that ranking.
 func scheduledModelGroups(c *gin.Context, name, userGroup string) []string {
 	groups, overridden := modelRoutePool(c, name, GetRequestAutoGroups(c, userGroup))
+	if order, ok := c.Get("familyRouteGroups:" + name); ok {
+		selected := make([]string, 0, len(groups))
+		for _, group := range order.([]string) {
+			if slices.Contains(groups, group) {
+				selected = append(selected, group)
+			}
+		}
+		return selected
+	}
 	if overridden || len(groups) < 2 {
 		return groups
 	}

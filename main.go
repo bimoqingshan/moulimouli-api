@@ -58,6 +58,10 @@ func main() {
 	})
 	kitutil.SetSystemErrorLogging(common.SysError)
 
+	if err := model.LoadRouteFamilies(os.Getenv("MODEL_ROUTES_FILE")); err != nil {
+		common.FatalLog(common.LogText("failed to load model routes: %s", err.Error()))
+		return
+	}
 	err := InitResources()
 	if err != nil {
 		common.FatalLog(common.LogText("failed to initialize resources: %s", err.Error()))
@@ -227,6 +231,7 @@ func main() {
 	//server.Use(gzip.Gzip(gzip.DefaultCompression))
 	server.Use(middleware.RequestId())
 	server.Use(middleware.Version())
+	server.Use(middleware.SecurityHeaders())
 	server.Use(middleware.I18n())
 	middleware.SetUpLogger(server)
 	InjectUmamiAnalytics()

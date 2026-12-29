@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -152,6 +153,33 @@ func TestSmartRoutingSelectsModelOverrideAndHonorsRevocation(t *testing.T) {
 			assert.Error(t, err)
 			assert.Nil(t, selected)
 		}
+	}
+}
+
+func TestModelRulePrioritizesGroupsAndSchedulesCompatibleIDsWithinEach(t *testing.T) {
+	for _, tc := range []struct {
+		strategy string
+		ordered  bool
+		name     string
+		retries  []string
+	}{
+		{"cost", false, "cheapest", []string{"C"}},
+		{"cost", true, "alternate", []string{"B", "C"}},
+		{"stability", true, "alternate", []string{"B", "C"}},
+		{"speed", true, "alternate", []string{"B", "C"}},
+		{"balanced", true, "alternate", []string{"B", "C"}},
+		{"all", true, "root", []string{"B"}},
+		{"", false, "root", []string{"B"}},
+	} {
+		routes := []familyRoute{
+			{name: "root", group: "B", cost: 8, stats: &perfmetrics.GroupResult{SuccessRate: 50, AvgLatencyMs: 300}},
+			{name: "alternate", group: "B", cost: 2, stats: &perfmetrics.GroupResult{SuccessRate: 90, AvgLatencyMs: 150}},
+			{name: "cheapest", group: "C", cost: 1, stats: &perfmetrics.GroupResult{SuccessRate: 100, AvgLatencyMs: 50}},
+			{name: "alternate", group: "C", cost: 2},
+		}
+		name, groups := chooseFamilyRoute(routes, tc.strategy, tc.ordered)
+		assert.Equal(t, tc.name, name, tc.strategy)
+		assert.Equal(t, tc.retries, groups, tc.strategy)
 	}
 }
 

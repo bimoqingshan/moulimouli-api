@@ -35,6 +35,10 @@ func ClientV1AdminSaveModelConfig(c *gin.Context) {
 }
 
 func ClientV1AdminGetPricingCandidates(c *gin.Context) {
+	vendorNames := make(map[int]string)
+	for _, v := range model.GetVendors() {
+		vendorNames[v.ID] = v.Name
+	}
 	pricingList := model.GetPricing()
 	candidates := make([]gin.H, 0, len(pricingList))
 	for _, item := range pricingList {
@@ -43,15 +47,25 @@ func ClientV1AdminGetPricingCandidates(c *gin.Context) {
 		if item.CompletionRatio <= 0 {
 			outputCost = inputCost
 		}
-		candidates = append(candidates, gin.H{
+		category := service.InferClientV1ModelCategory(
+			item.ModelName,
+			item.SupportedEndpointTypes,
+			item.Tags,
+			item.ImageRatio != nil,
+			item.AudioRatio != nil,
+		)
+		vendor := service.InferClientV1ModelVendor(item.ModelName, item.OwnerBy, vendorNames[item.VendorID])
+		entry := gin.H{
 			"id":            item.ModelName,
 			"modelId":       item.ModelName,
 			"name":          item.ModelName,
 			"api":           inferClientV1ApiProtocol(item.ModelName, item.SupportedEndpointTypes),
+			"category":      category,
+			"vendor":        vendor,
 			"enabled":       true,
-			"reasoning":     false,
-			"input":         []string{"text"},
-			"contextWindow": 128000,
+			"reasoning":     service.InferClientV1ModelReasoning(item.ModelName, category),
+			"input":         service.InferClientV1ModelInput(item.ModelName, category),
+			"contextWindow": service.InferClientV1ContextWindow(item.ModelName),
 			"cost": gin.H{
 				"input":      inputCost,
 				"output":     outputCost,
@@ -59,7 +73,17 @@ func ClientV1AdminGetPricingCandidates(c *gin.Context) {
 				"cacheWrite": 0,
 			},
 			"allowedGroups": item.EnableGroup,
-		})
+		}
+		if tags := service.ParseClientV1Tags(item.Tags); len(tags) > 0 {
+			entry["tags"] = tags
+		}
+		if endpoints := endpointTypesToStrings(item.SupportedEndpointTypes); len(endpoints) > 0 {
+			entry["supportedEndpoints"] = endpoints
+		}
+		if mediaModes := service.InferClientV1MediaModes(item.ModelName, category); len(mediaModes) > 0 {
+			entry["mediaModes"] = mediaModes
+		}
+		candidates = append(candidates, entry)
 	}
 	clientV1OK(c, candidates)
 }

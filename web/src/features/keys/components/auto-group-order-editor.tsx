@@ -99,7 +99,7 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
       aria-invalid={props['aria-invalid']}
       className={cn('flex flex-col gap-3', props.className)}
     >
-      <div className='flex items-center justify-between gap-3'>
+      <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
         <p className='text-muted-foreground text-xs' aria-live='polite'>
           {isInheriting
             ? t('Using the complete global Auto order ({{count}} groups)', {
@@ -114,6 +114,7 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
           type='button'
           variant='outline'
           size='sm'
+          className='h-auto min-h-7 max-w-full py-1 wrap-anywhere whitespace-normal'
           disabled={isInheriting}
           onClick={() => {
             props.onChange({ groups: [], mode: 'inherit' })

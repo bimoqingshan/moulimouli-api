@@ -20,9 +20,14 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { AnimateInView } from '@/components/animate-in-view'
 import { MouliLogoMark } from '@/components/brand'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { useStatus } from '@/hooks/use-status'
+import {
+  getModuleAccessFromStatus,
+  isApiKeyLinkEnabled,
+} from '@/lib/nav-modules'
+import { cn } from '@/lib/utils'
 import { useAuthModalStore } from '@/stores/auth-modal-store'
 
 interface CTAProps {
@@ -33,57 +38,55 @@ interface CTAProps {
 export function CTA(props: CTAProps) {
   const { t } = useTranslation()
 
-  if (props.isAuthenticated) {
-    return null
-  }
-
+  const { status } = useStatus()
+  const allowSignUp =
+    !status?.self_use_mode_enabled && status?.register_enabled !== false
+  const keys = isApiKeyLinkEnabled(status)
+  if (props.isAuthenticated) return null
   return (
-    <section className='relative z-10 px-4 py-20 sm:px-6 md:py-28 lg:px-8'>
-      <AnimateInView
-        className='relative mx-auto max-w-[1320px] overflow-hidden rounded-[28px] border border-[#e8a87c]/25 bg-[radial-gradient(ellipse_75%_85%_at_82%_18%,rgba(232,168,124,0.34),transparent_62%),linear-gradient(135deg,#1a120d_0%,#3a2114_55%,#140e0a_100%)] p-10 text-left text-white shadow-2xl sm:p-16'
-        animation='scale-in'
-      >
+    <section className='mx-auto max-w-[1280px] px-5 pb-16 sm:px-8 lg:pb-20'>
+      <div className='relative isolate flex flex-col items-start justify-between gap-7 overflow-hidden rounded-2xl border bg-[#1a1b1e] p-7 text-white sm:p-11 lg:flex-row lg:items-center lg:p-14'>
         <div
           aria-hidden='true'
-          className='pointer-events-none absolute right-8 -bottom-10 hidden opacity-15 md:block'
+          className='pointer-events-none absolute -inset-y-8 right-[16%] -z-10 opacity-[.055]'
         >
-          <MouliLogoMark className='size-64 text-white' animated={false} />
+          <MouliLogoMark
+            className='size-72 -rotate-12 text-white'
+            animated={false}
+          />
         </div>
-        <div className='relative max-w-2xl'>
-          <h2 className='display-heading text-3xl leading-tight font-semibold tracking-tight text-white md:text-5xl'>
-            {t('Ready to simplify')}
-            <br />
-            {t('your AI integration?')}
-          </h2>
-          <p className='mt-5 font-mono text-base text-white/80 sm:text-lg'>
-            model = &ldquo;
-            <span
-              aria-hidden='true'
-              className='terminal-demo-blink ml-0.5 inline-block h-4 w-2.5 align-middle bg-[#e8a87c]'
-            />
-            &rdquo;
-          </p>
-          <div className='mt-9 flex flex-wrap items-center gap-3'>
-            <Button
-              type='button'
-              size='lg'
-              className='group h-11 rounded-full bg-white px-6 text-[#09090b] hover:bg-white/90'
-              onClick={() => useAuthModalStore.getState().openAuthModal('sign-up')}
-            >
-              {t('Get Started')}
-              <ArrowRight className='ml-1 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
-            </Button>
-            <Button
-              size='lg'
-              variant='outline'
-              className='h-11 rounded-full border-white/25 bg-white/12 px-6 text-white hover:bg-white/20 hover:text-white'
-              render={<Link to='/pricing' />}
+        <h2 className='display-heading max-w-lg text-3xl leading-tight text-balance sm:text-[2.65rem]'>
+          {t('Make your first API call.')}
+        </h2>
+        <div className='flex flex-wrap gap-3'>
+          <Button
+            size='lg'
+            className='gateway-action h-12 rounded-xl px-6 font-semibold'
+            onClick={() =>
+              useAuthModalStore
+                .getState()
+                .openAuthModal(
+                  allowSignUp ? 'sign-up' : 'sign-in',
+                  keys ? '/keys' : undefined
+                )
+            }
+          >
+            {allowSignUp ? t('Get Started') : t('Sign in')}
+            <ArrowRight aria-hidden='true' />
+          </Button>
+          {getModuleAccessFromStatus(status, 'pricing').enabled && (
+            <Link
+              to='/pricing'
+              className={cn(
+                buttonVariants({ size: 'lg', variant: 'outline' }),
+                'h-12 rounded-xl border-white/25 bg-white/5 px-6 text-white hover:bg-white/15 hover:text-white dark:bg-white/5 dark:hover:bg-white/15'
+              )}
             >
               {t('View Pricing')}
-            </Button>
-          </div>
+            </Link>
+          )}
         </div>
-      </AnimateInView>
+      </div>
     </section>
   )
 }

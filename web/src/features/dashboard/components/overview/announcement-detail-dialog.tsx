@@ -41,31 +41,34 @@ export function AnnouncementDetailModal({
   announcement,
 }: AnnouncementDetailModalProps) {
   const { t } = useTranslation()
+  const date = announcement?.publishDate
+    ? new Date(announcement.publishDate)
+    : null
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title={t('Announcement Details')}
       description={
-        announcement?.publishDate
-          ? `${t('Published:')} ${formatDateTimeObject(new Date(announcement.publishDate))}`
+        date && Number.isFinite(date.getTime())
+          ? `${t('Published:')} ${formatDateTimeObject(date)}`
           : undefined
       }
       contentClassName='sm:max-w-lg'
       contentHeight='auto'
       bodyClassName='space-y-4'
     >
-      <ScrollArea className='max-h-[min(58vh,520px)] pr-4'>
-        <div className='space-y-4'>
+      <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-[min(58dvh,520px)]'>
+        <div className='space-y-4 pr-3 wrap-anywhere'>
           {announcement?.content && (
-            <div>
-              <h4 className='mb-2 font-medium'>{t('Content')}</h4>
+            <div className='min-w-0'>
+              <h4 className='mb-2 text-sm font-semibold'>{t('Content')}</h4>
               <RichContent breaks content={announcement.content} />
             </div>
           )}
           {announcement?.extra && (
-            <div>
-              <h4 className='mb-2 font-medium'>
+            <div className='min-w-0'>
+              <h4 className='mb-2 text-sm font-semibold'>
                 {t('Additional Information')}
               </h4>
               <RichContent

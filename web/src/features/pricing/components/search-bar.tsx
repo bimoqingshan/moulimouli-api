@@ -21,6 +21,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 export interface SearchBarProps {
@@ -28,6 +29,7 @@ export interface SearchBarProps {
   onChange: (value: string) => void
   onClear: () => void
   placeholder?: string
+  enableShortcut?: boolean
   className?: string
 }
 
@@ -37,33 +39,47 @@ export function SearchBar(props: SearchBarProps) {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        inputRef.current?.closest('[inert],[aria-hidden="true"]')
+      ) {
+        return
+      }
+      if (
+        props.enableShortcut !== false &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === 'k'
+      ) {
         e.preventDefault()
         inputRef.current?.focus()
+        inputRef.current?.select()
       }
-      if (e.key === 'Escape' && document.activeElement === inputRef.current) {
+      if (
+        e.key === 'Escape' &&
+        document.activeElement === inputRef.current &&
+        !inputRef.current?.value
+      ) {
         inputRef.current?.blur()
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [props.enableShortcut])
 
   return (
     <div className={cn('relative', props.className)}>
-      <Search className='text-muted-foreground/70 pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2' />
-      <input
+      <Search
+        aria-hidden='true'
+        className='text-brand-accent pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2'
+      />
+      <Input
         ref={inputRef}
-        type='text'
+        type='search'
         placeholder={props.placeholder || t('Search models...')}
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
-        className={cn(
-          'border-border/80 bg-card placeholder:text-muted-foreground/60',
-          'hover:border-border',
-          'focus:border-[var(--brand-accent)]/60 focus:ring-[var(--brand-accent)]/20 focus:ring-2',
-          'h-12 w-full rounded-2xl border pr-16 pl-11 text-sm transition-all outline-none'
-        )}
+        className='border-input bg-card focus:border-brand-accent/80 h-12 rounded-xl pr-12 pl-11 shadow-xs sm:pr-16 [&::-webkit-search-cancel-button]:hidden'
         aria-label={t('Search models')}
       />
       <div className='absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-1'>
@@ -71,16 +87,21 @@ export function SearchBar(props: SearchBarProps) {
           <Button
             variant='ghost'
             size='icon'
-            onClick={props.onClear}
-            className='text-muted-foreground/60 hover:text-foreground size-7 rounded-full'
+            onClick={() => {
+              props.onClear()
+              inputRef.current?.focus()
+            }}
+            className='text-muted-foreground hover:text-foreground size-8 rounded-full'
             aria-label={t('Clear search')}
           >
             <X className='size-4' />
           </Button>
         ) : (
-          <kbd className='bg-muted/80 text-muted-foreground border-border/70 pointer-events-none hidden rounded-md border px-1.5 py-0.5 font-mono text-[10px] sm:inline-block'>
-            ⌘K
-          </kbd>
+          props.enableShortcut !== false && (
+            <kbd className='bg-muted/80 text-muted-foreground border-border/70 pointer-events-none hidden rounded-md border px-1.5 py-0.5 font-mono text-[10px] sm:inline-block'>
+              {navigator.platform.startsWith('Mac') ? '⌘ K' : 'Ctrl K'}
+            </kbd>
+          )
         )}
       </div>
     </div>

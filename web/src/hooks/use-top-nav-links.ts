@@ -31,6 +31,20 @@ export type TopNavLink = {
   external?: boolean
 }
 
+export function getDocumentationUrl(
+  status: Record<string, unknown> | null,
+  enabled = parseHeaderNavModulesFromStatus(status).docs
+) {
+  if (!enabled) return undefined
+  const configuredDocsLink =
+    typeof status?.docs_link === 'string' ? status.docs_link.trim() : undefined
+  return configuredDocsLink &&
+    configuredDocsLink !== 'https://docs.newapi.pro' &&
+    configuredDocsLink !== 'http://docs.newapi.pro'
+    ? configuredDocsLink
+    : '/docs'
+}
+
 /**
  * Generate top navigation links based on HeaderNavModules configuration from backend /api/status
  * Backend format example (stringified JSON):
@@ -55,14 +69,7 @@ export function useTopNavLinks(): TopNavLink[] {
     )
   }, [status])
 
-  // Documentation link (may be external)
-  const configuredDocsLink = (status?.docs_link as string | undefined)?.trim()
-  const docsLink =
-    configuredDocsLink &&
-    configuredDocsLink !== 'https://docs.newapi.pro' &&
-    configuredDocsLink !== 'http://docs.newapi.pro'
-      ? configuredDocsLink
-      : undefined
+  const docsLink = getDocumentationUrl(status, modules.docs)
 
   const isAuthed = !!auth?.user
 
@@ -93,8 +100,8 @@ export function useTopNavLinks(): TopNavLink[] {
   }
 
   // Docs (supports external links)
-  if (modules?.docs !== false) {
-    if (docsLink) {
+  if (docsLink) {
+    if (docsLink !== '/docs') {
       links.push({ title: t('Docs'), href: docsLink, external: true })
     } else {
       links.push({ title: t('Docs'), href: '/docs' })

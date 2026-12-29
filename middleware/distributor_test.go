@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -670,4 +673,108 @@ func TestPlaygroundSmartRoutingMiddleware(t *testing.T) {
 
 	badW, _ := run(`{"model":"pg-model","group":"auto","routing_strategy":"invalid"}`)
 	assert.Equal(t, http.StatusBadRequest, badW.Code)
+}
+
+func TestRouteFamilyDistribution(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	setupTaskPluginRouteDB(t)
+	db := model.DB
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.Model{}, &model.Vendor{}, &model.PerfMetric{}))
+	file := t.TempDir() + "/routes.json"
+	require.NoError(t, os.WriteFile(file, []byte(`{"families":{"family":["family-alt"]}}`), 0600))
+	require.NoError(t, model.LoadRouteFamilies(file))
+	cache, auto, usable, ratios, prices := common.MemoryCacheEnabled, setting.AutoGroups2JsonString(), setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString(), ratio_setting.ModelPrice2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, os.WriteFile(file, []byte(`{"families":{}}`), 0600))
+		require.NoError(t, model.LoadRouteFamilies(file))
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(auto))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(usable))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(ratios))
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prices))
+		require.NoError(t, db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&model.Channel{}).Error)
+		model.InitChannelCache()
+		common.MemoryCacheEnabled = cache
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default","other"]`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"auto":"Auto","default":"Default","other":"Other"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"other":1}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"family":2,"family-alt":1}`))
+	for i, name := range []string{"family", "family-alt"} {
+		ch := &model.Channel{Id: 8810 + i, Type: constant.ChannelTypeOpenAI, Group: []string{"default", "other"}[i], Models: name, Status: common.ChannelStatusEnabled}
+		require.NoError(t, db.Create(ch).Error)
+		require.NoError(t, ch.AddAbilities(db))
+	}
+	common.MemoryCacheEnabled = true
+	model.InitChannelCache()
+	model.RefreshPricing()
+	now := time.Now().Unix()
+	require.NoError(t, db.Create(&[]model.PerfMetric{
+		{ModelName: "family", Group: "default", BucketTs: now, RequestCount: 1, SuccessCount: 1, TotalLatencyMs: 1000},
+		{ModelName: "family-alt", Group: "other", BucketTs: now, RequestCount: 2, SuccessCount: 1, TotalLatencyMs: 100},
+		{ModelName: "family-alt", Group: "other", BucketTs: now - 8*86400, RequestCount: 500, SuccessCount: 0},
+	}).Error)
+	for _, tc := range []struct {
+		mode, request, expected, group string
+		rules                          map[string][]string
+		limit                          map[string]bool
+	}{
+		{"cost", "family", "family-alt", "other", nil, nil},
+		{"speed", "family", "family-alt", "other", nil, nil},
+		{"stability", "family", "family", "default", nil, nil},
+		{"balanced", "family", "family-alt", "other", nil, nil},
+		{"all", "family", "family", "default", nil, nil},
+		{"cost", "family", "family", "default", map[string][]string{"family": {"default"}}, nil},
+		{"cost", "family", "family", "default", nil, map[string]bool{"family": true}},
+		{"cost", "family", "", "", nil, map[string]bool{"family-alt": true}},
+		{"all", "family-alt", "family-alt", "other", nil, nil},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := gin.New()
+			r.POST("/v1/chat/completions", func(c *gin.Context) {
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, "auto")
+				common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+				common.SetContextKey(c, constant.ContextKeyTokenRouting, model.TokenRouting{Strategy: tc.mode, Models: tc.rules})
+				common.SetContextKey(c, constant.ContextKeyTokenModelLimitEnabled, tc.limit != nil)
+				common.SetContextKey(c, constant.ContextKeyTokenModelLimit, tc.limit)
+			}, RouteModelFamily(), Distribute(), func(c *gin.Context) {
+				assert.Equal(t, tc.group, common.GetContextKeyString(c, constant.ContextKeyAutoGroup))
+				var body map[string]any
+				require.NoError(t, common.UnmarshalBodyReusable(c, &body))
+				assert.Equal(t, tc.expected, body["model"])
+				assert.Equal(t, "keep", body["prompt"])
+				c.Status(http.StatusNoContent)
+			})
+			req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(fmt.Sprintf(`{"model":%q,"prompt":"keep"}`, tc.request)))
+			req.Header.Set("Content-Type", "application/json")
+			r.ServeHTTP(w, req)
+			if tc.expected == "" {
+				assert.Equal(t, http.StatusForbidden, w.Code)
+			} else {
+				assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			}
+		})
+	}
+	var buffer bytes.Buffer
+	writer := multipart.NewWriter(&buffer)
+	require.NoError(t, writer.WriteField("model", "family"))
+	part, err := writer.CreateFormFile("image", "photo.png")
+	require.NoError(t, err)
+	_, err = part.Write([]byte("file content"))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/images/edits", &buffer)
+	c.Request.Header.Set("Content-Type", writer.FormDataContentType())
+	common.SetContextKey(c, constant.ContextKeyUsingGroup, "auto")
+	common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(c, constant.ContextKeyTokenRouting, model.TokenRouting{Strategy: "cost"})
+	RouteModelFamily()(c)
+	form, err := common.ParseMultipartFormReusable(c)
+	require.NoError(t, err)
+	defer form.RemoveAll()
+	assert.Equal(t, []string{"family-alt"}, form.Value["model"])
+	require.Len(t, form.File["image"], 1)
+	assert.Equal(t, int64(12), form.File["image"][0].Size)
 }

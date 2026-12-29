@@ -44,15 +44,19 @@ export function SubscriptionPlansPage() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Subscriptions')}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        <SubscriptionPlansCard
-          topupInfo={topupInfo}
-          userQuota={quota}
-          onAvailabilityChange={setHasSubscriptions}
-          onPurchaseSuccess={async () => {
-            await refetch()
-          }}
-        />
-        {!hasSubscriptions && <EmptyState title={t('No plans available')} />}
+        <div className='mx-auto w-full max-w-7xl'>
+          <SubscriptionPlansCard
+            topupInfo={topupInfo}
+            userQuota={quota}
+            onAvailabilityChange={setHasSubscriptions}
+            onPurchaseSuccess={async () => {
+              await refetch()
+            }}
+          />
+          {!hasSubscriptions && (
+            <EmptyState title={t('No plans available')} bordered />
+          )}
+        </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>
   )

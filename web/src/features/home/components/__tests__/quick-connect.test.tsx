@@ -24,7 +24,10 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+
+import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { Home } from '../..'
 import { QuickConnect } from '../quick-connect'
@@ -37,16 +40,78 @@ vi.mock('@/lib/lobe-icon', () => ({
   getLobeIcon: (name: string) => <span>{name}</span>,
 }))
 
-describe('QuickConnect', () => {
-  it('shows popular tools in a responsive grid', () => {
-    const { container } = render(<QuickConnect />)
+function renderConnect() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  })
+  client.setQueryData(STATUS_QUERY_KEY, {
+    server_address: 'https://gateway.example.net/team/',
+  })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    routeTree: createRootRoute({ component: QuickConnect }),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+}
 
-    const list = screen.getByRole('list')
-    expect(list).toHaveClass('grid-cols-2', 'sm:grid-cols-4', 'lg:grid-cols-8')
+describe('QuickConnect', () => {
+  it('shows popular tools in a responsive grid', async () => {
+    renderConnect()
+    const list = await screen.findByRole('list')
+    expect(list).toHaveClass('grid-cols-2', 'sm:grid-cols-4')
     expect(within(list).getAllByRole('listitem')).toHaveLength(16)
     expect(within(list).getByText('Claude Code')).toBeVisible()
     expect(within(list).getByText('GitHub')).toBeVisible()
-    expect(container.querySelector('section')).not.toHaveClass('border-t')
+  })
+
+  it.each([
+    ['cURL', 'https://gateway.example.net/team/v1/models', 'Bearer $API_KEY'],
+    ['Python', 'https://gateway.example.net/team/v1', 'os.environ["API_KEY"]'],
+    ['Node.js', 'https://gateway.example.net/team/v1', 'process.env.API_KEY'],
+  ])(
+    'copies the displayed %s example for the configured gateway',
+    async (name, url, key) => {
+      const user = userEvent.setup()
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText')
+      renderConnect()
+      await user.click(await screen.findByRole('tab', { name }))
+      const panel = screen.getByRole('tabpanel', { name })
+      expect(panel).toHaveTextContent(url)
+      expect(panel).toHaveTextContent(key)
+      await user.click(within(panel).getByRole('button', { name: 'Copy' }))
+      expect(writeText).toHaveBeenCalledWith(
+        panel.querySelector('code')?.textContent
+      )
+      writeText.mockRestore()
+    }
+  )
+
+  it('shows the cost guidance when a visitor expands the question by keyboard', async () => {
+    const user = userEvent.setup()
+    const client = new QueryClient({
+      defaultOptions: { queries: { enabled: false } },
+    })
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      routeTree: createRootRoute({ component: Home }),
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'How do I check the cost before I start?',
+    })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(/separate input and output rates/)).toBeVisible()
   })
 
   it('shows the tools and guest call to action without the reasoning demo', async () => {
@@ -64,9 +129,14 @@ describe('QuickConnect', () => {
     )
 
     const tools = await screen.findByRole('heading', { name: /Popular tools/ })
-    const cta = screen.getByRole('heading', { name: /Ready to simplify/ })
+    const cta = screen.getByRole('heading', {
+      name: /Make your first API call/,
+    })
     expect(
       screen.queryByRole('heading', { name: /Built for human thinking/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: /Focus on your product/ })
     ).not.toBeInTheDocument()
     expect(screen.queryByText('Live reasoning')).not.toBeInTheDocument()
     expect(tools).toAppearBefore(cta)

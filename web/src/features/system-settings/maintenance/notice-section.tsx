@@ -17,11 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect } from 'react'
-import { useForm } from 'react-hook-form'
+import { lazy, Suspense, useDeferredValue, useEffect } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
 
+import { Badge } from '@/components/ui/badge'
 import {
   Form,
   FormControl,
@@ -30,12 +31,20 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 
 import { SettingsForm } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
+
+// Keep Markdown and math rendering out of the settings navigation bundle.
+const PinnedNotice = lazy(() =>
+  import('@/components/notification-popover').then((module) => ({
+    default: module.PinnedNotice,
+  }))
+)
 
 const noticeSchema = z.object({
   Notice: z.string().optional(),
@@ -56,6 +65,10 @@ export function NoticeSection({ defaultValue }: NoticeSectionProps) {
       Notice: defaultValue ?? '',
     },
   })
+
+  const notice = useWatch({ control: form.control, name: 'Notice' }) ?? ''
+  const preview = useDeferredValue(notice.trim())
+  const changed = notice !== (defaultValue ?? '')
 
   useEffect(() => {
     form.reset({ Notice: defaultValue ?? '' })
@@ -79,27 +92,60 @@ export function NoticeSection({ defaultValue }: NoticeSectionProps) {
           <SettingsPageFormActions
             onSave={form.handleSubmit(onSubmit)}
             isSaving={updateOption.isPending}
+            isSaveDisabled={!changed}
             saveLabel='Save notice'
           />
-          <FormField
-            control={form.control}
-            name='Notice'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Announcement content')}</FormLabel>
-                <FormControl>
-                  <Textarea
-                    rows={8}
-                    placeholder={t(
-                      'Planned maintenance on Friday at 22:00 UTC...'
-                    )}
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          <div className='@container/notice min-w-0'>
+            <div className='grid items-start gap-6 @3xl/notice:grid-cols-2'>
+              <FormField
+                control={form.control}
+                name='Notice'
+                render={({ field }) => (
+                  <FormItem>
+                    <div className='flex min-h-6 flex-wrap items-center justify-between gap-2'>
+                      <FormLabel>{t('Announcement content')}</FormLabel>
+                      {changed && (
+                        <Badge
+                          variant='outline'
+                          className='text-brand-accent-ink'
+                        >
+                          {t('Unsaved changes')}
+                        </Badge>
+                      )}
+                    </div>
+                    <FormControl>
+                      <Textarea
+                        rows={8}
+                        readOnly={updateOption.isPending}
+                        className='bg-card min-h-48 resize-y px-4 py-3 text-sm leading-6'
+                        placeholder={t(
+                          'Planned maintenance on Friday at 22:00 UTC...'
+                        )}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <div className='min-w-0 space-y-2'>
+                <h4 className='flex min-h-6 items-center text-sm font-medium'>
+                  {t('Preview')}
+                </h4>
+                {preview ? (
+                  <Suspense
+                    fallback={<Skeleton className='h-28 w-full rounded-xl' />}
+                  >
+                    <PinnedNotice notice={preview} />
+                  </Suspense>
+                ) : (
+                  <p className='text-muted-foreground grid min-h-28 place-items-center rounded-xl border border-dashed px-5 text-center text-sm'>
+                    {t('No announcements at this time')}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
         </SettingsForm>
       </Form>
     </SettingsSection>

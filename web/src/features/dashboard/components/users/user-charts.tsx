@@ -22,6 +22,8 @@ import { Users, Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -137,12 +139,19 @@ export function UserCharts(props: UserChartsProps) {
     updateTheme()
   }, [resolvedTheme])
 
-  const { data: userData, isLoading } = useQuery({
+  const {
+    data: userData,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ['dashboard', 'user-quota', timeRange],
     queryFn: async () =>
       requireServerSuccess(await getUserQuotaDataByUsers(timeRange)),
     select: (res) => (res.success ? res.data : []),
     staleTime: 60_000,
+    retry: false,
+    meta: { errorToast: false },
   })
 
   const chartData = useMemo(
@@ -158,18 +167,21 @@ export function UserCharts(props: UserChartsProps) {
 
   return (
     <div className='space-y-3'>
-      <div className='flex items-center gap-1.5 overflow-x-auto pb-1 sm:gap-2'>
+      <div className='flex min-w-0 flex-wrap items-center gap-2.5'>
         <Tabs
           value={String(selectedRange)}
           onValueChange={(value) => handleRangeChange(Number(value))}
-          className='shrink-0'
+          className='max-w-full min-w-0'
         >
-          <TabsList>
+          <TabsList
+            aria-label={t('Time range')}
+            className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+          >
             {TIME_RANGE_PRESETS.map((preset) => (
               <TabsTrigger
                 key={preset.days}
                 value={String(preset.days)}
-                className='px-2.5 text-xs'
+                className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
               >
                 {t(preset.label)}
               </TabsTrigger>
@@ -182,14 +194,17 @@ export function UserCharts(props: UserChartsProps) {
           onValueChange={(value) =>
             handleGranularityChange(value as TimeGranularity)
           }
-          className='shrink-0'
+          className='max-w-full min-w-0'
         >
-          <TabsList>
+          <TabsList
+            aria-label={t('Time Granularity')}
+            className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+          >
             {TIME_GRANULARITY_OPTIONS.map((opt) => (
               <TabsTrigger
                 key={opt.value}
                 value={opt.value}
-                className='px-2.5 text-xs'
+                className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
               >
                 {t(opt.label)}
               </TabsTrigger>
@@ -200,9 +215,12 @@ export function UserCharts(props: UserChartsProps) {
         <Tabs
           value={String(topUserLimit)}
           onValueChange={(value) => handleTopUserLimitChange(Number(value))}
-          className='shrink-0'
+          className='max-w-full min-w-0'
         >
-          <TabsList>
+          <TabsList
+            aria-label={t('Top Users')}
+            className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+          >
             <span className='text-muted-foreground px-2 text-xs font-medium whitespace-nowrap'>
               {t('Top Users')}
             </span>
@@ -210,7 +228,7 @@ export function UserCharts(props: UserChartsProps) {
               <TabsTrigger
                 key={limit}
                 value={String(limit)}
-                className='px-2.5 text-xs'
+                className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
               >
                 {t('Top {{count}}', { count: limit })}
               </TabsTrigger>
@@ -219,48 +237,68 @@ export function UserCharts(props: UserChartsProps) {
         </Tabs>
 
         {isLoading && (
-          <Loader2 className='text-muted-foreground size-4 animate-spin' />
+          <Loader2
+            aria-label={t('Loading')}
+            className='text-muted-foreground size-4 motion-safe:animate-spin'
+          />
         )}
       </div>
 
-      <div className='grid gap-3'>
-        {USER_CHARTS.map((chart) => {
-          const spec = chartData[chart.specKey]
+      {isError && (
+        <ErrorState
+          title={t('Failed to load')}
+          onRetry={() => void refetch()}
+          className='bg-card min-h-48 rounded-2xl border border-solid p-5'
+        />
+      )}
+      {!isError && !isLoading && !userData?.length && (
+        <EmptyState
+          icon={Users}
+          title={t('No data available')}
+          className='bg-card min-h-48 rounded-2xl border border-solid p-5'
+        />
+      )}
+      {!isError && (isLoading || Boolean(userData?.length)) && (
+        <div className='grid gap-4'>
+          {USER_CHARTS.map((chart) => {
+            const spec = chartData[chart.specKey]
 
-          return (
-            <div
-              key={chart.value}
-              className='overflow-hidden rounded-lg border'
-            >
-              <div className='flex w-full items-center gap-2 border-b px-3 py-2 sm:px-5 sm:py-3'>
-                <IconBadge tone='info' size='sm'>
-                  <Users />
-                </IconBadge>
-                <div className='text-sm font-semibold'>{t(chart.labelKey)}</div>
-              </div>
+            return (
+              <div
+                key={chart.value}
+                className='bg-card min-w-0 overflow-hidden rounded-2xl border shadow-xs'
+              >
+                <div className='flex w-full items-center gap-2 border-b p-4 sm:px-5'>
+                  <IconBadge tone='info' size='sm'>
+                    <Users />
+                  </IconBadge>
+                  <h3 className='text-base font-semibold tracking-tight'>
+                    {t(chart.labelKey)}
+                  </h3>
+                </div>
 
-              <div className='h-[300px] p-1.5 sm:h-96 sm:p-2'>
-                {isLoading ? (
-                  <Skeleton className='h-full w-full' />
-                ) : (
-                  themeReady &&
-                  spec && (
-                    <VChart
-                      key={`user-${chart.value}-${topUserLimit}-${resolvedTheme}`}
-                      spec={{
-                        ...spec,
-                        theme: resolvedTheme === 'dark' ? 'dark' : 'light',
-                        background: 'transparent',
-                      }}
-                      option={VCHART_OPTION}
-                    />
-                  )
-                )}
+                <div className='h-[300px] p-1.5 sm:h-96 sm:p-2'>
+                  {isLoading || !themeReady ? (
+                    <Skeleton className='h-full w-full' />
+                  ) : (
+                    spec && (
+                      <VChart
+                        key={`user-${chart.value}-${topUserLimit}-${resolvedTheme}`}
+                        spec={{
+                          ...spec,
+                          theme: resolvedTheme === 'dark' ? 'dark' : 'light',
+                          background: 'transparent',
+                        }}
+                        option={VCHART_OPTION}
+                      />
+                    )
+                  )}
+                </div>
               </div>
-            </div>
-          )
-        })}
-      </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,0 +1,253 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+@layer components {
+  :where(body:not([data-theme-preset]), body[data-theme-preset='default'])
+    .gateway-public {
+    --background: #fafaf8;
+    --foreground: #181817;
+    --muted-foreground: #61615e;
+    --border: rgb(28 26 20 / 12%);
+    --brand-accent: #ea5315;
+    --brand-accent-ink: #b13a06;
+    --brand-accent-wash: #fff0e6;
+  }
+
+  .dark
+    :where(body:not([data-theme-preset]), body[data-theme-preset='default'])
+    .gateway-public {
+    --background: #0d0e10;
+    --foreground: #faf9f6;
+    --muted-foreground: #a9aaaf;
+    --border: rgb(255 255 255 / 11%);
+    --brand-accent: #ff712d;
+    --brand-accent-ink: #ff9055;
+    --brand-accent-wash: rgb(255 104 37 / 13%);
+    --card: #16171a;
+  }
+
+  .gateway-public .display-heading,
+  .console-page-title,
+  .gateway-headline {
+    font-family: 'Public Sans Variable', var(--font-body);
+    font-weight: 670;
+    letter-spacing: -0.04em;
+  }
+
+  .gateway-headline {
+    font-size: clamp(2.55rem, 11.5vw, 4.9rem);
+    line-height: 1.13;
+    letter-spacing: -0.055em;
+    overflow-wrap: anywhere;
+  }
+
+  .gateway-headline:is(:lang(fr), :lang(ru), :lang(ja)) {
+    font-size: clamp(2rem, 9.35vw, 4.15rem);
+  }
+
+  @media (min-width: 64rem) {
+    .gateway-headline {
+      font-size: clamp(3.25rem, 5.65vw, 5.15rem);
+    }
+
+    .gateway-headline:is(:lang(fr), :lang(ru), :lang(ja)) {
+      font-size: clamp(2.8rem, 4.6vw, 4.15rem);
+    }
+  }
+
+  .gateway-stop {
+    display: inline-block;
+    width: 0.15em;
+    height: 0.15em;
+    margin-left: 0.075em;
+    border-radius: 0.03em;
+    background: var(--gateway-signal);
+  }
+
+  .gateway-mark {
+    width: 16px;
+    height: 14px;
+    transform: skewX(-20deg);
+    background: repeating-linear-gradient(
+      to right,
+      var(--gateway-signal) 0 4px,
+      transparent 4px 6px
+    );
+  }
+
+  .gateway-map::before {
+    position: absolute;
+    inset: 10% 4%;
+    z-index: -1;
+    background: radial-gradient(
+      ellipse,
+      rgb(255 105 20 / 17%),
+      transparent 68%
+    );
+    content: '';
+  }
+
+  .gateway-map__grid {
+    mask-image: radial-gradient(
+      ellipse 67% 62% at 50% 50%,
+      black 40%,
+      transparent
+    );
+  }
+
+  .gateway-route {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.95rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--card);
+    transition: border-color 0.2s;
+  }
+
+  .gateway-route:hover {
+    border-color: var(--brand-accent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .gateway-providers:not(:focus-visible) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black 1.25rem,
+        black calc(100% - 1.25rem),
+        transparent
+      );
+    }
+
+    .gateway-provider-track {
+      animation: gateway-providers linear infinite;
+    }
+
+    .gateway-providers:is(:focus-visible, :active) .gateway-provider-track {
+      animation-play-state: paused;
+    }
+
+    @media (hover: hover) {
+      .gateway-providers:hover .gateway-provider-track {
+        animation-play-state: paused;
+      }
+    }
+
+    .gateway-map__lid {
+      transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2);
+    }
+
+    .gateway-map:has(.gateway-port:is(:hover, :focus-visible))
+      .gateway-map__lid {
+      transform: translateY(-9px);
+    }
+
+    .gateway-map__pulse {
+      animation: gateway-signal 1.6s ease-out 2 forwards;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gateway-map__pulse {
+      display: none;
+    }
+    .gateway-port[data-slot='button'] {
+      transition: none;
+    }
+  }
+}
+
+@keyframes gateway-providers {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes gateway-signal {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@layer utilities {
+  :is(a, button).gateway-action {
+    color: #1b100b;
+    background: var(--gateway-signal);
+    border-color: rgb(255 255 255 / 18%);
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 24%),
+      0 3px 12px rgb(208 71 7 / 16%);
+  }
+
+  a.gateway-action:hover,
+  button.gateway-action:enabled:hover {
+    background: #ff8046;
+  }
+
+  .gateway-port[data-slot='button'] {
+    --key-color: #222326;
+    --key-top: #fff;
+    --key-bottom: #eeeded;
+    --key-rim: #c7c6c4;
+    --key-wall: #d6d4d1;
+    --key-shadow: rgb(25 20 15 / 16%);
+    height: auto;
+    aspect-ratio: 1;
+    color: var(--key-color);
+    border: 1px solid var(--key-rim);
+    background: linear-gradient(155deg, var(--key-top), var(--key-bottom));
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 12%),
+      0 4px var(--key-wall),
+      0 5px var(--key-rim),
+      0 11px 18px var(--key-shadow);
+    transform: rotate(-6deg);
+  }
+
+  .gateway-port:nth-of-type(n + 4) {
+    transform: rotate(6deg);
+  }
+
+  .dark .gateway-port[data-slot='button'] {
+    --key-color: #eeeeef;
+    --key-top: #36373a;
+    --key-bottom: #1c1d20;
+    --key-rim: #4d4f54;
+    --key-wall: #141416;
+    --key-shadow: rgb(0 0 0 / 56%);
+  }
+
+  .gateway-port[data-slot='button']:is(
+      [aria-pressed='true'],
+      :hover,
+      :focus-visible
+    ) {
+    --key-color: #211309;
+    --key-top: #ff944e;
+    --key-bottom: #ff5e15;
+    --key-rim: #ff9e60;
+    --key-wall: #be3c04;
+    --key-shadow: rgb(245 93 22 / 25%);
+    transform: translateY(-3px);
+  }
+}

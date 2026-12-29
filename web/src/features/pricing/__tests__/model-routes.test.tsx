@@ -30,6 +30,7 @@ import type { PerfModelSummary } from '@/features/performance-metrics/types'
 
 import { ModelRoutes } from '../components/ModelRoutes'
 import { PricingTable } from '../components/pricing-table'
+import { filterByGroup, filterBySearch } from '../lib/filters'
 import {
   getModelCategory,
   modelFamily,
@@ -61,11 +62,18 @@ it('expands one model into multiple routes and collapses them from the keyboard'
   const row = await screen.findByRole('button', { name: /alpha/ })
   expect(row.getAttribute('aria-expanded')).toBe('false')
   expect(row).toHaveTextContent('Up to 50% below the highest route price')
+  expect(row).not.toHaveTextContent('Default group')
   await user.click(row)
   expect(row.getAttribute('aria-expanded')).toBe('true')
-  expect(screen.getByText('vip')).toBeTruthy()
+  const pool = screen.getByRole('region', { name: 'Candidate routes' })
+  expect(within(pool).getAllByRole('listitem')).toHaveLength(2)
+  expect(screen.queryByText('vip')).toBeNull()
   expect(screen.getByText('Lowest route price')).toBeVisible()
-  expect(screen.getAllByText('Default group')).toHaveLength(2)
+  await user.click(screen.getByRole('button', { name: 'View by group' }))
+  expect(screen.getByText('vip')).toBeVisible()
+  expect(screen.getByRole('region', { name: 'Default group' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Combine routes' }))
+  expect(screen.queryByText('vip')).toBeNull()
   row.focus()
   await user.keyboard('{Enter}')
   expect(screen.queryByText('vip')).toBeNull()
@@ -206,7 +214,7 @@ it.each([
   }
 )
 
-it('renders 24h success rate progress, hourly trend, and related metrics on route cards', async () => {
+it('renders 7-day success rate progress, daily trend, and related metrics on route cards', async () => {
   const model = {
     id: 1,
     model_name: 'alpha-pro',
@@ -225,9 +233,9 @@ it('renders 24h success rate progress, hourly trend, and related metrics on rout
         success_rate: 98.5,
         avg_tps: 45.2,
         request_count: 1500,
-        recent_success_series: [
-          { ts: 3600, success_rate: 100 },
-          { ts: 7200, success_rate: 95 },
+        days: [
+          { request_count: 1050, success_rate: 100 },
+          { request_count: 450, success_rate: 95 },
         ],
       },
     ],
@@ -248,15 +256,17 @@ it('renders 24h success rate progress, hourly trend, and related metrics on rout
   })
   render(<RouterProvider router={router} />)
   const metrics = await screen.findByRole('group', {
-    name: 'Performance metrics for the last 24 hours',
+    name: '7-day success rate',
   })
   const bar = within(metrics).getByRole('progressbar', {
-    name: '24h success rate',
+    name: '7-day success rate',
   })
   expect(bar).toHaveAttribute('aria-valuenow', '98.5')
   expect(within(metrics).getByText('98.50%')).toHaveClass('text-emerald-500')
   expect(
-    within(metrics).getByRole('img', { name: '24h success rate' }).children
+    within(metrics).getByRole('img', {
+      name: 'Daily success rate, oldest to newest',
+    }).children
   ).toHaveLength(2)
   expect(within(metrics).getByText('1.25s')).toBeVisible()
   expect(within(metrics).getByText('45.2 t/s')).toBeVisible()
@@ -313,10 +323,10 @@ it('shows real 0.00% progress for zero success rate and omits progressbar when m
   render(<RouterProvider router={router} />)
   const [zeroGroup, missingGroup, nanGroup] = await screen.findAllByRole(
     'group',
-    { name: 'Performance metrics for the last 24 hours' }
+    { name: '7-day success rate' }
   )
   const zeroBar = within(zeroGroup).getByRole('progressbar', {
-    name: '24h success rate',
+    name: '7-day success rate',
   })
   expect(zeroBar).toHaveAttribute('aria-valuenow', '0')
   expect(within(zeroGroup).getByText('0.00%')).toHaveClass('text-red-600')
@@ -326,8 +336,12 @@ it('shows real 0.00% progress for zero success rate and omits progressbar when m
   expect(within(missingGroup).queryByRole('img')).not.toBeInTheDocument()
   expect(within(nanGroup).queryByRole('progressbar')).not.toBeInTheDocument()
   expect(within(nanGroup).queryByRole('img')).not.toBeInTheDocument()
-  expect(within(missingGroup).getAllByText('—')).toHaveLength(4)
-  expect(within(nanGroup).getAllByText('—')).toHaveLength(4)
+  expect(
+    within(missingGroup).getByText('No requests in the last 7 days')
+  ).toBeVisible()
+  expect(
+    within(nanGroup).getByText('No requests in the last 7 days')
+  ).toBeVisible()
 })
 
 it('applies success rate color grading across excellent, warning, and critical thresholds', async () => {
@@ -435,9 +449,13 @@ it('renders expanded model metadata only when present', async () => {
   await user.click(richButton)
   await user.click(bareButton)
   const [richArticle, bareArticle] = screen.getAllByRole('article')
+  await user.click(
+    within(richArticle).getByRole('button', { name: 'Model information' })
+  )
+  expect(within(richArticle).getByText('Fast reasoning model')).toBeVisible()
   expect(
-    within(richArticle).getAllByText('Fast reasoning model').length
-  ).toBeGreaterThanOrEqual(2)
+    within(bareArticle).queryByRole('button', { name: 'Model information' })
+  ).toBeNull()
   expect(within(richArticle).getByText('Max output')).toBeVisible()
   expect(within(richArticle).getByText(/16K/i)).toBeVisible()
   expect(within(richArticle).getByText('openai')).toBeVisible()
@@ -484,7 +502,7 @@ it('renders the Success rate column in PricingTable with progressbar only when d
   ])
   render(<PricingTable models={models} perfByModel={perfByModel} />)
   expect(
-    screen.getByRole('columnheader', { name: 'Success rate' })
+    screen.getByRole('columnheader', { name: '7-day success rate' })
   ).toBeVisible()
   const rows = screen.getAllByRole('row')
   const healthyRow = rows.find((r) => r.textContent?.includes('healthy-model'))
@@ -493,14 +511,95 @@ it('renders the Success rate column in PricingTable with progressbar only when d
     throw new Error('Expected healthy-model and idle-model rows')
   }
   const bar = within(healthyRow).getByRole('progressbar', {
-    name: '24h success rate',
+    name: '7-day success rate',
   })
   expect(bar).toHaveAttribute('aria-valuenow', '96.4')
   expect(within(healthyRow).getByText('96.40%')).toBeVisible()
   expect(within(healthyRow).getByText('450ms')).toBeVisible()
   const idleMetrics = within(idleRow).getByRole('group', {
-    name: 'Performance metrics for the last 24 hours',
+    name: '7-day success rate',
   })
   expect(within(idleMetrics).queryByRole('progressbar')).not.toBeInTheDocument()
-  expect(within(idleMetrics).getByText('—')).toBeVisible()
+  expect(within(idleMetrics).getByText('No samples')).toBeVisible()
 })
+
+it('keeps same-group variants under the root with each original model ID', async () => {
+  const user = userEvent.setup()
+  const models = ['root-alt', 'root', 'root-fast'].map((name, i) => ({
+    id: i + 1,
+    model_name: name,
+    route_root: i === 2 ? undefined : 'root',
+    quota_type: 0,
+    completion_ratio: 1,
+    model_ratio: 1,
+    enable_groups: i === 1 ? ['default', 'vip'] : ['vip'],
+    group_ratio: { default: 1, vip: 1 },
+  }))
+  const routeTree = createRootRoute({
+    component: () => (
+      <ModelRoutes models={models} options={{}} onDetails={() => {}} />
+    ),
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  const label = await screen.findByText('root')
+  expect(screen.queryByText('root-alt')).toBeNull()
+  expect(screen.getByText('root-fast')).toBeVisible()
+  await user.click(label)
+  expect(screen.getByText('root-alt')).toBeVisible()
+  expect(screen.queryByText('vip')).toBeNull()
+  expect(screen.getAllByRole('link', { name: 'Smart Routing' })).toHaveLength(2)
+  expect(screen.getAllByText('root')).toHaveLength(3)
+})
+
+it.each([
+  ['root', undefined, ['root', 'alias', 'other-alias']],
+  ['ROOT', 'vip', ['alias', 'other-alias']],
+  ['alias', 'vip', ['alias', 'other-alias']],
+] as const)(
+  'restores the matching family for %s and filters its routes by group',
+  async (match, selectedGroup, expected) => {
+    const user = userEvent.setup()
+    const catalog = ['root', 'alias', 'other-alias', 'unrelated'].map(
+      (name, i) => ({
+        id: i + 1,
+        model_name: name,
+        route_root: i === 3 ? undefined : 'root',
+        quota_type: 0,
+        completion_ratio: 1,
+        model_ratio: 1,
+        enable_groups: i === 0 ? ['default'] : ['vip'],
+        group_ratio: { default: 1, vip: 1 },
+      })
+    )
+    const matches = filterBySearch(catalog, match)
+    const details: string[] = []
+    const routeTree = createRootRoute({
+      component: () => (
+        <ModelRoutes
+          catalog={catalog}
+          models={
+            selectedGroup ? filterByGroup(matches, selectedGroup) : matches
+          }
+          options={{ selectedGroup }}
+          onDetails={(name) => details.push(name)}
+        />
+      ),
+    })
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    render(<RouterProvider router={router} />)
+    await user.click(await screen.findByText('root'))
+    expect(screen.queryByText('unrelated')).toBeNull()
+    if (selectedGroup) expect(screen.queryByText('Default group')).toBeNull()
+    for (const button of screen.getAllByRole('button', { name: 'Details' })) {
+      await user.click(button)
+    }
+    expect(details).toEqual(expected)
+  }
+)

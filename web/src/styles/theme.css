@@ -79,6 +79,7 @@ For commercial licensing, please contact support@quantumnous.com
   --color-brand-accent: var(--brand-accent);
   --color-brand-accent-strong: var(--brand-accent-strong);
   --color-brand-accent-ink: var(--brand-accent-ink);
+  --color-brand-accent-wash: var(--brand-accent-wash);
   --color-surface-elevated: var(--surface-elevated);
   --color-surface-subtle: var(--surface-subtle);
   --color-surface-hover: var(--surface-hover);
@@ -111,7 +112,7 @@ For commercial licensing, please contact support@quantumnous.com
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
     'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-body: var(--font-ui-sans);
-  --background: #f8f9fb;
+  --background: #f8f8f6;
   --foreground: #141418;
   --card: #ffffff;
   --card-foreground: var(--foreground);
@@ -119,10 +120,10 @@ For commercial licensing, please contact support@quantumnous.com
   --popover-foreground: var(--foreground);
   --primary: #141418;
   --primary-foreground: #fafafa;
-  --secondary: #eef0f5;
+  --secondary: #eeeef0;
   --secondary-foreground: #141418;
-  --muted: #f1f3f7;
-  --muted-foreground: #666c7a;
+  --muted: #f0f0ef;
+  --muted-foreground: #62636a;
   --accent: rgba(217, 133, 79, 0.12);
   --accent-foreground: #141418;
   --destructive: oklch(0.577 0.245 27.325);
@@ -135,14 +136,15 @@ For commercial licensing, please contact support@quantumnous.com
   --info-foreground: oklch(0.985 0 0);
   --neutral: oklch(0.708 0 0);
   --neutral-foreground: oklch(0.145 0 0);
-  --border: rgba(20, 20, 24, 0.09);
-  --input: rgba(20, 20, 24, 0.16);
-  --ring: #b35d27;
-  --brand-accent: #b35d27;
+  --border: rgb(31 29 24 / 12%);
+  --input: rgb(31 29 24 / 19%);
+  --ring: #bd470e;
+  --gateway-signal: #ff6825;
+  --brand-accent: #c94a0c;
   --brand-accent-strong: #9c4e1f;
-  --brand-accent-ink: #9f5122;
+  --brand-accent-ink: #aa3d09;
   --brand-accent-foreground: #ffffff;
-  --brand-accent-wash: rgba(217, 133, 79, 0.15);
+  --brand-accent-wash: #ffede2;
   --surface-elevated: #ffffff;
   --surface-subtle: #f3f4f8;
   --surface-hover: #e9ecf3;
@@ -154,20 +156,29 @@ For commercial licensing, please contact support@quantumnous.com
   --overview-accent-1: var(--chart-1);
   --overview-accent-2: var(--chart-2);
   --overview-accent-3: var(--chart-3);
-  --sidebar: #f3f4f7;
-  --sidebar-foreground: #4b5160;
+  --sidebar: #fff;
+  --sidebar-foreground: #505158;
   --sidebar-primary: #b35d27;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e8ebf3;
+  --sidebar-accent: #f1f1f0;
   --sidebar-accent-foreground: #141418;
-  --sidebar-border: rgba(20, 20, 24, 0.08);
+  --sidebar-border: rgb(31 29 24 / 11%);
   --sidebar-ring: #b35d27;
   --skeleton-base: var(--muted);
   --skeleton-highlight: var(--card);
   --table-row: transparent;
-  --table-row-hover: rgba(20, 20, 24, 0.035);
-  --table-header: rgba(20, 20, 24, 0.025);
-  --table-header-hover: var(--table-row-hover);
+  --table-row-hover: color-mix(in srgb, var(--foreground) 4%, var(--card));
+  --table-row-selected: color-mix(
+    in srgb,
+    var(--brand-accent) 12%,
+    var(--card)
+  );
+  --table-header: #f2f2f1;
+  --table-header-hover: color-mix(
+    in srgb,
+    var(--foreground) 3%,
+    var(--table-header)
+  );
   /* Disabled rows: kept subtle so they read as "quiet", not as a colored
      alert state. */
   --table-disabled: color-mix(
@@ -191,18 +202,18 @@ For commercial licensing, please contact support@quantumnous.com
   /* Native controls follow the theme; Dark Reader also reads this to detect
      the built-in dark theme. */
   color-scheme: dark;
-  --background: #09090b;
+  --background: #0d0e10;
   --foreground: #f4f4f5;
-  --card: #121215;
+  --card: #16171a;
   --card-foreground: var(--foreground);
-  --popover: #1c1c21;
+  --popover: #1b1c20;
   --popover-foreground: var(--foreground);
   --primary: #f4f4f5;
   --primary-foreground: #09090b;
   --secondary: #222227;
   --secondary-foreground: #f4f4f5;
   --muted: #19191d;
-  --muted-foreground: #8e8e97;
+  --muted-foreground: #a9aaaf;
   --accent: rgba(232, 168, 124, 0.14);
   --accent-foreground: #f4f4f5;
   --destructive: oklch(0.704 0.191 22.216);
@@ -215,14 +226,14 @@ For commercial licensing, please contact support@quantumnous.com
   --info-foreground: oklch(0.145 0 0);
   --neutral: oklch(0.76 0 0);
   --neutral-foreground: oklch(0.155 0 0);
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.14);
-  --ring: #e8a87c;
-  --brand-accent: #e8a87c;
+  --border: rgb(255 255 255 / 11%);
+  --input: rgb(255 255 255 / 17%);
+  --ring: #ff8e52;
+  --brand-accent: #ff752f;
   --brand-accent-strong: #d9854f;
-  --brand-accent-ink: #efb58c;
+  --brand-accent-ink: #ff985f;
   --brand-accent-foreground: #141418;
-  --brand-accent-wash: rgba(232, 168, 124, 0.16);
+  --brand-accent-wash: rgb(255 104 37 / 13%);
   --surface-elevated: #16161a;
   --surface-subtle: #19191d;
   --surface-hover: #222227;
@@ -234,20 +245,29 @@ For commercial licensing, please contact support@quantumnous.com
   --overview-accent-1: var(--chart-1);
   --overview-accent-2: var(--chart-2);
   --overview-accent-3: var(--chart-3);
-  --sidebar: #0c0c0e;
-  --sidebar-foreground: #a1a1aa;
+  --sidebar: #111215;
+  --sidebar-foreground: #b7b8bf;
   --sidebar-primary: #e8a87c;
   --sidebar-primary-foreground: #141418;
-  --sidebar-accent: #19191d;
+  --sidebar-accent: #202126;
   --sidebar-accent-foreground: #f4f4f5;
-  --sidebar-border: rgba(255, 255, 255, 0.06);
+  --sidebar-border: rgb(255 255 255 / 9%);
   --sidebar-ring: #e8a87c;
   --skeleton-base: #19191d;
   --skeleton-highlight: #25252b;
   --table-row: transparent;
-  --table-row-hover: rgba(255, 255, 255, 0.035);
-  --table-header: rgba(255, 255, 255, 0.025);
-  --table-header-hover: var(--table-row-hover);
+  --table-row-hover: color-mix(in srgb, var(--foreground) 4%, var(--card));
+  --table-row-selected: color-mix(
+    in srgb,
+    var(--brand-accent) 12%,
+    var(--card)
+  );
+  --table-header: #1c1d21;
+  --table-header-hover: color-mix(
+    in srgb,
+    var(--foreground) 3%,
+    var(--table-header)
+  );
   --table-disabled: color-mix(
     in oklab,
     var(--foreground) 7%,

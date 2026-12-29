@@ -18,267 +18,239 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { ArrowUpRight, Play } from 'lucide-react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
-import {
-  formatLatency,
-  formatUptimePct,
-} from '@/features/performance-metrics/lib/format'
-import type { PerfSummaryAllData } from '@/features/performance-metrics/types'
-import { getCatalogUpdates } from '@/features/pricing/api'
+import { formatLatency } from '@/features/performance-metrics/lib/format'
+import type { PerfModelSummary } from '@/features/performance-metrics/types'
+import type { CatalogChange } from '@/features/pricing/api'
+import { ModelPerfBadge } from '@/features/pricing/components/model-perf-badge'
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
 import { discoveryModels } from '@/features/pricing/lib/discovery'
-import { getModelCategory } from '@/features/pricing/lib/model-category'
+import type { ModelCategory } from '@/features/pricing/lib/model-category'
 import type { PricingModel } from '@/features/pricing/types'
-import { useStatus } from '@/hooks/use-status'
-import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber, formatQuota } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { resolveModelProvider } from '@/lib/model-provider'
-import {
-  getModuleAccessFromStatus,
-  isSidebarModuleEnabled,
-} from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
-import { useAuthModalStore } from '@/stores/auth-modal-store'
-import { useAuthStore } from '@/stores/auth-store'
+import { cn } from '@/lib/utils'
 
-export function FeaturedModels(props: {
+const FEATURED_COUNT = 3
+const featuredReasons = ['hot', 'value', 'new', 'drops', 'fast'] as const
+type FeaturedReason = (typeof featuredReasons)[number]
+
+type FeaturedModelsProps = {
   models: PricingModel[]
-  performance?: PerfSummaryAllData['data']
-  vendors: number
-  priceRate?: number
-  usdExchangeRate?: number
-}) {
-  const { t, i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const { status } = useStatus()
-  const user = useAuthStore((s) => s.auth.user)
-  const access = getModuleAccessFromStatus(status, 'pricing')
-  const enabled =
-    access.enabled && (!access.requireAuth || !!user) && props.models.length > 0
+  category: ModelCategory
+  priceRate: number
+  usdExchangeRate: number
+  perfByModel: ReadonlyMap<string, PerfModelSummary>
+  changes?: CatalogChange[]
+  account: string
+  canTry: boolean
+}
 
-  const changes = useQuery({
-    queryKey: ['catalog-updates', `${user?.id}:${user?.group ?? ''}`],
-    enabled: enabled && !!user,
-    queryFn: async () => requireServerSuccess(await getCatalogUpdates()).data,
-    staleTime: 30000,
-  })
-  const metrics = props.performance?.models ?? []
-  const hot = discoveryModels(props.models, 'hot', metrics, [], [])
-  const text = hot.find((m) => getModelCategory(m) === 'Text')?.model_name
-  const recent = useQuery({
-    queryKey: ['featured-ttft', text],
-    enabled: enabled && !!text,
-    staleTime: 60000,
-    queryFn: async () =>
-      requireServerSuccess(await getPerfMetrics(text ?? '', 24)).data,
-  })
-  if (!enabled) return null
-
-  const group = recent.data?.groups?.find((g) => g.avg_ttft_ms > 0)
-  const summary = props.performance?.summary
-  const seen = new Set<string>()
-  const cards = [
-    { label: t('Popular · 24h'), items: hot },
-    {
-      label: t('Lowest chat cost'),
-      items: discoveryModels(props.models, 'value', [], [], []),
-    },
-    {
-      label: t('New models'),
-      items: discoveryModels(
+export function FeaturedModels(props: FeaturedModelsProps) {
+  const { t } = useTranslation()
+  const cards = useMemo(() => {
+    const metrics = [...props.perfByModel.values()]
+    const selected = new Map<
+      string,
+      { model: PricingModel; reason?: FeaturedReason }
+    >()
+    for (const reason of featuredReasons) {
+      if (reason === 'value' && props.category !== 'Text') continue
+      if ((reason === 'new' || reason === 'drops') && !props.changes?.length) {
+        continue
+      }
+      const ranked = discoveryModels(
         props.models,
-        'new',
-        [],
-        changes.data?.changes ?? [],
+        reason,
+        metrics,
+        props.changes ?? [],
         []
-      ),
-    },
-    {
-      label: t('Price drops · 7d'),
-      items: discoveryModels(
-        props.models,
-        'drops',
-        [],
-        changes.data?.changes ?? [],
-        []
-      ),
-    },
-    {
-      label: t('Low latency'),
-      items: discoveryModels(props.models, 'fast', metrics, [], []),
-    },
-  ]
-    .flatMap(({ label, items }) => {
-      const model = items.find((m) => !seen.has(m.model_name))
-      if (!model) return []
-      seen.add(model.model_name)
-      return [{ model, label }]
-    })
-    .slice(0, 3)
+      )
+      // A comparative price or latency label needs at least two comparable models.
+      if ((reason === 'value' || reason === 'fast') && ranked.length < 2) {
+        continue
+      }
+      const model = ranked[0]
+      if (!model || selected.has(model.model_name)) continue
+      selected.set(model.model_name, { model, reason })
+      if (selected.size === FEATURED_COUNT) break
+    }
+    // Fill unranked slots with different providers before repeating one.
+    const seen = new Set(
+      [...selected.values()].map(
+        ({ model }) =>
+          model.vendor_id ?? resolveModelProvider(model.model_name)?.name
+      )
+    )
+    for (const model of props.models) {
+      if (selected.size === FEATURED_COUNT) break
+      const vendor =
+        model.vendor_id ?? resolveModelProvider(model.model_name)?.name
+      if (!vendor || seen.has(vendor)) continue
+      seen.add(vendor)
+      selected.set(model.model_name, { model })
+    }
+    for (const model of props.models) {
+      if (selected.size === FEATURED_COUNT) break
+      if (!selected.has(model.model_name)) {
+        selected.set(model.model_name, { model })
+      }
+    }
+    return [...selected.values()]
+  }, [props.category, props.changes, props.models, props.perfByModel])
 
-  const priceOptions =
-    props.priceRate && props.usdExchangeRate
-      ? {
-          tokenUnit: 'M' as const,
-          priceRate: props.priceRate,
-          usdExchangeRate: props.usdExchangeRate,
-        }
+  const hotText =
+    props.category === 'Text' && cards[0]?.reason === 'hot'
+      ? cards[0].model.model_name
       : undefined
+  const recent = useQuery({
+    queryKey: ['featured-ttft', props.account, hotText],
+    enabled: !!hotText,
+    staleTime: 60000,
+    retry: false,
+    meta: { errorToast: false },
+    queryFn: async () =>
+      requireServerSuccess(await getPerfMetrics(hotText ?? '', 24)).data,
+  })
+  const group = recent.data?.groups?.find(
+    (item) => Number.isFinite(item.avg_ttft_ms) && item.avg_ttft_ms > 0
+  )
+  const labels = {
+    hot: t('Popular · 24h'),
+    value: t('Lowest chat cost'),
+    new: t('New models'),
+    drops: t('Price drops · 7d'),
+    fast: t('Low latency'),
+  }
 
   return (
-    <div className='mb-5 space-y-4 border-b pb-5'>
-      <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs tabular-nums'>
-        <div className='flex flex-wrap items-center gap-x-5 gap-y-1.5'>
-          <span className='inline-flex items-center gap-1.5'>
-            <span>{t('Online models')}</span>
-            <strong className='text-foreground font-semibold'>
-              {formatNumber(props.models.length, locale)}
-            </strong>
-          </span>
-          <span className='bg-border hidden h-3 w-px sm:inline-block' />
-          <span className='inline-flex items-center gap-1.5'>
-            <span>{t('Providers')}</span>
-            <strong className='text-foreground font-semibold'>
-              {formatNumber(props.vendors, locale)}
-            </strong>
-          </span>
-          <span className='bg-border hidden h-3 w-px sm:inline-block' />
-          <span className='inline-flex items-center gap-1.5'>
-            <span>{t('24h success rate')}</span>
-            <strong className='text-foreground font-semibold'>
-              {summary ? formatUptimePct(summary.success_rate) : '—'}
-            </strong>
-          </span>
-          <span className='bg-border hidden h-3 w-px sm:inline-block' />
-          <span className='inline-flex items-center gap-1.5'>
-            <span>{t('Latency')}</span>
-            <strong className='text-foreground font-semibold'>
-              {summary ? formatLatency(summary.avg_latency_ms) : '—'}
-            </strong>
-          </span>
-          {group && (
-            <>
-              <span className='bg-border hidden h-3 w-px sm:inline-block' />
-              <span>
-                {text} · {group.group} · TTFT (24h){' '}
-                {formatLatency(group.avg_ttft_ms)}
-              </span>
-            </>
-          )}
-        </div>
-        {!user &&
-          status?.register_enabled &&
-          Number(status.signup_bonus) > 0 && (
-            <Button
-              type='button'
-              size='sm'
-              onClick={() =>
-                useAuthModalStore.getState().openAuthModal('sign-up')
-              }
+    <ul className='grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5'>
+      {cards.map(({ model, reason }) => {
+        const name = model.model_name
+        const provider = resolveModelProvider(name)
+        const icon = model.icon || model.vendor_icon || provider?.icon
+        const vendor = model.vendor_name || provider?.name || t(props.category)
+        const perf = props.perfByModel.get(name)
+        return (
+          <li key={name} className='min-w-0'>
+            <Card
+              role='article'
+              aria-label={name}
+              className='hover:border-brand-accent/50 focus-within:border-brand-accent/50 dark:hover:border-brand-accent/50 h-full gap-5 rounded-[16px] pt-5'
             >
-              {t('Sign up')} · +{formatQuota(Number(status.signup_bonus))}
-            </Button>
-          )}
-      </div>
-
-      {cards.length > 0 && (
-        <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'>
-          {cards.map(({ label, model }) => {
-            const inferred = resolveModelProvider(model.model_name)
-            const iconKey = model.icon || model.vendor_icon || inferred?.icon
-            const vendorLabel = model.vendor_name || inferred?.name
-            return (
-              <article
-                key={model.model_name}
-                className='bg-card border-border/75 hover:border-[var(--brand-accent)]/40 flex min-w-0 flex-col gap-3 rounded-2xl border p-5 transition-colors'
-              >
-                <div className='flex items-start justify-between gap-2'>
-                  <div className='flex min-w-0 items-center gap-3'>
-                    <div className='bg-muted border-border/60 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border'>
-                      {iconKey ? (
-                        getLobeIcon(iconKey, 20)
-                      ) : (
-                        <span className='text-xs font-semibold'>
-                          {model.model_name.slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    <div className='min-w-0'>
-                      <h3 className='truncate text-sm font-semibold'>
-                        {model.model_name}
-                      </h3>
-                      {vendorLabel && (
-                        <p className='text-muted-foreground truncate font-mono text-[11px]'>
-                          {vendorLabel}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <Badge
-                    variant='secondary'
-                    className='bg-[var(--brand-accent)]/15 text-[var(--brand-accent-ink)] shrink-0 rounded-md text-[10px]'
-                  >
-                    {label}
-                  </Badge>
+              <CardHeader className='flex items-center gap-3 px-5'>
+                <div
+                  aria-hidden='true'
+                  className='bg-background border-border/80 flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border'
+                >
+                  {icon ? (
+                    getLobeIcon(icon, 26)
+                  ) : (
+                    <span className='text-base font-semibold'>
+                      {name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
                 </div>
-
-                <div className='text-xs'>
+                <div className='min-w-0 flex-1'>
+                  <h3
+                    title={name}
+                    className='line-clamp-2 text-base leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]'
+                  >
+                    {name}
+                  </h3>
+                  <div className='text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
+                    <span title={vendor} className='truncate'>
+                      {vendor}
+                    </span>
+                    {reason && (
+                      <Badge
+                        variant='secondary'
+                        className='bg-brand-accent/10 text-brand-accent-ink h-auto max-w-full rounded-md px-1.5 whitespace-normal'
+                      >
+                        {labels[reason]}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+                <CopyButton
+                  value={name}
+                  tooltip={t('Copy model name')}
+                  className='text-muted-foreground size-9'
+                />
+              </CardHeader>
+              <CardContent className='flex flex-1 flex-col gap-4 px-5'>
+                <div
+                  role='group'
+                  aria-label={t('Pricing')}
+                  className='bg-muted/55 rounded-xl px-3 py-3 font-semibold'
+                >
                   <ModelPriceCell
                     model={model}
-                    options={priceOptions}
+                    options={{
+                      tokenUnit: 'M',
+                      priceRate: props.priceRate,
+                      usdExchangeRate: props.usdExchangeRate,
+                    }}
                     showExpression={false}
                   />
                 </div>
-
-                <div className='mt-auto flex flex-wrap items-center justify-between gap-2 pt-1'>
-                  {label === t('Lowest chat cost') ? (
-                    <p className='text-muted-foreground text-[11px]'>
-                      {t('Per chat: 1,000 input + 500 output tokens')}
-                    </p>
-                  ) : (
-                    <span />
+                {perf && (
+                  <ModelPerfBadge
+                    perf={perf}
+                    className='[&_dl]:w-full [&_dl]:flex-wrap [&_dl]:justify-between [&_dl]:gap-3 [&_dt]:flex-wrap'
+                  />
+                )}
+                {reason === 'value' && (
+                  <p className='text-muted-foreground text-xs leading-relaxed'>
+                    {t('Per chat: 1,000 input + 500 output tokens')}
+                  </p>
+                )}
+                {group && hotText === name && (
+                  <p className='text-muted-foreground text-xs [overflow-wrap:anywhere]'>
+                    {group.group} · {t('Average TTFT')}{' '}
+                    {formatLatency(group.avg_ttft_ms)}
+                  </p>
+                )}
+              </CardContent>
+              <CardFooter className='flex-wrap justify-between gap-2 bg-transparent px-5 py-3'>
+                <Link
+                  to='/pricing'
+                  search={{ model: name }}
+                  className={cn(
+                    buttonVariants({ variant: 'link' }),
+                    'h-9 px-0'
                   )}
-                  <div className='flex items-center gap-1.5'>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      className='h-7 rounded-full px-3 text-xs'
-                      render={
-                        <Link
-                          to='/pricing'
-                          search={{ search: model.model_name }}
-                        />
-                      }
-                    >
-                      {t('View Pricing')}
-                    </Button>
-                    {getModelCategory(model) === 'Text' &&
-                      isSidebarModuleEnabled('chat', 'playground', status) && (
-                        <Button
-                          size='sm'
-                          className='h-7 rounded-full px-3 text-xs'
-                          render={
-                            <Link
-                              to='/playground'
-                              search={{ model: model.model_name }}
-                            />
-                          }
-                        >
-                          {t('Try now')}
-                        </Button>
-                      )}
-                  </div>
-                </div>
-              </article>
-            )
-          })}
-        </div>
-      )}
-    </div>
+                >
+                  {t('View Pricing')}
+                  <ArrowUpRight aria-hidden='true' />
+                </Link>
+                {props.canTry && (
+                  <Link
+                    to='/playground'
+                    search={{ model: name }}
+                    className={cn(
+                      buttonVariants({ variant: 'outline' }),
+                      'h-9 rounded-lg px-3'
+                    )}
+                  >
+                    <Play aria-hidden='true' className='size-3.5' />
+                    {t('Try now')}
+                  </Link>
+                )}
+              </CardFooter>
+            </Card>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

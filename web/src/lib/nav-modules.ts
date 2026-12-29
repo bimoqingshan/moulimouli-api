@@ -223,3 +223,13 @@ export function isSidebarModuleEnabled(
     return true
   }
 }
+
+/** Public API key shortcuts follow both the console and its token entry. */
+export function isApiKeyLinkEnabled(
+  status: Record<string, unknown> | null
+): boolean {
+  return (
+    parseHeaderNavModulesFromStatus(status).console &&
+    isSidebarModuleEnabled('console', 'token', status)
+  )
+}

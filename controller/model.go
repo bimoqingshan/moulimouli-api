@@ -264,14 +264,24 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 	var models []string
-	if routing, ok := common.GetContextKeyType[model.TokenRouting](c, constant.ContextKeyTokenRouting); ok && groups.tokenGroup == "auto" && len(routing.Models) > 0 {
-		models = nil
+	if groups.tokenGroup == "auto" {
 		seen := map[string]bool{}
 		for _, group := range ownerGroups {
 			for _, name := range model.GetGroupEnabledModels(group) {
-				if !seen[name] && slices.Contains(service.ModelRouteGroups(c, name, ownerGroups), group) {
+				if !slices.Contains(service.ModelRouteGroups(c, name, ownerGroups), group) {
+					continue
+				}
+				if !seen[name] {
 					seen[name] = true
 					models = append(models, name)
+				}
+				root := model.RouteRoot(name)
+				if root == "" || seen[root] || modelLimitEnable && !tokenModelLimit[name] && !tokenModelLimit[ratio_setting.RoutingMatchModelName(name)] {
+					continue
+				}
+				if slices.Contains(service.ModelRouteGroups(c, root, ownerGroups), group) {
+					seen[root] = true
+					models = append(models, root)
 				}
 			}
 		}

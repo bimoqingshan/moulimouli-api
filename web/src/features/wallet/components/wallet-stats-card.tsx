@@ -16,116 +16,93 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Activity, BarChart3, Receipt, WalletCards } from 'lucide-react'
+import { Activity, ArrowDown, BarChart3, Plus, WalletCards } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
-import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatQuota } from '@/lib/format'
+import { formatNumber, formatQuota } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import type { UserWalletData } from '../types'
 
 interface WalletStatsCardProps {
   user: UserWalletData | null
   loading?: boolean
-  onOpenBilling?: () => void
+  showPlans?: boolean
 }
 
 export function WalletStatsCard(props: WalletStatsCardProps) {
   const { t } = useTranslation()
-  if (props.loading) {
-    return (
-      <div className='grid grid-cols-3 divide-x rounded-lg border'>
-        {['balance', 'usage', 'requests'].map((key) => (
-          <div key={key} className='min-w-0 px-2.5 py-2.5 sm:px-5 sm:py-4'>
-            <Skeleton className='h-3.5 w-full' />
-            <Skeleton className='mt-2 h-6 w-full sm:h-7' />
-            <Skeleton className='mt-1.5 hidden h-3.5 w-24 md:block' />
-          </div>
-        ))}
-      </div>
-    )
-  }
-
-  const stats: {
-    label: string
-    value: string
-    description: string
-    icon: typeof WalletCards
-    tone: IconBadgeTone
-  }[] = [
-    {
-      label: t('Current Balance'),
-      value: formatQuota(props.user?.quota ?? 0),
-      description: t('Remaining quota'),
-      icon: WalletCards,
-      tone: 'success',
-    },
+  const stats = [
     {
       label: t('Total Usage'),
       value: formatQuota(props.user?.used_quota ?? 0),
-      description: t('Total consumed quota'),
       icon: BarChart3,
-      tone: 'info',
     },
     {
       label: t('API Requests'),
-      value: (props.user?.request_count ?? 0).toLocaleString(),
-      description: t('Total requests made'),
+      value: formatNumber(props.user?.request_count ?? 0),
       icon: Activity,
-      tone: 'chart-4',
     },
   ]
-
   return (
-    <div className='border-border/80 bg-card relative overflow-hidden rounded-2xl border'>
-      <div
-        aria-hidden='true'
-        className='orbis-dot-grid pointer-events-none absolute inset-0 opacity-65'
-      />
-      <div
-        aria-hidden='true'
-        className='pointer-events-none absolute -top-16 -right-16 size-64 rounded-full bg-[var(--brand-accent)]/15 blur-3xl'
-      />
-      {props.onOpenBilling && (
-        <div className='relative flex justify-end px-4 pt-4 sm:px-6 sm:pt-5'>
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={props.onOpenBilling}
-            className='bg-background/70 h-8 gap-1.5 rounded-full px-3.5 text-xs backdrop-blur-md'
+    <Card
+      data-card-hover='false'
+      aria-busy={props.loading}
+      className='grid min-w-0 gap-0 p-0 @min-[46rem]/wallet:grid-cols-[minmax(0,1.15fr)_minmax(0,1.5fr)]'
+    >
+      <div className='bg-foreground text-background dark:bg-muted/55 dark:text-foreground flex min-w-0 flex-col items-start gap-3 px-5 py-5 sm:px-6 sm:py-6'>
+        <h3 className='inline-flex items-center gap-2 text-sm font-medium'>
+          <WalletCards className='size-4' aria-hidden='true' />
+          {t('Current Balance')}
+        </h3>
+        {props.loading ? (
+          <Skeleton className='h-10 w-36 bg-current/20' />
+        ) : (
+          <strong className='max-w-full text-3xl leading-tight font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-4xl'>
+            {formatQuota(props.user?.quota ?? 0)}
+          </strong>
+        )}
+        <div className='mt-1 flex max-w-full flex-wrap items-center gap-2'>
+          <a
+            href='#wallet-add-funds'
+            className={cn(
+              buttonVariants(),
+              'gateway-action h-10 max-w-full gap-1.5 px-4 text-sm font-semibold'
+            )}
           >
-            <Receipt className='size-3.5' aria-hidden='true' />
-            {t('Order History')}
-          </Button>
+            <Plus aria-hidden='true' />
+            {t('Recharge')}
+          </a>
+          {props.showPlans && (
+            <a
+              href='#wallet-plans'
+              className={cn(
+                buttonVariants({ variant: 'ghost' }),
+                'h-auto min-h-10 max-w-full gap-1.5 px-3 py-2 whitespace-normal hover:bg-current/10 hover:text-inherit'
+              )}
+            >
+              {t('Subscription Plans')}
+              <ArrowDown aria-hidden='true' />
+            </a>
+          )}
         </div>
-      )}
-      <div className='divide-border/60 relative grid grid-cols-3 divide-x'>
+      </div>
+      <dl className='grid min-w-0 grid-cols-2 items-center divide-x py-5'>
         {stats.map((item) => (
-          <div
-            key={item.label}
-            className='min-w-0 px-3 py-5 sm:px-6 sm:py-7'
-          >
-            <div className='flex items-center gap-1.5 sm:gap-2.5'>
-              <IconBadge tone={item.tone} size='stat'>
-                <item.icon />
-              </IconBadge>
-              <div className='text-muted-foreground truncate text-[11px] font-medium tracking-wider uppercase sm:text-xs'>
-                {item.label}
-              </div>
-            </div>
-
-            <div className='text-foreground mt-2 font-mono text-base font-bold tracking-tight break-all tabular-nums sm:mt-3 sm:text-3xl'>
-              {item.value}
-            </div>
-            <div className='text-muted-foreground/70 mt-1 hidden text-xs md:block'>
-              {item.description}
-            </div>
+          <div key={item.label} className='min-w-0 space-y-2 px-4 sm:px-6'>
+            <dt className='text-muted-foreground flex items-center gap-1.5 text-xs font-medium wrap-anywhere sm:text-sm'>
+              <item.icon className='size-4 shrink-0' aria-hidden='true' />
+              {item.label}
+            </dt>
+            <dd className='text-lg font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-2xl'>
+              {props.loading ? <Skeleton className='h-7 w-4/5' /> : item.value}
+            </dd>
           </div>
         ))}
-      </div>
-      <div aria-hidden='true' className='orbis-ticket-divider h-0' />
-    </div>
+      </dl>
+    </Card>
   )
 }

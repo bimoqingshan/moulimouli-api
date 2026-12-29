@@ -341,7 +341,9 @@ func TestPluginTaskPricesBesideAChatPrice(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister(key) })
 	}
-	insertPricingEndpointChannel(t, 940, constant.ChannelTypeTaskPlugin, dto.ChannelOtherSettings{})
+	dual := Channel{Id: 940, Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled}
+	dual.SetSetting(dto.ChannelSettings{TaskPluginKey: "pricing-dual"})
+	require.NoError(t, DB.Create(&dual).Error)
 	// A legacy channel type pricing-task claims, and an ordinary channel.
 	insertPricingEndpointChannel(t, 941, 9400, dto.ChannelOtherSettings{})
 	insertPricingEndpointChannel(t, 942, constant.ChannelTypeOpenAI, dto.ChannelOtherSettings{})
@@ -365,7 +367,7 @@ func TestPluginTaskPricesBesideAChatPrice(t *testing.T) {
 		variantMode, variantExpr string
 		compatible, relay        bool
 		issue                    string
-		// channels serving the model besides the task plugin channel.
+		// Channels serving the model besides its plugin provider.
 		channels []int
 		// ordinary: public pricing shows the model-level price beside the
 		// variants.
@@ -377,12 +379,13 @@ func TestPluginTaskPricesBesideAChatPrice(t *testing.T) {
 		// Ordinary requests reject a usage expression.
 		{model: "dual-usage", plugin: "pricing-dual", variantMode: billing_setting.BillingModeTieredExpr, variantExpr: usageExpr, compatible: true, relay: true, channels: []int{942}},
 		{model: "dual-split", plugin: "pricing-dual", variantMode: billing_setting.BillingModeTieredExpr, variantExpr: usageExpr, compatible: true, relay: true, ordinary: true},
-		{model: "task-tokens", plugin: "pricing-task", variantMode: billing_setting.BillingModeTieredExpr, issue: ModelPricingIssueUnconfigured, channels: []int{941}},
+		{model: "task-tokens", plugin: "pricing-task", variantMode: billing_setting.BillingModeTieredExpr, issue: ModelPricingIssueUnconfigured},
 		{model: "task-images", plugin: "pricing-task", variantMode: billing_setting.BillingModeTieredExpr, issue: ModelPricingIssueUnconfigured, channels: []int{942}, ordinary: true},
 		{model: "task-flat", plugin: "pricing-task", compatible: true},
 	}
+	providers := map[string]int{"pricing-dual": 940, "pricing-task": 941}
 	for _, tc := range tests {
-		for _, channelID := range append([]int{940}, tc.channels...) {
+		for _, channelID := range append([]int{providers[tc.plugin]}, tc.channels...) {
 			insertPricingEndpointAbility(t, channelID, tc.model)
 		}
 	}
@@ -496,10 +499,12 @@ func TestModelPricingIssuesFollowPluginChanges(t *testing.T) {
 	// Channels serve declared models under their own spelling, a case variant
 	// or a channel alias; a disabled ability serves nothing.
 	mapping := `{"ordinary-alias":"issue-ordinary"}`
-	require.NoError(t, DB.Create(&Channel{
+	alpha := Channel{
 		Id: 940, Type: constant.ChannelTypeTaskPlugin, Key: "key-940", Status: common.ChannelStatusEnabled, Name: "channel-940",
 		Models: "ordinary-alias", ModelMapping: &mapping,
-	}).Error)
+	}
+	alpha.SetSetting(dto.ChannelSettings{TaskPluginKey: "issue-alpha"})
+	require.NoError(t, DB.Create(&alpha).Error)
 	for _, name := range []string{"issue-priced", "issue-per-call", "Issue-Unpriced", "ordinary-alias", "issue-shared"} {
 		insertPricingEndpointAbility(t, 940, name)
 	}
@@ -517,13 +522,22 @@ func TestModelPricingIssuesFollowPluginChanges(t *testing.T) {
 	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister("issue-beta") })
 	incompatible := ModelPricingIssue{ModelName: "issue-shared", PluginKey: "issue-beta", PluginName: "Beta", Reason: ModelPricingIssueIncompatible}
 
+	beta := Channel{Id: 941, Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusManuallyDisabled}
+	beta.SetSetting(dto.ChannelSettings{TaskPluginKey: "issue-beta"})
+	require.NoError(t, DB.Create(&beta).Error)
+	insertPricingEndpointAbility(t, beta.Id, "issue-shared")
+	issues, err := GetModelPricingIssues("issue-beta")
+	require.NoError(t, err)
+	assert.Empty(t, issues, "a disabled channel cannot serve the shared model")
+	require.NoError(t, DB.Model(&beta).Update("status", common.ChannelStatusEnabled).Error)
+
 	assert.Equal(t, []ModelPricingIssue{
 		{ModelName: "issue-dropped", PluginKey: "issue-alpha", PluginName: "Alpha", Reason: ModelPricingIssueStale},
 		ordinary,
 		incompatible,
 		unpriced,
 	}, ownIssues())
-	issues, err := GetModelPricingIssues("issue-beta")
+	issues, err = GetModelPricingIssues("issue-beta")
 	require.NoError(t, err)
 	assert.Equal(t, []ModelPricingIssue{incompatible}, issues)
 

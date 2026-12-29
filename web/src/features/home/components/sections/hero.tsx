@@ -16,45 +16,50 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import {
-  ArrowUp,
+  ArrowRight,
   BookOpen,
+  ChevronRight,
   KeyRound,
-  Tags,
-  CodeXml,
-  Languages,
-  ListChecks,
+  Terminal,
 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  PromptInput,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
-  type PromptInputMessage,
-} from '@/components/ai-elements/prompt-input'
-import { Suggestion } from '@/components/ai-elements/suggestion'
-import { MouliDynamicLogo } from '@/components/brand'
-import { ModelSelector } from '@/components/model-group-selector'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { setPendingHomePrompt } from '@/features/playground/lib/storage/prompt-handoff'
+import { CopyButton } from '@/components/copy-button'
+import { DocumentationLink } from '@/components/documentation-link'
+import { buttonVariants } from '@/components/ui/button'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
-import { getModelCategory } from '@/features/pricing/lib/model-category'
+import { routeFamilies } from '@/features/pricing/lib/route-families'
 import { useStatus } from '@/hooks/use-status'
-import { getLobeIcon } from '@/lib/lobe-icon'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
+import { getGatewayAddress } from '@/lib/gateway-address'
 import {
-  getModuleAccessFromStatus,
-  isSidebarModuleEnabled,
+  isApiKeyLinkEnabled,
+  parseHeaderNavModulesFromStatus,
 } from '@/lib/nav-modules'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
+
+import { NetworkTopology } from '../network-topology'
+import { ProviderStrip } from '../provider-strip'
 
 export function Hero() {
-  const { t } = useTranslation()
-  const navigate = useNavigate()
+  const { t, i18n } = useTranslation()
   const { status } = useStatus()
+  const modules = parseHeaderNavModulesFromStatus(status)
+  const authenticated = useAuthStore((s) => !!s.auth.user)
+  const canBrowse =
+    !!status &&
+    modules.pricing.enabled &&
+    (!modules.pricing.requireAuth || authenticated)
+  const { models, vendors } = usePricingData(canBrowse)
+  const modelCount = useMemo(
+    () => (canBrowse ? routeFamilies(models).length : 0),
+    [canBrowse, models]
+  )
   const configuredDocsLink = (status?.docs_link as string | undefined)?.trim()
   const docsUrl =
     configuredDocsLink &&
@@ -62,245 +67,95 @@ export function Hero() {
     configuredDocsLink !== 'http://docs.newapi.pro'
       ? configuredDocsLink
       : '/docs'
-  const { models, vendors } = usePricingData()
-  const enabled = isSidebarModuleEnabled('chat', 'playground', status)
-  const promptRef = useRef<HTMLTextAreaElement>(null)
-  const modelOptions = useMemo(
-    () =>
-      models.map((item) => ({
-        label: item.model_name,
-        value: item.model_name,
-        vendorName: item.vendor_name,
-        modality: getModelCategory(item),
-      })),
-    [models]
-  )
-  const [selectedModel, setSelectedModel] = useState('')
-  const activeModel =
-    selectedModel && modelOptions.some((m) => m.value === selectedModel)
-      ? selectedModel
-      : (modelOptions.find((m) => m.modality === 'Text')?.value ??
-        modelOptions[0]?.value ??
-        '')
-  const examples = [
-    {
-      icon: CodeXml,
-      label: t('Write code'),
-      prompt: t(
-        'Write a Python function that removes duplicates from a list while preserving order. Include a test.'
-      ),
-    },
-    {
-      icon: Languages,
-      label: t('Translate'),
-      prompt: t(
-        'Translate this into French for a work email: Can we move our meeting to Friday?'
-      ),
-    },
-    {
-      icon: ListChecks,
-      label: t('Make a plan'),
-      prompt: t(
-        'Plan a week of learning SQL in 30 minutes a day, with one exercise per day.'
-      ),
-    },
-  ]
-  const [text, setText] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-
-  async function handleSubmit(message: PromptInputMessage) {
-    const prompt = message.text?.trim()
-    if (!enabled || submitting || !prompt) return
-
-    setSubmitting(true)
-    setError('')
-    try {
-      setPendingHomePrompt(prompt)
-      await navigate({
-        to: '/playground',
-        search: activeModel ? { model: activeModel } : undefined,
-      })
-    } catch {
-      setPendingHomePrompt('')
-      setError(t('Unable to open chat'))
-    } finally {
-      setSubmitting(false)
-    }
-  }
+  const baseUrl = `${getGatewayAddress(status)}/v1`
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
 
   return (
-    <section className='home-topology relative isolate flex min-h-svh flex-col overflow-hidden px-4 pt-24 pb-10 sm:px-6 lg:px-8'>
-      <div
-        aria-hidden='true'
-        className='orbis-dot-grid pointer-events-none absolute inset-0 -z-20 [mask-image:radial-gradient(ellipse_62%_54%_at_50%_42%,black_15%,transparent_80%)] opacity-65'
-      />
-      <div className='relative z-10 mx-auto flex w-full max-w-[1320px] flex-1 flex-col items-center justify-center pb-10 text-center'>
-        <h1 className='display-heading text-[clamp(3rem,6vw,5.25rem)] leading-[1.06] font-semibold tracking-[-0.03em] text-balance'>
-          <span className='block'>{t('Think clearly.')}</span>
-        </h1>
-        <p className='text-muted-foreground mt-4 max-w-xl text-[clamp(0.95rem,1.2vw,1.1rem)] leading-relaxed text-balance'>
-          {t(
-            'An AI workspace that structures your reasoning, not just your answers.'
-          )}
-        </p>
-        <div className='relative mt-7 flex w-full max-w-[34rem] flex-col items-center sm:mt-9'>
-          <div className='relative z-20 -mb-2.5'>
-            <div
-              aria-hidden='true'
-              className='pointer-events-none absolute inset-x-1 bottom-0 h-5 rounded-full bg-[var(--brand-accent)]/20 blur-lg'
-            />
-            <MouliDynamicLogo variant='peeking' ariaLabel={t('MouliMouli')} />
+    <section className='relative overflow-hidden pt-16 lg:pt-18'>
+      <div className='mx-auto grid w-full max-w-[1280px] grid-cols-1 items-center gap-7 px-5 pt-12 pb-9 sm:px-8 sm:py-16 lg:min-h-[min(43rem,75svh)] lg:grid-cols-[minmax(0,.92fr)_minmax(0,1.08fr)] lg:gap-0 lg:py-16 xl:py-20'>
+        <div className='relative z-10 mx-auto flex w-full max-w-[38rem] min-w-0 flex-col items-center text-center lg:items-start lg:text-left'>
+          <div className='mb-5 flex flex-wrap items-center justify-center gap-2 text-[13px] font-medium sm:mb-6 lg:justify-start'>
+            <span className='inline-flex items-center gap-2'>
+              <span className='gateway-mark' aria-hidden='true' />
+              {t('Unified AI gateway')}
+            </span>
+            {modelCount > 0 && (
+              <Link
+                to='/pricing'
+                className='text-muted-foreground hover:text-brand-accent-ink inline-flex items-center gap-1 border-l pl-2.5 transition-colors'
+              >
+                {t('{{total}} models available', {
+                  total: formatNumber(modelCount, locale),
+                })}
+                <ChevronRight className='size-3.5' aria-hidden='true' />
+              </Link>
+            )}
           </div>
-          <PromptInput
-            className='relative w-full'
-            groupClassName='home-prompt rounded-[18px] transition-colors has-disabled:opacity-100 motion-reduce:transition-none'
-            maxFiles={0}
-            onError={() => setError(t('Enter text only.'))}
-            onSubmit={handleSubmit}
-          >
-            <PromptInputTextarea
-              ref={promptRef}
-              aria-label={t('Ask anything')}
-              aria-describedby='home-agent-status'
-              className='min-h-[46px] px-4 pt-3 pb-1.5 text-sm break-words sm:px-5 sm:text-[15px]'
-              disabled={!enabled}
-              placeholder={t('Break down a decision, problem, or idea…')}
-              value={text}
-              onChange={(event) => {
-                setText(event.currentTarget.value)
-                setError('')
-              }}
-            />
-            <PromptInputFooter className='px-3 pt-0 pb-2.5 sm:px-3.5'>
-              <div className='flex min-w-0 items-center gap-2'>
-                {enabled && modelOptions.length > 0 && (
-                  <ModelSelector
-                    selectedModel={activeModel}
-                    models={modelOptions}
-                    onModelChange={setSelectedModel}
-                    className='h-7 max-w-[13rem] px-2.5 text-xs'
-                  />
+          <h1 lang={locale} className='gateway-headline text-balance'>
+            <span className='block'>{t('One API.')}</span>
+            <span>
+              {t('Many models')}
+              <span className='gateway-stop' aria-hidden='true' />
+            </span>
+          </h1>
+          <p className='text-muted-foreground mt-5 max-w-[30rem] text-base leading-[1.8] text-pretty sm:mt-6 sm:text-lg'>
+            {t(
+              'Use one key for text, images, video, audio and music. Keep your OpenAI SDK and switch between compatible models by changing the model ID.'
+            )}
+          </p>
+          <div className='relative z-10 mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8 lg:justify-start'>
+            {isApiKeyLinkEnabled(status) && (
+              <Link
+                to='/keys'
+                className={cn(
+                  buttonVariants({ size: 'lg' }),
+                  'gateway-action h-12 gap-2 rounded-xl px-4 text-[15px] font-semibold sm:px-6'
                 )}
-                <span
-                  id='home-agent-status'
-                  className={cn(
-                    enabled
-                      ? 'sr-only'
-                      : 'text-muted-foreground font-mono text-xs'
-                  )}
-                >
-                  {enabled
-                    ? t('Continue in Playground')
-                    : t('Playground is disabled')}
-                </span>
-              </div>
-              <PromptInputSubmit
-                aria-label={t('Continue in Playground')}
-                className='bg-primary text-primary-foreground hover:bg-primary/90 size-8 rounded-full'
-                disabled={!enabled || submitting || !text.trim()}
               >
-                <ArrowUp className='size-4' aria-hidden='true' />
-              </PromptInputSubmit>
-            </PromptInputFooter>
-          </PromptInput>
-          {enabled && !text && (
-            <div className='relative z-10 mt-4 flex flex-wrap justify-center gap-2'>
-              {examples.map((example) => (
-                <Suggestion
-                  key={example.label}
-                  suggestion={example.prompt}
-                  variant='ghost'
-                  className='bg-card/75 text-muted-foreground border-border/80 hover:text-foreground rounded-full border px-3.5 text-xs hover:border-[var(--brand-accent)]/50 has-data-[icon=inline-start]:pl-3.5'
-                  onClick={(prompt) => {
-                    setText(prompt)
-                    setError('')
-                    promptRef.current?.focus()
-                  }}
-                >
-                  <example.icon aria-hidden='true' data-icon='inline-start' />
-                  {example.label}
-                </Suggestion>
-              ))}
-            </div>
-          )}
-          {error && (
-            <p role='alert' className='text-destructive mt-3 text-left text-sm'>
-              {error}
-            </p>
-          )}
-          <div className='relative z-10 mt-6 flex flex-wrap justify-center gap-3'>
-            {isSidebarModuleEnabled('console', 'token', status) && (
-              <Button
-                size='lg'
-                className='h-11 rounded-full px-6 has-data-[icon=inline-start]:pl-6'
-                render={<Link to='/keys' />}
-              >
-                <KeyRound data-icon='inline-start' />
+                <KeyRound className='size-4.5' aria-hidden='true' />
                 {t('Get API Key')}
-              </Button>
+              </Link>
             )}
-            {getModuleAccessFromStatus(status, 'pricing').enabled && (
-              <Button
-                size='lg'
-                variant='outline'
-                className='h-11 rounded-full px-6 has-data-[icon=inline-start]:pl-6'
-                render={<Link to='/pricing' />}
+            {modules.pricing.enabled && (
+              <Link
+                to='/pricing'
+                className={cn(
+                  buttonVariants({ size: 'lg', variant: 'outline' }),
+                  'border-input bg-card h-12 gap-2 rounded-xl px-4 text-[15px] sm:px-6'
+                )}
               >
-                <Tags aria-hidden='true' data-icon='inline-start' />
                 {t('View Pricing')}
-              </Button>
+                <ArrowRight aria-hidden='true' />
+              </Link>
             )}
-            <a
-              className={cn(
-                buttonVariants({ size: 'lg', variant: 'outline' }),
-                'h-11 rounded-full px-6 has-data-[icon=inline-start]:pl-6'
-              )}
-              href={docsUrl}
-              target={docsUrl.startsWith('/') ? undefined : '_blank'}
-              rel='noopener noreferrer'
-            >
-              <BookOpen data-icon='inline-start' />
-              {t('Quick Integration')}
-            </a>
-          </div>
-        </div>
-      </div>
-      {vendors.length > 0 && (
-        <div
-          role='region'
-          aria-label={t('Connected providers')}
-          className='home-provider-marquee relative z-10 mx-auto w-full max-w-5xl overflow-hidden py-3'
-        >
-          <div className='home-provider-track flex w-max'>
-            {[false, true].map((isDuplicate) => (
-              <div
-                key={String(isDuplicate)}
-                aria-hidden={isDuplicate}
-                className='flex shrink-0 items-center gap-3 pr-3 sm:gap-5 sm:pr-5'
+            {modules.docs && (
+              <DocumentationLink
+                className='text-muted-foreground hover:text-foreground inline-flex min-h-10 items-center gap-2 px-2 text-sm font-medium transition-colors'
+                href={docsUrl}
               >
-                {vendors.map((vendor) => (
-                  <div
-                    key={vendor.id}
-                    className='text-muted-foreground/75 bg-card/35 border-border/50 flex shrink-0 items-center gap-2.5 rounded-full border px-4 py-2.5 text-sm font-medium'
-                  >
-                    <span className='flex size-5 items-center justify-center'>
-                      {vendor.icon ? (
-                        getLobeIcon(vendor.icon, 20)
-                      ) : (
-                        <span className='text-xs font-semibold'>
-                          {vendor.name.slice(0, 1)}
-                        </span>
-                      )}
-                    </span>
-                    <span>{vendor.name}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
+                <BookOpen className='size-4' aria-hidden='true' />
+                {t('Quick Integration')}
+              </DocumentationLink>
+            )}
+          </div>
+          <div className='text-muted-foreground mt-5 flex max-w-full items-center gap-2 font-mono text-[13px] sm:mt-6'>
+            <Terminal
+              className='text-brand-accent-ink size-4 shrink-0'
+              aria-hidden='true'
+            />
+            <code className='truncate select-all' title={baseUrl}>
+              {baseUrl}
+            </code>
+            <CopyButton
+              value={baseUrl}
+              tooltip={t('Copy base URL')}
+              className='size-9'
+            />
           </div>
         </div>
-      )}
+        <NetworkTopology docsUrl={modules.docs ? docsUrl : undefined} />
+      </div>
+      <ProviderStrip vendors={canBrowse ? vendors : []} />
     </section>
   )
 }

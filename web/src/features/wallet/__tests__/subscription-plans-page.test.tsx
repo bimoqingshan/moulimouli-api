@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 
@@ -48,11 +48,17 @@ const plan = {
   allow_balance_pay: true,
 }
 
-function renderPlans(plans: { plan: typeof plan }[]) {
+function renderPlans(
+  plans: { plan: typeof plan & { max_purchase_per_user?: number } }[],
+  subscriptions: { subscription: Record<string, unknown> }[] = []
+) {
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     const responses: Record<string, unknown> = {
       '/api/subscription/plans': plans,
-      '/api/subscription/self': { subscriptions: [], all_subscriptions: [] },
+      '/api/subscription/self': {
+        subscriptions,
+        all_subscriptions: subscriptions,
+      },
       '/api/user/self': { quota: 5000000 },
       '/api/user/topup/info': { payment_compliance_confirmed: true },
     }
@@ -70,6 +76,10 @@ function renderPlans(plans: { plan: typeof plan }[]) {
   )
 }
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 describe('SubscriptionPlansPage', () => {
   it('opens checkout for the plan the signed-in customer selects', async () => {
     renderPlans([{ plan }])
@@ -80,6 +90,56 @@ describe('SubscriptionPlansPage', () => {
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('MouliMouli Starter')).toBeVisible()
+  })
+
+  it('shows complete plan names and the correct checkout when comparing plans', async () => {
+    const title = 'MouliMouli Advanced Team Plan With Extended Context Support'
+    renderPlans([
+      { plan },
+      { plan: { ...plan, id: 2, title, price_amount: 39 } },
+    ])
+    const second = await screen.findByRole('article', { name: title })
+    expect(within(second).getByRole('heading', { name: title })).toHaveClass(
+      'wrap-anywhere'
+    )
+    expect(within(second).getByText('$39.00')).toBeVisible()
+    expect(screen.queryByText('Recommended')).toBeNull()
+    expect(
+      screen.getByRole('combobox', { name: 'Billing preference' })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Refresh subscriptions' })
+    ).toBeEnabled()
+    fireEvent.click(
+      within(second).getByRole('button', { name: 'Subscribe Now' })
+    )
+    expect(
+      within(await screen.findByRole('dialog')).getByText(title)
+    ).toBeVisible()
+  })
+
+  it('keeps usage and the reached purchase limit visible without hovering', async () => {
+    renderPlans(
+      [{ plan: { ...plan, max_purchase_per_user: 1 } }],
+      [
+        {
+          subscription: {
+            id: 32,
+            plan_id: 1,
+            status: 'active',
+            end_time: 4102444800,
+            amount_total: 4500000,
+            amount_used: 1125000,
+          },
+        },
+      ]
+    )
+    expect(
+      await screen.findByRole('progressbar', { name: 'Used' })
+    ).toHaveAttribute('aria-valuenow', '25')
+    expect(screen.getByRole('button', { name: 'Limit Reached' })).toBeDisabled()
+    expect(screen.getByText('Purchase limit reached (1/1)')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Subscribe Now' })).toBeNull()
   })
 
   it('explains when subscriptions are unavailable', async () => {

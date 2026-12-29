@@ -51,10 +51,8 @@ export function FAQPanel() {
       loading={loading}
       empty={!list.length}
       emptyMessage={t('No FAQ entries available')}
-      height='h-80'
-      contentClassName='p-0'
     >
-      <ScrollArea className='h-80'>
+      <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-80'>
         <Accordion className='w-full px-4 sm:px-5'>
           {list.map((item: FAQItem, idx: number) => {
             const key = item.id ?? `faq-${idx}`
@@ -66,12 +64,12 @@ export function FAQPanel() {
                 className='border-border/60'
               >
                 <AccordionTrigger className='text-start hover:no-underline'>
-                  <Markdown className='text-sm leading-relaxed font-semibold'>
+                  <Markdown className='text-sm leading-relaxed font-medium wrap-anywhere'>
                     {item.question}
                   </Markdown>
                 </AccordionTrigger>
                 <AccordionContent>
-                  <Markdown className='text-muted-foreground/60 text-sm'>
+                  <Markdown className='text-muted-foreground text-sm leading-relaxed wrap-anywhere'>
                     {item.answer}
                   </Markdown>
                 </AccordionContent>

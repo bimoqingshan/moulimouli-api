@@ -23,7 +23,14 @@ import { Pricing } from '@/features/pricing'
 import { getModuleAccessForGuard } from '@/lib/nav-modules'
 import { useAuthStore } from '@/stores/auth-store'
 
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    pricingDrawer?: boolean
+  }
+}
+
 const pricingSearchSchema = z.object({
+  model: z.string().optional().catch(undefined),
   search: z.string().optional(),
   sort: z.string().optional(),
   vendor: z.string().optional(),

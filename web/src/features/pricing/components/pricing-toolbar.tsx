@@ -24,6 +24,7 @@ import { DataTableViewModeToggle } from '@/components/data-table'
 import {
   sideDrawerContentClassName,
   sideDrawerFormClassName,
+  sideDrawerFooterClassName,
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
 import { Badge } from '@/components/ui/badge'
@@ -40,10 +41,13 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
@@ -52,10 +56,10 @@ import {
   type SortOption,
   type ViewMode,
 } from '../constants'
-import type { PricingModel, PricingVendor, TokenUnit } from '../types'
-import { PricingSidebar } from './pricing-sidebar'
+import type { TokenUnit } from '../types'
+import { PricingSidebar, type PricingSidebarProps } from './pricing-sidebar'
 
-export interface PricingToolbarProps {
+export interface PricingToolbarProps extends PricingSidebarProps {
   filteredCount: number
   totalCount?: number
   sortBy: string
@@ -66,28 +70,12 @@ export interface PricingToolbarProps {
   onRechargePriceChange: (value: boolean) => void
   viewMode: ViewMode
   onViewModeChange: (value: ViewMode) => void
-  quotaTypeFilter: string
-  endpointTypeFilter: string
-  vendorFilter: string
-  groupFilter: string
-  tagFilter: string
-  onQuotaTypeChange: (value: string) => void
-  onEndpointTypeChange: (value: string) => void
-  onVendorChange: (value: string) => void
-  onGroupChange: (value: string) => void
-  onTagChange: (value: string) => void
-  vendors: PricingVendor[]
-  groups: string[]
-  groupRatios?: Record<string, number>
-  tags: string[]
-  models: PricingModel[]
-  hasActiveFilters: boolean
   activeFilterCount: number
-  onClearFilters: () => void
 }
 
 export function PricingToolbar(props: PricingToolbarProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const sortLabels = getSortLabels(t)
   const sortEntries = Object.entries(sortLabels)
@@ -103,15 +91,15 @@ export function PricingToolbar(props: PricingToolbarProps) {
   ]
 
   return (
-    <div className='py-1'>
+    <div className='border-border/80 border-b pb-3'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div className='flex items-center gap-2.5'>
+        <div className='flex flex-wrap items-center gap-2.5'>
           <Button
             type='button'
             variant='outline'
             size='sm'
             onClick={() => setMobileFiltersOpen(true)}
-            className='gap-1.5 rounded-full px-3.5 lg:hidden'
+            className='h-9 gap-1.5 px-3 lg:hidden'
           >
             <Filter className='size-3.5' />
             {t('Filter')}
@@ -124,13 +112,13 @@ export function PricingToolbar(props: PricingToolbarProps) {
 
           <div className='text-muted-foreground flex items-baseline gap-1 text-sm'>
             <span className='text-foreground font-mono font-semibold tabular-nums'>
-              {props.filteredCount.toLocaleString()}
+              {formatNumber(props.filteredCount, locale)}
             </span>
             <span>{props.filteredCount === 1 ? t('model') : t('models')}</span>
             {props.totalCount != null &&
               props.filteredCount !== props.totalCount && (
-                <span className='text-muted-foreground/60 font-mono text-xs'>
-                  / {props.totalCount.toLocaleString()}
+                <span className='text-muted-foreground font-mono text-xs'>
+                  / {formatNumber(props.totalCount, locale)}
                 </span>
               )}
           </div>
@@ -183,12 +171,14 @@ export function PricingToolbar(props: PricingToolbarProps) {
                   type='button'
                   variant='outline'
                   size='sm'
-                  className='h-8 gap-1.5 rounded-full px-3.5 text-xs'
+                  className='h-8 max-w-full gap-1.5 px-3 text-xs'
                 />
               }
             >
               <ArrowUpDown className='size-3.5' />
-              <span>{sortLabels[props.sortBy as SortOption] || t('Sort')}</span>
+              <span className='truncate'>
+                {sortLabels[props.sortBy as SortOption] || t('Sort')}
+              </span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align='end' className='w-44'>
               {sortGroups.map((group, index) => (
@@ -253,9 +243,18 @@ export function PricingToolbar(props: PricingToolbarProps) {
               models={props.models}
               hasActiveFilters={props.hasActiveFilters}
               onClearFilters={props.onClearFilters}
+              variantFilters={props.variantFilters}
               className='border-0 bg-transparent p-0 shadow-none'
             />
           </div>
+          <SheetFooter className={sideDrawerFooterClassName('grid-cols-1')}>
+            <Button
+              className='h-11 w-full'
+              onClick={() => setMobileFiltersOpen(false)}
+            >
+              {t('Show results')} · {formatNumber(props.filteredCount, locale)}
+            </Button>
+          </SheetFooter>
         </SheetContent>
       </Sheet>
     </div>

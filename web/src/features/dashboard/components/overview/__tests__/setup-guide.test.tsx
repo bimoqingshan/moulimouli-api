@@ -23,11 +23,19 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -36,6 +44,7 @@ import { OverviewDashboard } from '../overview-dashboard'
 const storageKey = 'dashboard_overview_setup_guide_expanded'
 let client: QueryClient
 let keyLookupError: Error | null
+let usageUnavailable: boolean
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -52,6 +61,7 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false } },
   })
   keyLookupError = null
+  usageUnavailable = false
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     switch (url) {
       case '/api/token/?p=1&size=10':
@@ -78,6 +88,7 @@ beforeEach(() => {
       case '/api/user/models':
         return { data: { success: true, data: ['gpt-4o-mini'] } }
       case '/api/data/self':
+        if (usageUnavailable) return { data: { success: false } }
         return { data: { success: true, data: [] } }
       default:
         throw new Error(`Unexpected dashboard request: ${url}`)
@@ -107,7 +118,7 @@ async function renderOverview() {
 }
 
 describe('overview setup guide', () => {
-  it('shows usage first and only a header entry when setup is complete', async () => {
+  it('shows usage first and keeps shortcuts accessible after setup', async () => {
     await renderOverview()
 
     const toggle = await screen.findByRole('button', { name: 'Setup guide' })
@@ -117,14 +128,75 @@ describe('overview setup guide', () => {
     ).toEqual(['Overview', 'Usage at a glance'])
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
     expect(screen.queryByText('Setup progress: 3/3')).not.toBeInTheDocument()
-    for (const name of ['API Keys', 'Channels', 'Usage Logs', 'Pricing']) {
-      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
-    }
-    const panel = document.getElementById(
-      toggle.getAttribute('aria-controls') ?? ''
+    const actions = within(
+      screen.getByRole('navigation', { name: 'Recommended actions' })
+    )
+    expect(actions.getByRole('link', { name: 'API Keys' })).toHaveAttribute(
+      'href',
+      '/keys'
+    )
+    expect(actions.getByRole('link', { name: 'Playground' })).toHaveAttribute(
+      'href',
+      '/playground'
+    )
+    expect(actions.getByRole('link', { name: 'Usage Logs' })).toHaveAttribute(
+      'href',
+      '/usage-logs'
+    )
+    expect(actions.getByRole('link', { name: 'Pricing' })).toHaveAttribute(
+      'href',
+      '/pricing'
+    )
+    expect(
+      actions.queryByRole('link', { name: 'Channels' })
+    ).not.toBeInTheDocument()
+    const panel = document.querySelector(
+      `[id="${toggle.getAttribute('aria-controls')}"]`
     )
     expect(panel).toBeInTheDocument()
     expect(panel).not.toBeVisible()
+  })
+
+  it('respects the wallet, pricing and logs visibility settings for shortcuts', async () => {
+    client.setQueryData(STATUS_QUERY_KEY, {
+      HeaderNavModules: JSON.stringify({ pricing: false }),
+      SidebarModulesAdmin: JSON.stringify({
+        personal: { topup: false },
+        console: { log: false },
+      }),
+      api_info_enabled: false,
+      announcements_enabled: false,
+      faq_enabled: false,
+      uptime_kuma_enabled: false,
+    })
+    await renderOverview()
+    const actions = within(
+      await screen.findByRole('navigation', { name: 'Recommended actions' })
+    )
+    expect(actions.getByRole('link', { name: 'API Keys' })).toBeVisible()
+    expect(
+      actions.queryByRole('link', { name: 'Usage Logs' })
+    ).not.toBeInTheDocument()
+    expect(
+      actions.queryByRole('link', { name: 'Pricing' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Wallet')).not.toBeInTheDocument()
+  })
+
+  it('retries unavailable usage without presenting it as a healthy zero-spend day', async () => {
+    const user = userEvent.setup()
+    usageUnavailable = true
+    await renderOverview()
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.getByText('Failed to load')).toBeVisible()
+    expect(screen.queryByText('No recent usage')).not.toBeInTheDocument()
+    expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+    expect(screen.getByText('Historical Usage')).toBeVisible()
+    usageUnavailable = false
+    await user.click(retry)
+    expect(await screen.findByText('No recent usage')).toBeVisible()
+    expect(screen.getByText('Healthy')).toBeVisible()
+    expect(screen.queryByText('Failed to load')).not.toBeInTheDocument()
   })
 
   it('toggles the completed guide with the keyboard and restores focus after hiding it', async () => {
@@ -137,7 +209,7 @@ describe('overview setup guide', () => {
     await user.keyboard('{Enter}')
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(
-      document.getElementById(toggle.getAttribute('aria-controls') ?? '')
+      document.querySelector(`[id="${toggle.getAttribute('aria-controls')}"]`)
     ).toBeVisible()
     expect(
       screen.getByRole('heading', {
@@ -191,7 +263,7 @@ describe('overview setup guide', () => {
     expect(
       screen.getByText('Setup guide is collapsed. Expand it anytime.')
     ).toBeVisible()
-    expect(screen.getByRole('button', { name: 'API Keys' })).toBeVisible()
+    expect(screen.getByRole('link', { name: 'API Keys' })).toBeVisible()
     expect(
       screen.queryByRole('button', { name: 'Setup guide' })
     ).not.toBeInTheDocument()

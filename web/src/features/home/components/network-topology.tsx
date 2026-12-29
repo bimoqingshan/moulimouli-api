@@ -16,309 +16,230 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { UserRound } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  ArrowUpRight,
+  AudioLines,
+  CodeXml,
+  Image as ImageIcon,
+  MessageSquareText,
+  Music2,
+  Video,
+} from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
-import { getLobeIcon } from '@/lib/lobe-icon'
+import { DocumentationLink } from '@/components/documentation-link'
+import { Button } from '@/components/ui/button'
 
-function createTopology(width: number, height: number) {
-  const columns = width < 640 ? 1 : Math.round(width / 300)
-  const rows = Math.max(1, Math.round(height / 290))
-  return Array.from({ length: columns * rows }, (_, id) => {
-    const x = (((id % columns) + 0.18 + Math.random() * 0.64) * width) / columns
-    const y =
-      ((Math.floor(id / columns) + 0.18 + Math.random() * 0.64) * height) / rows
-    const column = id % columns
-    const row = Math.floor(id / columns)
-    const atEdge = column === 0 || column === columns - 1
-    const left = columns === 1 ? row % 2 === 0 : column === 0
-    const inward = left ? 1 : -1
-    const edge = 56 + Math.random() * 36
-    const endpointX = left ? edge : width - edge
-    const count = 2 + Math.floor(Math.random() * 3)
-    const rotation = Math.random() * Math.PI * 2
-    const branches = Array.from({ length: count }, (_, index) => {
-      const angle =
-        rotation + ((index + Math.random() * 0.55) * Math.PI * 2) / count
-      const distance = 50 + Math.random() * 86
-      return {
-        x: Math.round(Math.cos(angle) * distance),
-        y: Math.round(Math.sin(angle) * distance),
-        radius: 1.5 + Math.random() * 1.5,
-      }
-    })
-    // Keep the labeled destination near the margin and route through the hub.
-    const hubX = atEdge ? endpointX + inward * (38 + Math.random() * 42) : x
-    if (atEdge) {
-      branches[0] = {
-        x: endpointX - hubX,
-        y: -52 - Math.random() * 24,
-        radius: 3,
-      }
-      branches[1] = {
-        x: inward * (24 + Math.random() * 38),
-        y: 64 + Math.random() * 32,
-        radius: 2,
-      }
-    }
-    const [destination, source] = branches
-    const rowY = ((row + 0.5 + (Math.random() - 0.5) * 0.22) * height) / rows
-    // Reserve space for the fixed header, the label and the upward drift.
-    const labeledY = Math.max(rowY, 140 - destination.y)
-    return {
-      id,
-      x: hubX,
-      y: atEdge ? labeledY : y,
-      route: `${source.x},${source.y} 0,0 ${destination.x},${destination.y}`,
-      source,
-      destination,
-      left,
-      labelIndex: atEdge
-        ? row * Math.min(columns, 2) + Number(column > 0)
-        : null,
-      labelWidth: Math.min(174, (columns === 1 ? width : width / 2) - 140),
-      branches,
-      motion: {
-        '--drift-x': `${Math.random() * 76 - 38}px`,
-        '--drift-y': `${-18 - Math.random() * 32}px`,
-        '--travel': `${5 + Math.random() * 5}s`,
-        '--fade': `${7 + Math.random() * 8}s`,
-        '--phase': `${-Math.random() * 24}s`,
-      } as CSSProperties,
-    }
-  })
-}
+import { GatewayChip } from './gateway-chip'
 
-export function NetworkTopology() {
-  const { models, vendors } = usePricingData()
-  const endpoints = useMemo(() => {
-    const byVendor = new Map<number, string[]>()
-    for (const model of models) {
-      if (!model.vendor_id) continue
-      const names = byVendor.get(model.vendor_id) ?? []
-      names.push(model.model_name)
-      byVendor.set(model.vendor_id, names)
-    }
-    return vendors.map((vendor) => ({
-      vendor,
-      names: byVendor.get(vendor.id) ?? [],
-    }))
-  }, [models, vendors])
-  const canvas = useRef<HTMLDivElement>(null)
-  const cursor = useRef<SVGGElement>(null)
-  const [clusters, setClusters] = useState<ReturnType<typeof createTopology>>(
-    []
+// The six keys and their traces use the same 720 × 480 coordinate system.
+// Each route uses an operation ID from the built-in API reference.
+const ports = [
+  {
+    operation: 'openai-chat',
+    icon: MessageSquareText,
+    path: '/v1/chat/completions',
+    x: 173,
+    y: 81,
+    trace: 'M173 81v37q0 8 8 13l113 65',
+  },
+  {
+    operation: 'openai-image',
+    icon: ImageIcon,
+    path: '/v1/images/generations',
+    x: 82,
+    y: 224,
+    trace: 'M82 224l59 34q8 5 17 0l88-51',
+  },
+  {
+    operation: 'openai-video',
+    icon: Video,
+    path: '/v1/videos',
+    x: 147,
+    y: 381,
+    trace: 'M147 381l135-78',
+  },
+  {
+    operation: 'openai-responses',
+    icon: CodeXml,
+    path: '/v1/responses',
+    x: 547,
+    y: 81,
+    trace: 'M547 81v37q0 8-8 13l-113 65',
+  },
+  {
+    operation: 'audio',
+    icon: AudioLines,
+    path: '/v1/audio/generations',
+    x: 638,
+    y: 224,
+    trace: 'M638 224l-59 34q-8 5-17 0l-88-51',
+  },
+  {
+    operation: 'music',
+    icon: Music2,
+    path: '/v1/music',
+    x: 573,
+    y: 381,
+    trace: 'M573 381l-135-78',
+  },
+]
+
+export function NetworkTopology(props: { docsUrl?: string }) {
+  const { t } = useTranslation()
+  const [active, setActive] = useState(ports[0])
+  const labels: Record<string, string> = {
+    'openai-chat': t('Chat'),
+    'openai-responses': t('Responses API'),
+    'openai-image': t('Image'),
+    'openai-video': t('Video'),
+    audio: t('Audio'),
+    music: t('Music'),
+  }
+  const endpoint = (
+    <>
+      <span className='text-brand-accent-ink font-semibold'>POST</span>
+      <code>{active.path}</code>
+      {props.docsUrl && <ArrowUpRight aria-hidden='true' className='size-4' />}
+    </>
   )
-
-  useEffect(() => {
-    const element = canvas.current
-    const main = element?.parentElement
-    const highlight = cursor.current
-    if (!element || !main || !highlight) return
-
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      setClusters(createTopology(width, height))
-    })
-    observer.observe(element)
-    const reach = 190
-    const links = highlight.querySelectorAll('line')
-    let pointer: MouseEvent | null = null
-    let frame = 0
-
-    // Read the animated positions while hovering so the links follow drifting nodes.
-    const follow = () => {
-      if (!pointer) return
-      const { clientX, clientY } = pointer
-      const bounds = element.getBoundingClientRect()
-      const nearby: { x: number; y: number; distance: number }[] = []
-      for (const group of element.querySelectorAll('.home-topology__cluster')) {
-        const box = group.getBoundingClientRect()
-        if (
-          box.bottom < clientY - reach ||
-          box.top > clientY + reach ||
-          box.right < clientX - reach ||
-          box.left > clientX + reach
-        ) {
-          continue
-        }
-        for (const node of group.querySelectorAll(':scope > circle')) {
-          const rect = node.getBoundingClientRect()
-          const x = rect.left + rect.width / 2 - clientX
-          const y = rect.top + rect.height / 2 - clientY
-          const distance = Math.hypot(x, y)
-          if (distance < reach) nearby.push({ x, y, distance })
-        }
-      }
-      nearby.sort((a, b) => a.distance - b.distance)
-      highlight.setAttribute(
-        'transform',
-        `translate(${clientX - bounds.left} ${clientY - bounds.top})`
-      )
-      links.forEach((link, index) => {
-        const point = nearby[index]
-        if (!point) {
-          link.setAttribute('opacity', '0')
-          return
-        }
-        link.setAttribute('x2', String(point.x))
-        link.setAttribute('y2', String(point.y))
-        link.setAttribute('opacity', String(1 - point.distance / reach))
-      })
-      frame = requestAnimationFrame(follow)
-    }
-    const move = (event: MouseEvent) => {
-      const entering = !pointer
-      pointer = event
-      if (entering) {
-        highlight.classList.replace('opacity-0', 'opacity-100')
-        follow()
-      }
-    }
-    const leave = () => {
-      pointer = null
-      cancelAnimationFrame(frame)
-      highlight.classList.replace('opacity-100', 'opacity-0')
-    }
-    main.addEventListener('mousemove', move)
-    main.addEventListener('mouseleave', leave)
-    window.addEventListener('blur', leave)
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(frame)
-      main.removeEventListener('mousemove', move)
-      main.removeEventListener('mouseleave', leave)
-      window.removeEventListener('blur', leave)
-    }
-  }, [])
-
   return (
-    <div
-      ref={canvas}
-      aria-hidden='true'
-      className='home-topology__canvas pointer-events-none absolute inset-0 -z-10 overflow-hidden'
-    >
-      <svg className='absolute inset-0 size-full'>
-        <defs>
-          <radialGradient id='home-cursor-glow'>
-            <stop stopColor='var(--signal)' stopOpacity='.13' />
-            <stop offset='1' stopColor='var(--signal)' stopOpacity='0' />
-          </radialGradient>
-          <marker
-            id='home-link-tip'
-            markerWidth='8'
-            markerHeight='8'
-            refX='4'
-            refY='4'
-          >
-            <circle cx='4' cy='4' r='2.5' fill='var(--signal)' />
-          </marker>
-        </defs>
-        {clusters.map((cluster) => {
-          const { labelIndex, source, destination, labelWidth } = cluster
-          const endpoint =
-            labelIndex !== null && endpoints.length
-              ? endpoints[labelIndex % endpoints.length]
-              : undefined
-          const model =
-            endpoint?.names.length && labelIndex !== null
-              ? endpoint.names[
-                  Math.floor(labelIndex / endpoints.length) %
-                    endpoint.names.length
-                ]
-              : undefined
-          return (
-            <g
-              key={cluster.id}
-              transform={`translate(${cluster.x} ${cluster.y})`}
-              style={cluster.motion}
+    <div className='gateway-map relative isolate mx-auto w-full max-w-[44rem]'>
+      <div
+        className='relative aspect-[3/2]'
+        role='group'
+        aria-label={t('API endpoints')}
+      >
+        <svg
+          viewBox='0 0 720 480'
+          aria-hidden='true'
+          className='absolute inset-0 size-full overflow-visible'
+        >
+          <defs>
+            <pattern
+              id='gateway-grid'
+              width='48'
+              height='27.72'
+              patternUnits='userSpaceOnUse'
             >
-              <g className='home-topology__cluster'>
-                {cluster.branches.map((point) => (
-                  <line
-                    key={`${point.x}-${point.y}`}
-                    x2={point.x}
-                    y2={point.y}
-                    stroke='var(--node)'
-                    strokeOpacity='.36'
-                  />
-                ))}
-                <polyline
-                  className='home-topology__packet'
-                  points={cluster.route}
-                  pathLength='1'
-                  fill='none'
-                />
-                {cluster.branches.map((point) => (
-                  <circle
-                    key={`node-${point.x}-${point.y}`}
-                    cx={point.x}
-                    cy={point.y}
-                    r={point.radius}
-                    fill='var(--node)'
-                  />
-                ))}
-                <circle r='3' fill='var(--signal)' />
-                {endpoint && (
-                  <>
-                    <UserRound
-                      x={source.x - 7}
-                      y={source.y + 5}
-                      size={14}
-                      color='var(--node)'
-                    />
-                    <foreignObject
-                      x={destination.x + (cluster.left ? 8 : -labelWidth - 8)}
-                      y={destination.y - 30}
-                      width={labelWidth}
-                      height={34}
-                    >
-                      <div
-                        className='home-topology__provider'
-                        dir={cluster.left ? 'ltr' : 'rtl'}
-                      >
-                        <div className='flex items-center gap-1'>
-                          {endpoint.vendor.icon &&
-                            getLobeIcon(endpoint.vendor.icon, 13)}
-                          <span dir='auto' className='truncate'>
-                            {endpoint.vendor.name}
-                          </span>
-                        </div>
-                        {model && (
-                          <div
-                            dir='ltr'
-                            className='truncate font-mono text-[10px]'
-                            style={{
-                              textAlign: cluster.left ? 'left' : 'right',
-                            }}
-                          >
-                            {model}
-                          </div>
-                        )}
-                      </div>
-                    </foreignObject>
-                  </>
-                )}
+              <path
+                d='M0 0 48 27.72M0 27.72 48 0'
+                stroke='currentColor'
+                strokeWidth='.65'
+                fill='none'
+                opacity='.08'
+              />
+              <circle
+                cx='24'
+                cy='13.86'
+                r='1.25'
+                fill='currentColor'
+                opacity='.2'
+              />
+            </pattern>
+            <g
+              id='gateway-lanes'
+              fill='none'
+              stroke='currentColor'
+              strokeWidth='1.2'
+            >
+              <path d='M-52 119 128 223q10 6 20 0L278 148M-65 102 128 213q10 6 20 0L278 138M-78 29 124 146q8 5 8 13v15q0 8 8 13l20 12' />
+              <path d='M-50 396 121 297q8-5 16 0l14 8q8 5 16 0l88-51M-43 431 278 246M-9 422 278 256M134 494 278 411q8-4 8-12v-31q0-8 8-12l58-33M173 485l122-70q8-4 8-12v-30q0-8 8-12l47-27' />
+              <path d='M358 134 209 48M345 108 196 22M129 65 2-8M323 411 200 482M66 265l-89 51' />
+              <g fill='var(--background)' strokeWidth='2'>
+                <circle cx='160' cy='199' r='3' />
+                <circle cx='209' cy='48' r='3' />
+                <circle cx='66' cy='265' r='3' />
+                <circle cx='323' cy='411' r='3' />
               </g>
             </g>
-          )
-        })}
-        <g
-          ref={cursor}
-          className='home-topology__cursor opacity-0 transition-opacity duration-500 motion-reduce:transition-none'
-        >
-          <circle r='110' fill='url(#home-cursor-glow)' />
-          {[0, 1, 2].map((index) => (
-            <line
-              key={index}
-              stroke='var(--signal)'
-              strokeWidth='1.4'
-              markerEnd='url(#home-link-tip)'
+          </defs>
+          <g className='gateway-map__grid'>
+            <rect
+              x='-160'
+              y='-100'
+              width='1040'
+              height='680'
+              fill='url(#gateway-grid)'
             />
+            <g opacity='.28'>
+              <use href='#gateway-lanes' />
+              <use
+                href='#gateway-lanes'
+                transform='translate(720 0) scale(-1 1)'
+              />
+            </g>
+          </g>
+          {ports.map((port) => (
+            <g key={port.operation} fill='none' strokeLinecap='round'>
+              <path
+                d={port.trace}
+                stroke='currentColor'
+                strokeOpacity='.18'
+                strokeWidth='5'
+              />
+              <path
+                d={port.trace}
+                stroke='var(--gateway-signal)'
+                strokeOpacity={port === active ? 1 : 0.55}
+                strokeWidth={port === active ? 2 : 1.25}
+              />
+              {port === active && (
+                <path
+                  key={port.operation}
+                  className='gateway-map__pulse'
+                  d={port.trace}
+                  pathLength='100'
+                  stroke='var(--gateway-signal)'
+                  strokeWidth='5'
+                  strokeDasharray='6 100'
+                />
+              )}
+            </g>
           ))}
-        </g>
-      </svg>
+          <GatewayChip />
+        </svg>
+        {ports.map((port) => (
+          <Button
+            key={port.operation}
+            variant='ghost'
+            size='icon'
+            className='gateway-port absolute aspect-square h-auto w-[11.5%] min-w-10 -translate-1/2 rounded-[23%] p-0'
+            aria-pressed={port === active}
+            aria-label={labels[port.operation]}
+            title={labels[port.operation]}
+            onClick={() => setActive(port)}
+            style={{
+              left: `${(port.x / 720) * 100}%`,
+              top: `${(port.y / 480) * 100}%`,
+            }}
+          >
+            <port.icon
+              aria-hidden='true'
+              strokeWidth={1.8}
+              className='size-1/2'
+            />
+          </Button>
+        ))}
+      </div>
+      <div
+        className='relative flex justify-center font-mono text-xs sm:text-[13px]'
+        aria-live='polite'
+      >
+        {!props.docsUrl && (
+          <span className='inline-flex items-center gap-2'>{endpoint}</span>
+        )}
+        {props.docsUrl && (
+          <DocumentationLink
+            className='gateway-route'
+            href={props.docsUrl}
+            operation={active.operation}
+          >
+            {endpoint}
+          </DocumentationLink>
+        )}
+      </div>
     </div>
   )
 }

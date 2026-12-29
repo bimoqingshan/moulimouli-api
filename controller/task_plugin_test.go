@@ -959,7 +959,9 @@ func TestTaskPluginChangesReportPricingIssuesOfServingPlugin(t *testing.T) {
 	require.NoError(t, model.InitLogDB())
 	key := "pricing-notice-probe"
 	cleanupTaskPluginControllerRuntime(t, key)
-	require.NoError(t, model.DB.Create(&model.Ability{Group: "default", Model: "doc-1", ChannelId: 1, Enabled: true}).Error)
+	binding := `{"task_plugin_key":"pricing-notice-probe"}`
+	channel := model.Channel{Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Models: "doc-1", Group: "default", Setting: &binding}
+	require.NoError(t, channel.Insert())
 	upload := func(version string) string {
 		body, err := common.Marshal(map[string]any{"source": taskPluginControllerTestSource(key, version)})
 		require.NoError(t, err)
@@ -976,10 +978,14 @@ func TestTaskPluginChangesReportPricingIssuesOfServingPlugin(t *testing.T) {
 		{"first upload serves", http.MethodPost, "/api/plugin/task", upload("1.0.0"), nil, UploadTaskPlugin, unpriced},
 		{"later upload waits for activation", http.MethodPost, "/api/plugin/task", upload("2.0.0"), nil, UploadTaskPlugin, nil},
 		{"activation", http.MethodPost, "/api/plugin/task/" + key + "/activate", `{"version":"2.0.0"}`, gin.Params{{Key: "key", Value: key}}, ActivateTaskPlugin, unpriced},
-		{"switching off", http.MethodPost, statusPath, `{"enabled":false}`, gin.Params{{Key: "key", Value: key}}, SetTaskPluginStatus, nil},
+		{"switching off", http.MethodPost, statusPath + "?cascade=true", `{"enabled":false}`, gin.Params{{Key: "key", Value: key}}, SetTaskPluginStatus, nil},
 		{"switching on", http.MethodPost, statusPath, `{"enabled":true}`, gin.Params{{Key: "key", Value: key}}, SetTaskPluginStatus, unpriced},
-		{"deleting the active version promotes another", http.MethodDelete, "/api/plugin/task/" + key + "/versions/2.0.0", "", gin.Params{{Key: "key", Value: key}, {Key: "version", Value: "2.0.0"}}, DeleteTaskPluginVersion, unpriced},
+		{"deleting the active version promotes another", http.MethodDelete, "/api/plugin/task/" + key + "/versions/2.0.0?force=true", "", gin.Params{{Key: "key", Value: key}, {Key: "version", Value: "2.0.0"}}, DeleteTaskPluginVersion, unpriced},
 	} {
+		if step.path == statusPath {
+			// The previous cascade also disabled the bound channel.
+			require.True(t, model.UpdateChannelStatus(channel.Id, "", common.ChannelStatusEnabled, ""))
+		}
 		recorder := httptest.NewRecorder()
 		context, _ := gin.CreateTestContext(recorder)
 		context.Params = step.params
@@ -1042,9 +1048,8 @@ func TestSwitchedOffPluginPricesAreNotPricingIssues(t *testing.T) {
 	freshIssues, err := model.GetModelPricingIssues("")
 	require.NoError(t, err)
 	assert.Empty(t, freshIssues)
-	for _, name := range kling.Models {
-		require.NoError(t, model.DB.Create(&model.Ability{Group: "default", Model: name, ChannelId: 1, Enabled: true}).Error)
-	}
+	channel := model.Channel{Type: constant.ChannelTypeKling, Status: common.ChannelStatusEnabled, Models: strings.Join(kling.Models, ","), Group: "default"}
+	require.NoError(t, channel.Insert())
 	prices, err := common.Marshal(map[string]string{
 		key + "::doc-1":              `tier("base", u("units") * 0.1)`,
 		key + "::retired-model":      `tier("base", u("units") * 0.1)`,

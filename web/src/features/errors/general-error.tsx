@@ -16,12 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useNavigate, useRouter } from '@tanstack/react-router'
+import { ArrowUpRight, RotateCw } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
+import { ErrorState } from '@/components/error-state'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+
+import { ErrorPage } from './error-page'
 
 const FEEDBACK_URL = 'https://github.com/QuantumNous/new-api/issues'
 
@@ -44,8 +47,6 @@ export function GeneralError({
   error,
 }: GeneralErrorProps) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const { history } = useRouter()
   useEffect(() => {
     if (
       !(error instanceof Error) ||
@@ -72,49 +73,58 @@ export function GeneralError({
   const isRateLimited = status === 429
   const title = isRateLimited
     ? t('Too many requests')
-    : `${t('Oops! Something went wrong')} ${`:')`}`
+    : t('Oops! Something went wrong')
   const description = isRateLimited
     ? t('Please wait a moment before trying again.')
     : t('Please try again later.')
 
+  if (minimal) {
+    return (
+      <ErrorState
+        title={title}
+        description={description}
+        className={className}
+      />
+    )
+  }
+
   return (
-    <div className={cn('h-svh w-full', className)}>
-      <div className='m-auto flex h-full w-full flex-col items-center justify-center gap-2'>
-        {!minimal && status !== undefined && (
-          <h1 className='text-[7rem] leading-tight font-bold'>{status}</h1>
-        )}
-        <span className='font-medium'>{title}</span>
-        <p className='text-muted-foreground text-center'>
-          {t('We apologize for the inconvenience.')} <br /> {description}
-        </p>
-        {!minimal && (
-          <p className='text-muted-foreground text-center text-sm'>
+    <ErrorPage
+      status={status}
+      title={title}
+      description={description}
+      className={className}
+      primaryAction={
+        error != null &&
+        !isRateLimited && (
+          <Button
+            className='gateway-action h-auto min-h-11 gap-2 px-5 py-2 font-semibold whitespace-normal max-sm:w-full max-sm:max-w-72'
+            onClick={() => window.location.reload()}
+          >
+            <RotateCw aria-hidden />
+            {t('Retry')}
+          </Button>
+        )
+      }
+      footer={
+        <div className='text-muted-foreground max-w-md border-t pt-5 text-sm leading-6 wrap-anywhere'>
+          <p>
             {t('If this keeps happening, please report it on GitHub Issues.')}
           </p>
-        )}
-        {!minimal && (
-          <div className='mt-6 flex flex-wrap justify-center gap-4'>
-            <Button variant='outline' onClick={() => history.go(-1)}>
-              {t('Go Back')}
-            </Button>
-            <Button
-              variant='outline'
-              render={
-                <a
-                  href={FEEDBACK_URL}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                />
-              }
-            >
-              {t('Report an issue')}
-            </Button>
-            <Button onClick={() => navigate({ to: '/' })}>
-              {t('Back to Home')}
-            </Button>
-          </div>
-        )}
-      </div>
-    </div>
+          <a
+            href={FEEDBACK_URL}
+            target='_blank'
+            rel='noopener noreferrer'
+            className={cn(
+              buttonVariants({ variant: 'link' }),
+              'min-h-10 whitespace-normal'
+            )}
+          >
+            {t('Report an issue')}
+            <ArrowUpRight aria-hidden />
+          </a>
+        </div>
+      }
+    />
   )
 }

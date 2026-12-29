@@ -17,7 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -28,6 +34,7 @@ import {
   useSystemConfigStore,
 } from '@/stores/system-config-store'
 
+import { AnnouncementsTab } from '../components/announcements-tab'
 import { ClientManagement } from '../index'
 
 vi.mock('@/components/layout', () => ({
@@ -50,6 +57,45 @@ afterEach(() => {
 })
 
 describe('ClientManagement', () => {
+  it('keeps desktop announcements local during preview, then sends the selected severity once', async () => {
+    const user = userEvent.setup()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    vi.spyOn(api, 'get')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ data: { code: 0, data: [] } })
+    const post = vi
+      .spyOn(api, 'post')
+      .mockResolvedValue({ data: { code: 0, data: { id: 'new' } } })
+    render(
+      <QueryClientProvider client={client}>
+        <AnnouncementsTab />
+      </QueryClientProvider>
+    )
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('No announcements')).toBeVisible()
+    const publish = screen.getByRole('button', { name: 'Publish' })
+    expect(publish).toBeDisabled()
+    await user.type(screen.getByLabelText('Title'), 'Upgrade')
+    await user.type(screen.getByLabelText('Content'), 'Friday')
+    await user.click(screen.getByRole('combobox', { name: /Severity/ }))
+    await user.click(await screen.findByRole('option', { name: 'Warning' }))
+    const preview = within(
+      screen.getByRole('complementary', { name: 'Preview' })
+    )
+    expect(preview.getByText('Warning')).toBeVisible()
+    expect(preview.getByText('Friday')).toBeVisible()
+    expect(post).not.toHaveBeenCalled()
+    await user.click(publish)
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(post).toHaveBeenCalledWith('/api/v1/admin/announcements', {
+      title: 'Upgrade',
+      content: 'Friday',
+      level: 'warning',
+    })
+    await waitFor(() => expect(publish).toBeDisabled())
+  })
   it('loads model config, saves edits, and switches to Products tab', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
       if (url === '/api/v1/admin/client-config/models') {
@@ -91,7 +137,12 @@ describe('ClientManagement', () => {
                 releaseNotesUrl: '',
                 tagline: 'Tagline',
                 taglineZh: '副标题',
-                downloads: { macArm64: '', macX64: '', winX64: '', linuxAppImage: '' },
+                downloads: {
+                  macArm64: '',
+                  macX64: '',
+                  winX64: '',
+                  linuxAppImage: '',
+                },
                 highlights: [],
                 highlightsZh: [],
               },
@@ -117,7 +168,10 @@ describe('ClientManagement', () => {
 
     const user = userEvent.setup()
     const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={qc}>
@@ -138,9 +192,7 @@ describe('ClientManagement', () => {
     )
 
     await user.click(screen.getByRole('tab', { name: /Products & Downloads/i }))
-    expect(
-      await screen.findByDisplayValue('0.6.53')
-    ).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('0.6.53')).toBeInTheDocument()
   })
 
   it('loads OIDC config, edits issuer/secret/redirect URI, and saves', async () => {
@@ -192,7 +244,9 @@ describe('ClientManagement', () => {
               clientId: 'moulimouli-aigc',
               name: 'MouliMouli AIGC',
               hasSecret: true,
-              redirectUris: ['https://aigc.moulimouli.com/api/auth/oidc/callback'],
+              redirectUris: [
+                'https://aigc.moulimouli.com/api/auth/oidc/callback',
+              ],
               allowedScopes: ['openid', 'profile', 'email'],
               enabled: true,
             },
@@ -203,7 +257,10 @@ describe('ClientManagement', () => {
 
     const user = userEvent.setup()
     const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={qc}>
@@ -313,7 +370,10 @@ describe('ClientManagement', () => {
 
     const user = userEvent.setup()
     const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={qc}>
@@ -413,7 +473,10 @@ describe('ClientManagement', () => {
 
     const user = userEvent.setup()
     const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     })
     render(
       <QueryClientProvider client={qc}>

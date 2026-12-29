@@ -20,6 +20,8 @@ import { useTranslation } from 'react-i18next'
 
 import { getLobeIcon } from '@/lib/lobe-icon'
 
+import { ConnectionExamples } from './connection-examples'
+
 const QUICK_CONNECT_TOOLS = [
   { name: 'Claude Code', icon: 'Claude' },
   { name: 'Cursor', icon: 'Cursor' },
@@ -43,43 +45,38 @@ export function QuickConnect() {
   const { t } = useTranslation()
 
   return (
-    <section className='px-4 py-16 sm:px-6 md:py-24 lg:px-8'>
-      <div className='mx-auto max-w-[1320px]'>
-        <header
-          id='quick-connect-heading'
-          className='mx-auto mb-10 max-w-2xl text-center'
-        >
-          <h2 className='display-heading text-3xl font-semibold tracking-tight sm:text-4xl'>
+    <section id='quick-connect' className='bg-muted/35 scroll-mt-20 border-y'>
+      <div className='mx-auto grid max-w-[1280px] items-center gap-9 px-5 py-14 sm:px-8 lg:grid-cols-2 lg:gap-16 lg:py-20'>
+        <div className='min-w-0'>
+          <h2
+            id='quick-connect-heading'
+            className='display-heading text-3xl sm:text-4xl'
+          >
             {t('Popular tools, ready to connect')}
           </h2>
-          <p className='text-muted-foreground mt-3 text-sm leading-relaxed sm:text-base'>
+          <p className='text-muted-foreground mt-4 max-w-md text-base leading-relaxed'>
             {t(
-              'Connect your favorite AI tools with your API URL and key. Custom Base URL tools are ready to use.'
+              'For tools that support a custom OpenAI endpoint, paste the base URL and your API key, then choose a compatible model.'
             )}
           </p>
-        </header>
-
-        <ul
-          aria-labelledby='quick-connect-heading'
-          className='grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8'
-        >
-          {QUICK_CONNECT_TOOLS.map((tool) => (
-            <li
-              key={tool.name}
-              className='bg-card border-border/80 hover:border-[var(--brand-accent)]/40 flex min-h-28 flex-col items-center justify-center gap-3 rounded-2xl border px-3 py-5 text-center transition-all duration-200 hover:-translate-y-0.5'
-            >
-              <span
-                aria-hidden='true'
-                className='bg-muted/80 border-border/50 flex size-11 items-center justify-center rounded-xl border'
+          <ul
+            aria-labelledby='quick-connect-heading'
+            className='mt-7 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4'
+          >
+            {QUICK_CONNECT_TOOLS.map((tool) => (
+              <li
+                key={tool.name}
+                className='text-foreground/85 flex items-center gap-2 text-xs font-medium sm:text-[13px]'
               >
-                {getLobeIcon(tool.icon, 24)}
-              </span>
-              <span className='text-muted-foreground text-xs font-medium'>
+                <span aria-hidden='true' className='shrink-0'>
+                  {getLobeIcon(tool.icon, 21)}
+                </span>
                 {tool.name}
-              </span>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <ConnectionExamples />
       </div>
     </section>
   )

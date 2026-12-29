@@ -24,115 +24,162 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { PricingModel } from '@/features/pricing/types'
 import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { CatalogOverview } from '../catalog-overview'
 
-vi.mock('@/lib/lobe-icon', () => ({
-  getLobeIcon: (name: string) => <span>{name}</span>,
-}))
+const textModel: PricingModel = {
+  id: 1,
+  model_name: 'example-model',
+  vendor_id: 1,
+  quota_type: 0,
+  model_ratio: 1,
+  completion_ratio: 2,
+  enable_groups: ['default'],
+}
 
-function renderCatalog() {
+const imageModel: PricingModel = {
+  ...textModel,
+  id: 2,
+  model_name: 'test-image',
+  quota_type: 1,
+  model_price: 0.03,
+}
+
+async function renderCatalog(
+  models = [textModel],
+  status: Record<string, unknown> = {}
+) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
   })
   client.setQueryData(STATUS_QUERY_KEY, {
     price: 1,
     usd_exchange_rate: 1,
+    ...status,
   })
   client.setQueryData(['pricing'], {
     success: true,
-    data: [
-      {
-        id: 1,
-        model_name: 'example-model',
-        vendor_id: 1,
-        quota_type: 0,
-        model_ratio: 1,
-        completion_ratio: 2,
-        enable_groups: ['default'],
-      },
-    ],
+    data: models,
     vendors: [{ id: 1, name: 'Example Vendor' }],
-    group_ratio: {},
+    group_ratio: { default: 1 },
     usable_group: {},
     supported_endpoint: {},
     auto_groups: [],
   })
-  const rootRoute = createRootRoute({ component: CatalogOverview })
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ['/'] }),
-    routeTree: rootRoute,
+    routeTree: createRootRoute({
+      component: () => (
+        <main>
+          <CatalogOverview />
+        </main>
+      ),
+    }),
   })
-  return render(
+  await router.load()
+  render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
+  return screen.findByRole('main')
 }
 
 describe('homepage model catalog', () => {
-  afterEach(() => vi.restoreAllMocks())
-
-  it('shows provider cards without a divider, heading or count when loaded', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({
-      data: { success: true, data: { models: [] } },
-    })
-
-    renderCatalog()
-
-    const heading = await screen.findByRole('heading', {
-      name: 'Models from the providers you use',
-    })
-    const vendor = screen.getByText('Example Vendor', {
-      selector: '#catalog *',
-    })
-    expect(heading).toAppearBefore(vendor)
-    expect(vendor).toBeVisible()
-    expect(vendor.closest('#catalog')).not.toHaveClass('border-t')
-    expect(screen.queryByText('Connected providers')).not.toBeInTheDocument()
-    expect(screen.queryByText(/providers connected/)).not.toBeInTheDocument()
+  afterEach(() => {
+    vi.restoreAllMocks()
+    useAuthStore.setState(useAuthStore.getInitialState(), true)
   })
 
-  it('keeps the page background visible without a full-section overlay', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({
-      data: { success: true, data: { models: [] } },
-    })
-
-    renderCatalog()
-
-    const catalog = (await screen.findByRole('tabpanel')).closest('section')
-    expect(catalog).toBeInTheDocument()
+  it('keeps model pricing and provider visible without a metrics service', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('metrics unavailable'))
+    await renderCatalog()
+    const catalog = screen.getByRole('region', { name: 'Explore models' })
     expect(
-      catalog?.querySelector(':scope > [aria-hidden="true"].absolute.inset-0')
+      catalog.querySelector(':scope > [aria-hidden="true"].absolute.inset-0')
     ).toBeNull()
+    expect(within(catalog).getByText('Example Vendor')).toBeVisible()
+    const card = within(catalog).getByRole('article', { name: 'example-model' })
+    expect(within(card).getByText('Input')).toBeVisible()
+    expect(within(card).getByText('Output')).toBeVisible()
+    expect(within(card).getByText('USD / 1M tokens')).toBeVisible()
+    expect(
+      within(catalog).queryByText('24h success rate')
+    ).not.toBeInTheDocument()
+    expect(within(catalog).queryByText('Popular · 24h')).not.toBeInTheDocument()
+    expect(
+      within(catalog).getByRole('link', { name: 'View all models' })
+    ).toHaveAttribute('href', '/pricing')
   })
 
-  it('renders category tabs without the removed availability header bar', async () => {
+  it('copies the complete ID and uses it for the price and text playground links', async () => {
+    const user = userEvent.setup()
     vi.spyOn(api, 'get').mockResolvedValue({
       data: { success: true, data: { models: [] } },
     })
-
-    renderCatalog()
-
-    const textTab = await screen.findByRole('tabpanel')
-    expect(textTab).toBeInTheDocument()
-    expect(screen.queryByText('Model availability')).not.toBeInTheDocument()
-    expect(
-      screen.queryByText('Recent request success · last 24 hours')
-    ).not.toBeInTheDocument()
+    const name = 'provider/model-with-a-long-version-suffix-20261229+test'
+    await renderCatalog([{ ...textModel, model_name: name }])
+    const card = within(screen.getByRole('article', { name }))
+    expect(card.getByRole('heading', { name })).toHaveClass(
+      '[overflow-wrap:anywhere]'
+    )
+    await user.click(card.getByRole('button', { name: 'Copy model name' }))
+    expect(await navigator.clipboard.readText()).toBe(name)
+    for (const [label, path] of [
+      ['View Pricing', '/pricing'],
+      ['Try now', '/playground'],
+    ]) {
+      const url = new URL(
+        card.getByRole<HTMLAnchorElement>('link', { name: label }).href
+      )
+      expect(url.pathname).toBe(path)
+      expect(url.searchParams.get('model')).toBe(name)
+    }
   })
 
-  it('shows request totals, success rate, and model prices', async () => {
+  it('switches categories with the keyboard, keeping non-text actions relevant', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
+    })
+    await renderCatalog([textModel, imageModel])
+    const tabs = screen.getByRole('tablist', { name: 'Category' })
+    expect(tabs).toHaveClass('overflow-x-auto')
+    const text = within(tabs).getByRole('tab', { name: 'Text', selected: true })
+    await user.click(text)
+    await user.keyboard('{ArrowRight}{Enter}')
+    expect(
+      within(tabs).getByRole('tab', { name: 'Image', selected: true })
+    ).toHaveFocus()
+    const panel = screen.getByRole('tabpanel', { name: 'Image' })
+    expect(
+      within(panel).getByRole('article', { name: 'test-image' })
+    ).toBeVisible()
+    expect(within(panel).getByText('Per-request')).toBeVisible()
+    expect(
+      within(panel).queryByRole('link', { name: 'Try now' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(panel).getByRole('link', { name: 'View Pricing' })
+    ).toHaveAttribute('href', '/pricing?model=test-image')
+    expect(screen.queryByText('example-model')).not.toBeInTheDocument()
+  })
+
+  it('shows only the measured 24-hour window and shares the pricing page metrics request', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (url === '/api/perf-metrics/summary') {
         return {
           data: {
             success: true,
             data: {
+              summary: { success_rate: 75, avg_latency_ms: 3620 },
               models: [
                 {
                   model_name: 'example-model',
@@ -140,56 +187,48 @@ describe('homepage model catalog', () => {
                   success_rate: 75,
                   avg_tps: 8400,
                   request_count: 4,
+                  recent_success_series: [{ ts: 100, success_rate: 75 }],
                 },
               ],
-              recent_success_series: {
-                'example-model': [{ ts: 100, success_rate: 75 }],
-              },
             },
+          },
+        }
+      }
+      if (url === '/api/perf-metrics') {
+        return {
+          data: {
+            success: true,
+            data: { groups: [{ group: 'default', avg_ttft_ms: 250 }] },
           },
         }
       }
       throw new Error(`Unexpected request: ${url}`)
     })
-
-    renderCatalog()
-
+    await renderCatalog()
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledWith('/api/perf-metrics/summary', {
-        params: { hours: 24, recent_model: ['example-model'] },
+        params: { hours: 24, recent_model: undefined },
         paramsSerializer: { indexes: null },
       })
     })
-    const textTab = await screen.findByRole('tabpanel')
-    const modelRow = within(textTab)
-      .getByText('example-model')
-      .closest('[class*="grid-cols-[minmax"]')
-    expect(modelRow).not.toBeNull()
+    const card = within(screen.getByRole('article', { name: 'example-model' }))
+    expect(await card.findByText('75.00%')).toBeVisible()
+    expect(card.getByText('3.62s')).toBeVisible()
+    expect(card.getByText('8.4Kt/s')).toBeVisible()
     expect(
-      within(modelRow as HTMLElement).queryByText('Requests:')
-    ).not.toBeInTheDocument()
-    expect(within(modelRow as HTMLElement).getByText('75%')).toBeVisible()
-    expect(within(modelRow as HTMLElement).getByText('3.62s')).toBeVisible()
-    expect(within(modelRow as HTMLElement).getByText('8.4Kt/s')).toBeVisible()
-    expect(
-      within(modelRow as HTMLElement).getByLabelText(
-        'Performance metrics for the last 24 hours'
-      )
+      card.getByLabelText('Performance metrics for the last 24 hours')
     ).toBeVisible()
+    expect(card.getByRole('img', { name: 'Success rate' })).toBeVisible()
+    expect(await card.findByText(/250ms/)).toBeVisible()
+    expect(card.queryByText('Requests:')).not.toBeInTheDocument()
     expect(
-      within(modelRow as HTMLElement).getByLabelText(
-        'Performance metrics for the last 24 hours'
-      ).parentElement
-    ).toHaveClass('items-center', 'justify-end')
-    const prices = within(modelRow as HTMLElement).getByLabelText(
-      'Performance metrics for the last 24 hours'
-    ).parentElement?.previousElementSibling
-    expect(within(prices as HTMLElement).getByText('Input')).toBeVisible()
-    expect(within(prices as HTMLElement).getByText('Output')).toBeVisible()
+      screen.getByText('Requests (24h)').nextElementSibling
+    ).toHaveTextContent('4')
+    expect(screen.getByText('24h success rate')).toBeVisible()
   })
 
-  it('shows a valid success rate and omits the request count', async () => {
-    vi.spyOn(api, 'get').mockImplementation(async () => ({
+  it('shows a valid success rate with no recorded request count without claiming popularity', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         success: true,
         data: {
@@ -207,22 +246,135 @@ describe('homepage model catalog', () => {
           },
         },
       },
-    }))
-
-    renderCatalog()
-
-    const textTab = await screen.findByRole('tabpanel')
-    const modelRow = within(textTab)
-      .getByText('example-model')
-      .closest('[class*="grid-cols-[minmax"]')
-    expect(modelRow).not.toBeNull()
-    const status = within(modelRow as HTMLElement).getByText('Status')
-    await waitFor(() => {
-      expect(status.nextElementSibling).toHaveTextContent('100%')
     })
-    expect(within(modelRow as HTMLElement).getAllByText('100%')).toHaveLength(1)
+    await renderCatalog()
+    expect(await screen.findByText('100.00%')).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Success rate' })).toBeVisible()
+    expect(screen.queryByText('Popular · 24h')).not.toBeInTheDocument()
+    expect(screen.queryByText('Requests (24h)')).not.toBeInTheDocument()
+  })
+
+  it('features a truly lower cost example only once in the responsive model grid', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
+    })
+    await renderCatalog([
+      textModel,
+      { ...textModel, model_name: 'value-model', model_ratio: 0.25 },
+      { ...textModel, model_name: 'other-model', model_ratio: 2 },
+    ])
+    const panel = screen.getByRole('tabpanel')
+    expect(within(panel).getByRole('list')).toHaveClass(
+      'grid-cols-1',
+      'md:grid-cols-2',
+      'lg:grid-cols-3'
+    )
+    expect(within(panel).getAllByRole('article')).toHaveLength(3)
+    const card = within(panel).getByRole('article', { name: 'value-model' })
+    expect(within(card).getByText('Lowest chat cost')).toBeVisible()
     expect(
-      within(modelRow as HTMLElement).queryByText('Requests:')
+      within(card).getByText('Per chat: 1,000 input + 500 output tokens')
+    ).toBeVisible()
+  })
+
+  it('keeps a single family card and prices it with the original model rather than a route alias', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
+    })
+    await renderCatalog([
+      {
+        ...imageModel,
+        model_name: 'test-image-premium',
+        route_root: 'test-image',
+        model_price: 0.08,
+      },
+      imageModel,
+    ])
+    expect(
+      screen.getByRole('tab', { name: 'Image', selected: true })
+    ).toBeVisible()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(
+      screen.getByText('Online models').nextElementSibling
+    ).toHaveTextContent(/^1$/)
+    expect(
+      screen.getByRole('article', { name: 'test-image' })
+    ).toHaveTextContent('0.03')
+    expect(screen.queryByText('test-image-premium')).not.toBeInTheDocument()
+    expect(screen.queryByText('0.08')).not.toBeInTheDocument()
+  })
+
+  it('shows a new model label to members when the catalog reports its addition', async () => {
+    useAuthStore.getState().auth.setUser({ id: 3, role: 1, username: 'reader' })
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/api/pricing/updates') {
+        return {
+          data: {
+            success: true,
+            data: {
+              changes: [
+                { id: 'launch', published_at: 1000, after: imageModel },
+              ],
+            },
+          },
+        }
+      }
+      if (url === '/api/perf-metrics/summary') {
+        return { data: { success: true, data: { models: [] } } }
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    await renderCatalog([imageModel], {
+      HeaderNavModules: JSON.stringify({
+        pricing: { enabled: true, requireAuth: true },
+      }),
+      register_enabled: true,
+      signup_bonus: 500000,
+    })
+    expect(await screen.findByText('New models')).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: /Sign up/ })
     ).not.toBeInTheDocument()
   })
+
+  it('omits the playground and registration bonus when those features are disabled', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
+    })
+    await renderCatalog([textModel], {
+      SidebarModulesAdmin: JSON.stringify({ chat: { playground: false } }),
+      register_enabled: true,
+      self_use_mode_enabled: true,
+      signup_bonus: 500000,
+    })
+    expect(screen.getByRole('link', { name: 'View Pricing' })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'Try now' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Sign up/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { case: 'empty', models: [], pricing: true },
+    { case: 'disabled', models: [textModel], pricing: false },
+    {
+      case: 'members only',
+      models: [textModel],
+      pricing: { enabled: true, requireAuth: true },
+    },
+  ])(
+    'omits a $case catalog and skips optional requests for guests',
+    async (scenario) => {
+      const get = vi
+        .spyOn(api, 'get')
+        .mockResolvedValue({ data: { success: true, data: { models: [] } } })
+      const main = await renderCatalog(scenario.models, {
+        HeaderNavModules: JSON.stringify({ pricing: scenario.pricing }),
+      })
+      expect(main).toBeEmptyDOMElement()
+      expect(get).not.toHaveBeenCalled()
+    }
+  )
 })

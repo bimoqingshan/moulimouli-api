@@ -41,6 +41,7 @@ export interface StatCardDetail {
 interface StatCardProps {
   title: string
   value: string | number
+  fullValue?: string
   description: string
   icon: LucideIcon
   sparkline?: number[]
@@ -51,7 +52,7 @@ interface StatCardProps {
   error?: boolean
   action?: ReactNode
   iconTone?: IconBadgeTone
-  compactMobile?: boolean
+  sparklineLabel?: string
 }
 
 const TONE_CLASSES: Record<StatCardTone, string> = {
@@ -99,7 +100,7 @@ function normalizeSparkline(values?: number[]): SparklineBucket[] {
 
   return sanitized.map((value, position) => ({
     position,
-    height: Math.max(8, (value / max) * 100),
+    height: (value / max) * 100,
   }))
 }
 
@@ -236,96 +237,60 @@ export function StatCard(props: StatCardProps) {
   const tone = props.tone ?? 'accent-3'
   const iconTone = props.iconTone ?? ICON_TONE_BY_STAT_TONE[tone]
   const sparklineVariant = props.sparklineVariant ?? 'bars'
-  let valueContent: ReactNode
-  if (props.loading) {
-    valueContent = (
-      <div
-        className={cn(
-          'flex flex-col',
-          props.compactMobile ? 'gap-1' : 'gap-1.5'
-        )}
-      >
-        <Skeleton className='h-5 w-16 sm:h-7 sm:w-24' />
-        <Skeleton
-          className={cn(
-            'h-3 w-24 sm:h-3.5 sm:w-32',
-            props.compactMobile && 'hidden sm:block'
-          )}
-        />
-      </div>
-    )
-  } else if (props.error) {
-    valueContent = (
-      <div className='flex flex-col gap-1'>
-        <div className='text-muted-foreground mt-0.5 font-mono text-base font-bold tracking-tight break-all tabular-nums sm:text-2xl'>
-          --
-        </div>
-        <p
-          className={cn(
-            'text-muted-foreground/60 line-clamp-1 text-[11px] sm:text-xs',
-            props.compactMobile && 'hidden sm:block'
-          )}
-        >
-          {props.description}
-        </p>
-      </div>
-    )
-  } else {
-    valueContent = (
-      <div className='flex flex-col gap-1'>
-        <div className='text-foreground font-mono text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl'>
-          {props.value}
-        </div>
-        <p
-          className={cn(
-            'text-muted-foreground/60 line-clamp-1 text-[11px] leading-relaxed sm:text-xs',
-            props.compactMobile && 'hidden sm:block'
-          )}
-        >
-          {props.description}
-        </p>
-      </div>
-    )
-  }
-
   let visualization: ReactNode
   if (props.details?.length) {
     visualization = <StatCardDetails details={props.details} />
-  } else if (sparklineVariant === 'line') {
-    visualization = <LineSparkline values={props.sparkline} tone={tone} />
-  } else {
-    visualization = <BarSparkline values={props.sparkline} tone={tone} />
+  } else if (props.sparkline?.length) {
+    visualization =
+      sparklineVariant === 'line' ? (
+        <LineSparkline values={props.sparkline} tone={tone} />
+      ) : (
+        <BarSparkline values={props.sparkline} tone={tone} />
+      )
   }
 
   return (
     <div
-      className={cn(
-        'group flex flex-col justify-between sm:min-h-32 sm:gap-3',
-        props.compactMobile ? 'gap-1' : 'gap-1.5'
-      )}
+      role='group'
+      aria-label={props.title}
+      aria-busy={props.loading}
+      className='flex h-full min-w-0 flex-col gap-3'
     >
-      <div className='flex items-start justify-between gap-1'>
-        <div className='text-muted-foreground flex items-center gap-1 text-[11px] font-medium sm:gap-2 sm:text-xs'>
-          <IconBadge
-            tone={iconTone}
-            size='stat'
-            className={cn(
-              props.compactMobile &&
-                'size-4 rounded-sm [&>svg]:size-2.5 sm:size-7 sm:rounded-md sm:[&>svg]:size-3.5'
-            )}
-          >
-            <Icon />
-          </IconBadge>
-          <span className='line-clamp-1 leading-snug sm:line-clamp-2'>
-            {props.title}
-          </span>
-        </div>
-        {props.action && <div className='shrink-0'>{props.action}</div>}
+      <div className='text-muted-foreground flex min-w-0 items-center gap-2 text-xs leading-snug font-medium @xl:text-sm'>
+        <IconBadge tone={iconTone} size='stat'>
+          <Icon />
+        </IconBadge>
+        <span className='wrap-anywhere'>{props.title}</span>
       </div>
-
-      {valueContent}
-
-      <div className='hidden sm:block'>{visualization}</div>
+      {props.loading ? (
+        <>
+          <Skeleton className='h-7 w-2/3' />
+          <Skeleton className='h-3.5 w-3/4' />
+        </>
+      ) : (
+        <>
+          <div
+            title={props.fullValue}
+            className='text-xl font-semibold tracking-tight wrap-anywhere tabular-nums @xl:text-2xl'
+          >
+            {props.error ? '—' : props.value}
+          </div>
+          <p className='text-muted-foreground text-xs leading-relaxed wrap-anywhere'>
+            {props.description}
+          </p>
+          {props.action}
+          {visualization && (
+            <div className='mt-auto flex items-end gap-2'>
+              {props.sparklineLabel && (
+                <span className='text-muted-foreground max-w-[45%] text-xs wrap-anywhere'>
+                  {props.sparklineLabel}
+                </span>
+              )}
+              <div className='min-w-0 flex-1'>{visualization}</div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

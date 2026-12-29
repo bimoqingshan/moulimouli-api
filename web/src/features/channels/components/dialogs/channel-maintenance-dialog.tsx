@@ -364,7 +364,7 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
   } else if (maintenanceQuery.isError) {
     dialogBody = (
       <ErrorState
-        message={t('Failed to load maintenance data')}
+        title={t('Failed to load maintenance data')}
         onRetry={() => maintenanceQuery.refetch()}
       />
     )

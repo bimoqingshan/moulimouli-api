@@ -27,7 +27,9 @@ import {
   openExternalSpeedTest,
 } from '@/features/dashboard/lib/api-info'
 import type { ApiInfoItem, PingStatus } from '@/features/dashboard/types'
+import { toIntlLocale } from '@/i18n/languages'
 import { getBgColorClass } from '@/lib/colors'
+import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 interface ApiInfoItemProps {
@@ -37,13 +39,14 @@ interface ApiInfoItemProps {
 }
 
 export function ApiInfoItemComponent(props: ApiInfoItemProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const item = props.item
   const status = props.status
 
   return (
-    <div className='group hover:bg-muted/40 flex items-center justify-between gap-2 px-3 py-2.5 transition-colors sm:gap-3 sm:px-5 sm:py-3'>
-      <div className='flex min-w-0 flex-1 items-center gap-2 sm:gap-3'>
+    <div className='hover:bg-muted/30 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3.5 transition-colors sm:px-5'>
+      <div className='flex min-w-0 flex-[1_1_15rem] items-center gap-2 sm:gap-3'>
         <span
           className={cn(
             'inline-block size-2 shrink-0 rounded-full',
@@ -52,34 +55,34 @@ export function ApiInfoItemComponent(props: ApiInfoItemProps) {
         />
 
         <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
-          <div className='flex items-baseline gap-2'>
+          <div className='flex flex-wrap items-baseline gap-x-2 gap-y-0.5 wrap-anywhere'>
             <span className='font-mono text-sm font-semibold'>
               {item.route}
             </span>
-            <span className='text-muted-foreground/60 hidden truncate text-xs md:inline'>
+            <span className='text-muted-foreground text-xs'>
               {item.description}
             </span>
           </div>
-          <span className='text-muted-foreground/40 truncate font-mono text-xs'>
+          <span className='text-muted-foreground font-mono text-xs wrap-anywhere'>
             {item.url}
           </span>
         </div>
       </div>
 
-      <div className='flex shrink-0 items-center gap-2'>
-        <div className='flex items-center'>
+      <div className='ml-auto flex max-w-full flex-wrap items-center justify-end gap-2'>
+        <div className='flex items-center' role='status'>
           {status.testing && (
             <StatusBadge
               label={t('Testing...')}
               variant='warning'
-              className='animate-pulse'
+              className='motion-safe:animate-pulse'
               copyable={false}
             />
           )}
           {status.latency !== null && !status.testing && (
             <StatusBadge
               variant='success'
-              label={`${status.latency}${t('ms')}`}
+              label={`${formatNumber(status.latency, locale)}${t('ms')}`}
               className={cn(
                 'font-mono font-medium',
                 getLatencyColorClass(status.latency)
@@ -95,45 +98,48 @@ export function ApiInfoItemComponent(props: ApiInfoItemProps) {
         <div className='flex items-center gap-0.5'>
           <Button
             variant='ghost'
-            size='sm'
+            size='icon-lg'
             onClick={() => props.onTest(item.url)}
             disabled={status.testing}
-            className='size-7 p-0'
+            aria-label={t('Test Latency')}
             title={t('Test Latency')}
           >
             <Zap
-              className={cn('size-3.5', status.testing && 'animate-pulse')}
+              className={cn(
+                'size-4',
+                status.testing && 'motion-safe:animate-pulse'
+              )}
             />
           </Button>
 
           <Button
             variant='ghost'
-            size='sm'
+            size='icon-lg'
             onClick={() => openExternalSpeedTest(item.url)}
-            className='hidden size-7 p-0 sm:inline-flex'
+            aria-label={t('External Speed Test')}
             title={t('External Speed Test')}
           >
-            <Gauge className='size-3.5' />
+            <Gauge className='size-4' />
           </Button>
 
           <CopyButton
             value={item.url}
             variant='ghost'
-            size='sm'
-            className='size-7 p-0'
-            iconClassName='size-3.5'
+            size='icon'
+            className='size-9'
+            iconClassName='size-4'
             tooltip={t('Copy URL')}
             aria-label={t('Copy URL')}
           />
 
           <Button
             variant='ghost'
-            size='sm'
-            className='hidden size-7 p-0 sm:inline-flex'
+            size='icon-lg'
+            aria-label={t('Open in New Tab')}
             title={t('Open in New Tab')}
             render={<a href={item.url} target='_blank' rel='noreferrer' />}
           >
-            <ExternalLink className='size-3.5' />
+            <ExternalLink className='size-4' />
           </Button>
         </div>
       </div>

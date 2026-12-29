@@ -150,8 +150,9 @@ export function ModelsFilter(props: ModelsFilterProps) {
     value: Date | string | undefined
   ) => {
     setFilters((prev) => ({ ...prev, [field]: value }))
-    if (field === 'start_timestamp' || field === 'end_timestamp')
+    if (field === 'start_timestamp' || field === 'end_timestamp') {
       setSelectedRange(null)
+    }
   }
 
   const handleQuickRange = (days: number) => {
@@ -171,8 +172,12 @@ export function ModelsFilter(props: ModelsFilterProps) {
       open={open}
       onOpenChange={handleOpenChange}
       trigger={
-        <Button variant='outline' size='sm'>
-          <Filter className='mr-2 h-4 w-4' />
+        <Button
+          variant='outline'
+          size='lg'
+          className='h-auto min-h-9 max-w-full whitespace-normal'
+        >
+          <Filter data-icon='inline-start' aria-hidden />
           {t('Filter')}
         </Button>
       }
@@ -186,12 +191,21 @@ export function ModelsFilter(props: ModelsFilterProps) {
       footerClassName='grid grid-cols-2 gap-2 sm:flex'
       footer={
         <>
-          <Button onClick={handleReset} variant='outline' type='button'>
-            <RotateCcw className='mr-2 h-4 w-4' />
+          <Button
+            onClick={handleReset}
+            variant='outline'
+            className='min-h-9'
+            type='button'
+          >
+            <RotateCcw data-icon='inline-start' aria-hidden />
             {t('Reset')}
           </Button>
-          <Button onClick={handleApply} type='submit'>
-            <Search className='mr-2 h-4 w-4' />
+          <Button
+            onClick={handleApply}
+            className='gateway-action min-h-9'
+            type='submit'
+          >
+            <Search data-icon='inline-start' aria-hidden />
             {t('Apply Filters')}
           </Button>
         </>
@@ -210,13 +224,13 @@ export function ModelsFilter(props: ModelsFilterProps) {
                 <Button
                   key={range.days}
                   type='button'
-                  size='sm'
+                  aria-pressed={selectedRange === range.days}
                   variant={selectedRange === range.days ? 'default' : 'outline'}
                   onClick={() => handleQuickRange(range.days)}
                   className={cn(
-                    'flex-1',
+                    'min-h-9 flex-1',
                     selectedRange === range.days &&
-                      'ring-ring ring-2 ring-offset-2'
+                      'ring-[var(--brand-accent)] ring-2 ring-offset-2'
                   )}
                 >
                   {t(range.label)}
@@ -257,12 +271,10 @@ export function ModelsFilter(props: ModelsFilterProps) {
           <div className='grid gap-2'>
             <Label htmlFor='time_granularity'>{t('Time Granularity')}</Label>
             <Select
-              items={[
-                ...TIME_GRANULARITY_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: t(option.label),
-                })),
-              ]}
+              items={TIME_GRANULARITY_OPTIONS.map((option) => ({
+                value: option.value,
+                label: t(option.label),
+              }))}
               value={filters.time_granularity}
               onValueChange={(value) =>
                 handleChange('time_granularity', value as TimeGranularity)

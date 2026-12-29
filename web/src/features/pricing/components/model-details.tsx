@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import {
   ArrowLeft,
   CalendarClock,
@@ -25,24 +25,30 @@ import {
   FileText,
   HeartPulse,
   Info,
+  KeyRound,
   Layers,
+  MessageSquareText,
   Maximize2,
   Sparkles,
   Timer,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { StaticDataTable } from '@/components/data-table'
-import { sideDrawerContentClassName } from '@/components/drawer-layout'
+import {
+  sideDrawerContentClassName,
+  sideDrawerFooterClassName,
+} from '@/components/drawer-layout'
 import { GroupBadge } from '@/components/group-badge'
 import { PublicLayout } from '@/components/layout'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
@@ -56,7 +62,9 @@ import {
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
+import { useStatus } from '@/hooks/use-status'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { isApiKeyLinkEnabled, isSidebarModuleEnabled } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -79,6 +87,7 @@ import {
   type DynamicPriceEntry,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
+import { getModelCategory } from '../lib/model-category'
 import { getAvailableGroups, isTokenBasedModel } from '../lib/model-helpers'
 import {
   withBasePricing,
@@ -611,7 +620,7 @@ function ModelHeader(props: { model: PricingModel }) {
     <header className='pb-4'>
       <div className='flex items-center gap-2.5'>
         {modelIcon}
-        <h1 className='font-mono text-xl font-bold tracking-tight sm:text-2xl'>
+        <h1 className='min-w-0 text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl'>
           {model.model_name}
         </h1>
         <CopyButton
@@ -627,11 +636,10 @@ function ModelHeader(props: { model: PricingModel }) {
         {model.vendor_name && (
           <span className='text-muted-foreground'>{model.vendor_name}</span>
         )}
-        <span className='text-muted-foreground/30'>·</span>
         <ModelBillingModeBadge model={model} />
       </div>
       {description && (
-        <p className='text-muted-foreground mt-2 text-sm leading-relaxed'>
+        <p className='text-muted-foreground mt-2 text-sm leading-relaxed wrap-anywhere'>
           {description}
         </p>
       )}
@@ -1616,6 +1624,37 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 // Drawer & page wrappers
 // ----------------------------------------------------------------------------
 
+function ModelActions(props: { model: PricingModel }) {
+  const { t } = useTranslation()
+  const { status } = useStatus()
+  const canTry =
+    getModelCategory(props.model) === 'Text' &&
+    isSidebarModuleEnabled('chat', 'playground', status)
+  const canGetKey = isApiKeyLinkEnabled(status)
+  if (!canTry && !canGetKey) return null
+
+  return (
+    <>
+      {canTry && (
+        <Link
+          className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}
+          to='/playground'
+          search={{ model: props.model.model_name }}
+        >
+          <MessageSquareText aria-hidden='true' />
+          {t('Try now')}
+        </Link>
+      )}
+      {canGetKey && (
+        <Link className={cn(buttonVariants(), 'h-10 px-4')} to='/keys'>
+          <KeyRound aria-hidden='true' />
+          {t('Get API Key')}
+        </Link>
+      )}
+    </>
+  )
+}
+
 export interface ModelDetailsDrawerProps extends ModelDetailsContentProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -1624,11 +1663,13 @@ export interface ModelDetailsDrawerProps extends ModelDetailsContentProps {
 export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
   const { t } = useTranslation()
   const { open, onOpenChange, ...contentProps } = props
+  const contentRef = useRef<HTMLDivElement>(null)
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side='right'
+        initialFocus={contentRef}
         className={sideDrawerContentClassName(
           'sm:max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl'
         )}
@@ -1637,9 +1678,20 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
           <SheetTitle>{props.model.model_name}</SheetTitle>
           <SheetDescription>{t('Model details')}</SheetDescription>
         </SheetHeader>
-        <div className='flex-1 overflow-y-auto px-4 pt-11 pb-5 sm:px-6 sm:pt-12 sm:pb-6'>
+        <div
+          ref={contentRef}
+          tabIndex={-1}
+          className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-11 pb-5 focus:outline-none sm:px-6 sm:pt-12 sm:pb-6'
+        >
           <ModelDetailsContent {...contentProps} />
         </div>
+        <SheetFooter
+          className={sideDrawerFooterClassName(
+            'flex flex-row flex-wrap justify-end pb-[max(.75rem,env(safe-area-inset-bottom))] empty:hidden'
+          )}
+        >
+          <ModelActions model={props.model} />
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   )
@@ -1730,6 +1782,9 @@ export function ModelDetails() {
           {t('Back')}
         </Button>
 
+        <div className='mb-4 flex flex-wrap justify-end gap-2 empty:hidden'>
+          <ModelActions model={model} />
+        </div>
         <ModelDetailsContent
           model={model}
           groupRatio={groupRatio || {}}

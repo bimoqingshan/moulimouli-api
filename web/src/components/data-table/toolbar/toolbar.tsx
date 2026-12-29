@@ -252,6 +252,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   const searchInput = (
     <Input
       placeholder={placeholder}
+      aria-label={placeholder || t('Search')}
       value={searchValue}
       onChange={handleSearchChange}
       onCompositionStart={handleSearchCompositionStart}
@@ -295,7 +296,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
     resetButton = (
       <Button
         variant='outline'
-        className='rounded-full px-4'
+        className='rounded-lg px-4'
         onClick={handleReset}
         disabled={!isFiltered}
       >

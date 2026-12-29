@@ -111,7 +111,7 @@ describe('DesktopProductPage', () => {
       'href',
       'https://example.com/mouli-ios.ipa'
     )
-    expect(screen.getByText('Mobile Companion Apps')).toBeInTheDocument()
+    expect(screen.getByText('Mobile Apps')).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: /Sign In to Connect MouliMouli Agent/i })
     ).toHaveAttribute('href', '/sign-in')

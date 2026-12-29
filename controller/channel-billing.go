@@ -60,6 +60,7 @@ const maxAdvancedCustomBalanceResponseBytes = 256 << 10
 type channelBalanceResult struct {
 	Balance     float64
 	RawResponse string
+	Unlimited   bool
 	Detail      *model.ChannelBalanceDetail
 }
 
@@ -516,11 +517,21 @@ func updateChannelNewAPIBalance(channel *model.Channel) (float64, error) {
 		remaining = min(remaining, userQuota.TotalAvailable)
 	}
 	if math.IsInf(remaining, 1) {
+		if rawBalance, fallbackErr := fetchOpenAIDashboardBalance(channel, baseURL); fallbackErr == nil {
+			balance := rawBalance * upstreamToInternalUSDFactor(channel.GetOtherSettings())
+			channel.UpdateBalance(balance)
+			return balance, nil
+		}
 		return 0, common.NewMessage(`The upstream key has unlimited quota. Turn on "Allow querying user quota" for this key on the upstream to see the real balance.`)
 	}
 
 	body, err = GetResponseBody("GET", baseURL+"/api/status", channel, nil)
 	if err != nil {
+		if rawBalance, fallbackErr := fetchOpenAIDashboardBalance(channel, baseURL); fallbackErr == nil {
+			balance := rawBalance * upstreamToInternalUSDFactor(channel.GetOtherSettings())
+			channel.UpdateBalance(balance)
+			return balance, nil
+		}
 		return 0, err
 	}
 	var status struct {
@@ -529,9 +540,19 @@ func updateChannelNewAPIBalance(channel *model.Channel) (float64, error) {
 		} `json:"data"`
 	}
 	if err := common.Unmarshal(body, &status); err != nil {
+		if rawBalance, fallbackErr := fetchOpenAIDashboardBalance(channel, baseURL); fallbackErr == nil {
+			balance := rawBalance * upstreamToInternalUSDFactor(channel.GetOtherSettings())
+			channel.UpdateBalance(balance)
+			return balance, nil
+		}
 		return 0, err
 	}
 	if status.Data.QuotaPerUnit <= 0 {
+		if rawBalance, fallbackErr := fetchOpenAIDashboardBalance(channel, baseURL); fallbackErr == nil {
+			balance := rawBalance * upstreamToInternalUSDFactor(channel.GetOtherSettings())
+			channel.UpdateBalance(balance)
+			return balance, nil
+		}
 		return 0, errors.New("New API /api/status response is missing quota_per_unit")
 	}
 	balance := (remaining / status.Data.QuotaPerUnit) * upstreamToInternalUSDFactor(channel.GetOtherSettings())
@@ -625,6 +646,53 @@ func fetchAdvancedCustomBalance(channel *model.Channel) (channelBalanceResult, e
 	return channelBalanceResult{RawResponse: string(formatted)}, nil
 }
 
+func fetchTkeAPIBalance(channel *model.Channel, baseURL string) (channelBalanceResult, error) {
+	url := strings.TrimRight(baseURL, "/") + "/v1/balance"
+	body, err := GetResponseBody("GET", url, channel, GetAuthHeader(channel.Key))
+	if err != nil {
+		return channelBalanceResult{}, err
+	}
+	var payload struct {
+		Success        *bool    `json:"success"`
+		Message        string   `json:"message"`
+		IsActive       *int     `json:"is_active"`
+		RemainBalance  *float64 `json:"remain_balance"`
+		UnlimitedQuota *bool    `json:"unlimited_quota"`
+	}
+	if err := common.Unmarshal(body, &payload); err != nil {
+		return channelBalanceResult{}, err
+	}
+	if payload.Success != nil && !*payload.Success {
+		msg := strings.TrimSpace(payload.Message)
+		if msg == "" {
+			msg = "balance query failed"
+		}
+		return channelBalanceResult{}, errors.New(msg)
+	}
+	if payload.IsActive != nil && *payload.IsActive == 0 {
+		return channelBalanceResult{}, errors.New("upstream token is disabled")
+	}
+	if payload.RemainBalance != nil && !math.IsNaN(*payload.RemainBalance) && !math.IsInf(*payload.RemainBalance, 0) && *payload.RemainBalance >= 0 {
+		siteRate := operation_setting.USDExchangeRate
+		if siteRate <= 0 || math.IsNaN(siteRate) || math.IsInf(siteRate, 0) {
+			siteRate = 7.0
+		}
+		settings := channel.GetOtherSettings()
+		cnyToUSD := 1.0 / siteRate
+		if settings.UpstreamUnitCostCNY != nil && *settings.UpstreamUnitCostCNY > 0 &&
+			!math.IsNaN(*settings.UpstreamUnitCostCNY) && !math.IsInf(*settings.UpstreamUnitCostCNY, 0) {
+			cnyToUSD = *settings.UpstreamUnitCostCNY / siteRate
+		}
+		balanceUSD := *payload.RemainBalance * cnyToUSD
+		channel.UpdateBalance(balanceUSD)
+		return channelBalanceResult{Balance: balanceUSD}, nil
+	}
+	if payload.UnlimitedQuota != nil && *payload.UnlimitedQuota {
+		return channelBalanceResult{Unlimited: true}, nil
+	}
+	return channelBalanceResult{}, errors.New("balance response missing remain_balance")
+}
+
 // updateChannelBalance queries a built-in channel type's balance and stores
 // its detail next to the USD balance the query writes.
 func updateChannelBalance(channel *model.Channel) (channelBalanceResult, error) {
@@ -636,6 +704,11 @@ func updateChannelBalance(channel *model.Channel) (channelBalanceResult, error) 
 		var balance float64
 		balance, err = updateStandardChannelBalance(channel)
 		result = channelBalanceResult{Balance: balance}
+		if err != nil && channel.Type == constant.ChannelTypeNewAPI {
+			if tkeRes, tkeErr := fetchTkeAPIBalance(channel, channel.GetBaseURL()); tkeErr == nil {
+				result, err = tkeRes, nil
+			}
+		}
 	}
 	result.Detail = recordBuiltinBalance(channel, result, err)
 	return result, err
@@ -703,7 +776,7 @@ func shouldFallbackToSub2APIUsage(baseURL string) bool {
 		!strings.EqualFold(trimmed, "https://generativelanguage.googleapis.com")
 }
 
-func updateOpenAIDashboardBalance(channel *model.Channel, baseURL string) (float64, error) {
+func fetchOpenAIDashboardBalance(channel *model.Channel, baseURL string) (float64, error) {
 	url := fmt.Sprintf("%s/v1/dashboard/billing/subscription", baseURL)
 
 	body, err := GetResponseBody("GET", url, channel, GetAuthHeader(channel.Key))
@@ -732,6 +805,17 @@ func updateOpenAIDashboardBalance(channel *model.Channel, baseURL string) (float
 		return 0, err
 	}
 	balance := subscription.HardLimitUSD - usage.TotalUsage/100
+	if math.IsNaN(balance) || math.IsInf(balance, 0) {
+		return 0, errors.New("dashboard billing returned non-finite balance")
+	}
+	return balance, nil
+}
+
+func updateOpenAIDashboardBalance(channel *model.Channel, baseURL string) (float64, error) {
+	balance, err := fetchOpenAIDashboardBalance(channel, baseURL)
+	if err != nil {
+		return 0, err
+	}
 	channel.UpdateBalance(balance)
 	return balance, nil
 }
@@ -781,7 +865,7 @@ func UpdateChannelBalance(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if result.RawResponse == "" {
+	if result.RawResponse == "" && !result.Unlimited {
 		checkChannelLowBalanceAlert(channel, result.Balance)
 	}
 	response := gin.H{

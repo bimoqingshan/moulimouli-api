@@ -59,12 +59,12 @@ export function AppSidebar() {
       {view ? (
         <SidebarViewHeader view={view} />
       ) : (
-        <SidebarHeader className='flex h-16 shrink-0 flex-row items-center px-3'>
+        <SidebarHeader className='border-sidebar-border flex h-16 shrink-0 flex-row items-center border-b px-2 pe-10 md:pe-2'>
           <SystemBrand variant='sidebar' />
         </SidebarHeader>
       )}
 
-      <SidebarContent className='py-2'>
+      <SidebarContent className='hover-scrollbar overflow-x-hidden overscroll-contain pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] group-data-[collapsible=icon]:overflow-y-auto'>
         <AnimatePresence mode='wait' initial={false}>
           <motion.div
             key={key}

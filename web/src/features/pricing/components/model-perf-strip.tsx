@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { memo, useMemo } from 'react'
+import { Activity, CircleAlert, CircleDashed, LoaderCircle } from 'lucide-react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Progress } from '@/components/ui/progress'
@@ -27,130 +28,227 @@ import {
   getSuccessRateDotClass,
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
+import type { RouteMetricsState } from '@/features/performance-metrics/lib/route-metrics'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatCompactNumber } from '@/lib/format'
+import {
+  formatCompactNumber,
+  formatNumber,
+  formatTimestampToDate,
+} from '@/lib/format'
 import { cn } from '@/lib/utils'
-
-const STATUS_SAMPLE_LIMIT = 24
 
 export interface ModelPerfStripProps {
   perf?: PerfModelSummary
-  variant?: 'strip' | 'compact'
+  state?: RouteMetricsState
+  variant?: 'strip' | 'compact' | 'inline' | 'trend'
+  windowStart?: number
   className?: string
 }
 
-export const ModelPerfStrip = memo(function ModelPerfStrip(
-  props: ModelPerfStripProps
-) {
+export const ModelPerfStrip = memo(function ModelPerfStrip({
+  perf,
+  state = 'ready',
+  variant = 'strip',
+  windowStart,
+  className,
+}: ModelPerfStripProps) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const variant = props.variant ?? 'strip'
-  const successRate = props.perf?.success_rate
-  const hasSuccessRate =
-    successRate != null &&
-    Number.isFinite(successRate) &&
-    successRate >= 0 &&
-    successRate <= 100
-  const clampedRate = hasSuccessRate
-    ? Math.min(100, Math.max(0, successRate))
-    : 0
+  const label = t('7-day success rate')
+  const full = variant === 'strip'
+  const compact = variant === 'compact'
+  const rate = perf?.success_rate
+  if (
+    state !== 'ready' ||
+    !perf ||
+    rate == null ||
+    !Number.isFinite(rate) ||
+    rate < 0 ||
+    rate > 100 ||
+    !perf.request_count
+  ) {
+    const Icon = {
+      error: CircleAlert,
+      loading: LoaderCircle,
+      disabled: CircleDashed,
+      ready: CircleDashed,
+    }[state]
+    const message = {
+      loading: t('Loading metrics'),
+      error: t('Metrics unavailable'),
+      disabled: t('Metrics disabled'),
+      ready: full ? t('No requests in the last 7 days') : t('No samples'),
+    }[state]
+    return (
+      <span
+        role='group'
+        aria-label={label}
+        className={cn(
+          'text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-xs font-normal',
+          state === 'error' && 'text-amber-700 dark:text-amber-400',
+          className
+        )}
+      >
+        <Icon
+          aria-hidden='true'
+          className={cn(
+            'size-3.5 shrink-0',
+            state === 'loading' && 'motion-safe:animate-spin'
+          )}
+        />
+        {full && <span>{t('Success rate')} ·</span>}
+        <span>{message}</span>
+      </span>
+    )
+  }
 
-  const statusSamples = useMemo(
-    () =>
-      (props.perf?.recent_success_series ?? [])
-        .filter(
-          (point) =>
-            Number.isFinite(point.ts) &&
-            Number.isFinite(point.success_rate) &&
-            point.success_rate >= 0 &&
-            point.success_rate <= 100
+  const rateClass = getSuccessRateTextClass(rate)
+  const requests =
+    perf.request_count === 1
+      ? t('1 request')
+      : t('{{amount}} requests', {
+          amount: formatCompactNumber(perf.request_count, locale),
+        })
+  const latency = formatLatency(perf.avg_latency_ms)
+  const ttft = formatLatency(perf.avg_ttft_ms ?? 0)
+  const tps = formatThroughput(perf.avg_tps)
+  const indicator = (
+    <span
+      className='inline-flex shrink-0 items-center gap-1.5'
+      title={t(
+        'Success rate excludes business rejections and includes the current partial hour.'
+      )}
+    >
+      <span
+        aria-hidden='true'
+        className={cn('size-2 rounded-full', getSuccessRateDotClass(rate))}
+      />
+      {full && <span className='text-muted-foreground'>{label}</span>}
+      <span className={cn('font-mono text-[13px] font-semibold', rateClass)}>
+        {formatUptimePct(rate)}
+      </span>
+    </span>
+  )
+  const count = (
+    <span
+      title={formatNumber(perf.request_count, locale)}
+      className='text-muted-foreground whitespace-nowrap'
+    >
+      {requests}
+    </span>
+  )
+  const progress = (
+    <Progress
+      value={rate}
+      max={100}
+      aria-label={label}
+      className={cn(
+        '[&_[data-slot=progress-indicator]]:bg-current [&_[data-slot=progress-track]]:bg-muted-foreground/15',
+        full ? 'w-20' : 'w-full',
+        rateClass
+      )}
+    />
+  )
+
+  const trend = variant === 'trend'
+  const dailyRates = (full || trend) && perf.days && (
+    <span
+      className={cn(
+        'inline-flex items-stretch gap-0.5',
+        trend ? 'h-3.5' : 'h-4'
+      )}
+      role='img'
+      aria-label={t('Daily success rate, oldest to newest')}
+    >
+      {perf.days.map((day, i) => {
+        const dayStart = (windowStart ?? 0) + i * 86400
+        const start = windowStart
+          ? formatTimestampToDate(dayStart).slice(0, 16)
+          : ''
+        const description = day
+          ? [
+              formatUptimePct(day.success_rate),
+              t('{{amount}} requests', {
+                amount: formatNumber(day.request_count, locale),
+              }),
+            ].join(' · ')
+          : t('No samples')
+        return (
+          <span
+            key={dayStart}
+            title={[start, description].filter(Boolean).join(' · ')}
+            aria-hidden='true'
+            className={cn(
+              'rounded-xs',
+              trend ? 'w-1.5' : 'w-2',
+              day
+                ? getSuccessRateDotClass(day.success_rate)
+                : 'bg-muted-foreground/15'
+            )}
+          />
         )
-        .sort((a, b) => a.ts - b.ts)
-        .slice(-STATUS_SAMPLE_LIMIT),
-    [props.perf?.recent_success_series]
+      })}
+    </span>
   )
 
-  const latencyText = formatLatency(props.perf?.avg_latency_ms ?? 0)
-  const throughputText = formatThroughput(props.perf?.avg_tps ?? 0)
-  const rawRequests = props.perf?.request_count
-  const hasRequests =
-    rawRequests != null && Number.isFinite(rawRequests) && rawRequests > 0
-  const requestText = hasRequests
-    ? formatCompactNumber(rawRequests, locale)
-    : '—'
-  const rateText = hasSuccessRate ? formatUptimePct(clampedRate) : '—'
-  const rateColorClass = hasSuccessRate
-    ? getSuccessRateTextClass(clampedRate)
-    : 'text-muted-foreground'
-  const dotColorClass = getSuccessRateDotClass(
-    hasSuccessRate ? clampedRate : Number.NaN
-  )
+  if (trend) {
+    return (
+      <span
+        role='group'
+        aria-label={label}
+        className={cn(
+          'inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-normal tabular-nums',
+          className
+        )}
+      >
+        <span className='text-foreground text-[13px] font-semibold'>
+          {formatUptimePct(rate)}
+        </span>
+        {dailyRates}
+        {count}
+      </span>
+    )
+  }
 
-  if (variant === 'compact') {
-    const showFooterMeta = throughputText !== '—' || hasRequests
+  if (variant === 'inline') {
+    return (
+      <span
+        role='group'
+        aria-label={label}
+        className={cn(
+          'inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums',
+          className
+        )}
+      >
+        {indicator}
+        {count}
+      </span>
+    )
+  }
+
+  if (compact) {
     return (
       <div
         role='group'
-        aria-label={t('Performance metrics for the last 24 hours')}
+        aria-label={label}
         className={cn(
-          'min-w-[144px] space-y-1.5 text-xs tabular-nums',
-          props.className
+          'w-full max-w-44 min-w-0 space-y-1 text-xs tabular-nums',
+          className
         )}
       >
-        <div className='flex items-center justify-between gap-2'>
-          <span className='flex min-w-0 items-center gap-1.5'>
-            <span
-              aria-hidden='true'
-              className={cn('size-2 shrink-0 rounded-full', dotColorClass)}
-            />
-            <span
-              title={
-                hasSuccessRate
-                  ? t(
-                      'Success rate excludes business rejections and includes the current partial hour.'
-                    )
-                  : t('No performance data available')
-              }
-              className={cn('font-mono font-semibold', rateColorClass)}
-            >
-              {rateText}
-            </span>
-          </span>
-          {latencyText !== '—' && (
-            <span
-              title={t('Average latency')}
-              className='text-muted-foreground shrink-0 font-mono text-[11px]'
-            >
-              {latencyText}
-            </span>
-          )}
+        <div className='flex flex-wrap items-center gap-x-2'>
+          {indicator}
+          {count}
         </div>
-
-        {hasSuccessRate ? (
-          <Progress
-            value={clampedRate}
-            max={100}
-            aria-label={t('24h success rate')}
-            className={cn(
-              'w-full [&_[data-slot=progress-indicator]]:bg-current [&_[data-slot=progress-track]]:h-1.5',
-              rateColorClass
+        {progress}
+        {(latency !== '—' || ttft !== '—') && (
+          <div className='text-muted-foreground flex flex-wrap gap-x-2'>
+            {latency !== '—' && (
+              <span title={t('Average latency')}>{latency}</span>
             )}
-          />
-        ) : (
-          <div
-            aria-hidden='true'
-            className='bg-muted h-1.5 w-full rounded-full'
-          />
-        )}
-
-        {showFooterMeta && (
-          <div className='text-muted-foreground flex items-center gap-2 font-mono text-[11px]'>
-            {throughputText !== '—' && (
-              <span title={t('Throughput')}>{throughputText}</span>
-            )}
-            {hasRequests && (
-              <span title={t('Requests (24h)')}>{requestText}</span>
+            {ttft !== '—' && (
+              <span title={t('Time to first token')}>TTFT {ttft}</span>
             )}
           </div>
         )}
@@ -161,95 +259,42 @@ export const ModelPerfStrip = memo(function ModelPerfStrip(
   return (
     <div
       role='group'
-      aria-label={t('Performance metrics for the last 24 hours')}
+      aria-label={label}
       className={cn(
-        'border-border/60 bg-muted/20 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t px-4 py-2.5 text-xs sm:px-5',
-        props.className
+        'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums',
+        className
       )}
     >
-      <div className='flex min-w-0 flex-wrap items-center gap-2.5'>
-        <span
-          aria-hidden='true'
-          className={cn('size-2 shrink-0 rounded-full', dotColorClass)}
-        />
-        <span
-          title={t(
-            'Success rate excludes business rejections and includes the current partial hour.'
-          )}
-          className='text-muted-foreground shrink-0'
-        >
-          {t('Success rate')}
-        </span>
-
-        {hasSuccessRate ? (
-          <Progress
-            value={clampedRate}
-            max={100}
-            aria-label={t('24h success rate')}
-            className={cn(
-              'w-24 sm:w-28 [&_[data-slot=progress-indicator]]:bg-current [&_[data-slot=progress-track]]:h-1.5',
-              rateColorClass
-            )}
-          />
-        ) : (
-          <div
-            aria-hidden='true'
-            className='bg-muted h-1.5 w-24 rounded-full sm:w-28'
-          />
-        )}
-
-        <span
-          title={
-            hasSuccessRate ? undefined : t('No performance data available')
-          }
-          className={cn('font-mono font-semibold tabular-nums', rateColorClass)}
-        >
-          {rateText}
-        </span>
-
-        {statusSamples.length > 0 && (
-          <div
-            role='img'
-            aria-label={t('24h success rate')}
-            className='hidden h-3 items-center gap-px sm:flex'
-          >
-            {statusSamples.map((sample) => (
-              <span
-                key={sample.ts}
-                aria-hidden='true'
-                className={cn(
-                  'h-full w-[3px] shrink-0 rounded-xs',
-                  getSuccessRateDotClass(sample.success_rate)
-                )}
-              />
-            ))}
-          </div>
-        )}
+      <div className='flex flex-wrap items-center gap-2'>
+        {indicator}
+        {progress}
       </div>
-
-      <dl className='flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums'>
-        <div
+      {dailyRates}
+      {count}
+      {latency !== '—' && (
+        <span
+          className='flex items-center gap-1.5'
           title={t('Average latency')}
-          className='flex items-baseline gap-1.5'
         >
-          <dt className='text-muted-foreground'>{t('Latency short')}</dt>
-          <dd className='text-foreground font-mono whitespace-nowrap'>
-            {latencyText}
-          </dd>
-        </div>
-        <div title={t('Throughput')} className='flex items-baseline gap-1.5'>
-          <dt className='text-muted-foreground'>{t('Throughput short')}</dt>
-          <dd className='text-foreground font-mono whitespace-nowrap'>
-            {throughputText}
-          </dd>
-        </div>
-        <div className='flex items-baseline gap-1.5'>
-          <dt className='text-muted-foreground'>{t('Requests (24h)')}</dt>
-          <dd className='text-foreground font-mono whitespace-nowrap'>
-            {requestText}
-          </dd>
-        </div>
-      </dl>
+          <Activity
+            aria-hidden='true'
+            className='text-muted-foreground size-3.5'
+          />
+          <span className='text-muted-foreground'>{t('Latency short')}</span>
+          {latency}
+        </span>
+      )}
+      {ttft !== '—' && (
+        <span title={t('Time to first token')}>TTFT {ttft}</span>
+      )}
+      {tps !== '—' && <span title={t('Throughput')}>{tps}</span>}
+      {!!perf.unassigned_count && (
+        <span className='text-muted-foreground'>
+          {t('{{amount}} requests cannot be attributed to a current route', {
+            amount: formatNumber(perf.unassigned_count, locale),
+          })}
+        </span>
+      )}
     </div>
   )
 })

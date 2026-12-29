@@ -17,7 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Table } from '@tanstack/react-table'
-import { ChevronDown, Loader2 } from 'lucide-react'
+import {
+  ChevronDown,
+  Loader2,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -84,8 +90,12 @@ export function LogsFilterInput(props: ComponentProps<typeof Input>) {
   return (
     <Input
       {...props}
+      aria-label={props['aria-label'] ?? props.placeholder}
       autoComplete='off'
-      className={cn('h-8 min-w-0 text-sm leading-5', props.className)}
+      className={cn(
+        'h-10 min-w-0 text-base leading-5 sm:h-9 sm:text-sm',
+        props.className
+      )}
     />
   )
 }
@@ -124,6 +134,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
           'text-primary hover:text-primary'
       )}
     >
+      <SlidersHorizontal aria-hidden='true' />
       {advancedOpen ? t('Collapse') : t('Expand')}
       {activeAdvancedCount > 0 && (
         <Badge className='ml-0.5 size-5 justify-center p-0 text-[10px]'>
@@ -132,7 +143,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
       )}
       <ChevronDown
         className={cn(
-          'size-3.5 transition-transform duration-200',
+          'size-3.5 transition-transform duration-200 motion-reduce:transition-none',
           advancedOpen && 'rotate-180'
         )}
       />
@@ -176,10 +187,14 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
               <Button
                 type='button'
                 onClick={props.onSearch}
-                disabled={props.searchLoading}
                 aria-busy={props.searchLoading}
+                disabled={props.searchLoading}
               >
-                {props.searchLoading && <Loader2 className='animate-spin' />}
+                {props.searchLoading ? (
+                  <Loader2 className='animate-spin' aria-hidden />
+                ) : (
+                  <Search aria-hidden />
+                )}
                 {t('Search')}
               </Button>
               {props.actionEnd}
@@ -225,14 +240,20 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
                 onClick={handleMobileReset}
                 disabled={!props.hasActiveFilters}
               >
+                <RotateCcw aria-hidden />
                 {t('Reset')}
               </Button>
               <Button
                 type='button'
                 onClick={handleMobileSearch}
+                aria-busy={props.searchLoading}
                 disabled={props.searchLoading}
               >
-                {props.searchLoading && <Loader2 className='animate-spin' />}
+                {props.searchLoading ? (
+                  <Loader2 className='animate-spin' aria-hidden />
+                ) : (
+                  <Search aria-hidden />
+                )}
                 {t('Search')}
               </Button>
             </DrawerFooter>
@@ -244,10 +265,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
 
   return (
     <div
-      className={cn(
-        'bg-card/50 rounded-lg border p-2.5 sm:p-3',
-        props.className
-      )}
+      className={cn('bg-card rounded-xl border p-3 sm:p-3.5', props.className)}
     >
       <div className='flex flex-wrap items-start gap-2'>
         <div className='grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]'>
@@ -266,7 +284,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
         </div>
       )}
 
-      <div className='mt-2 flex flex-wrap items-center gap-2'>
+      <div className='mt-3 flex flex-wrap items-center gap-2 border-t pt-3'>
         {props.stats}
         <div className='ms-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
           {props.actionStart}
@@ -276,14 +294,20 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
             onClick={props.onReset}
             disabled={!props.hasActiveFilters}
           >
+            <RotateCcw aria-hidden />
             {t('Reset')}
           </Button>
           <Button
             type='button'
             onClick={props.onSearch}
+            aria-busy={props.searchLoading}
             disabled={props.searchLoading}
           >
-            {props.searchLoading && <Loader2 className='animate-spin' />}
+            {props.searchLoading ? (
+              <Loader2 className='animate-spin' aria-hidden />
+            ) : (
+              <Search aria-hidden />
+            )}
             {t('Search')}
           </Button>
           {props.actionEnd}

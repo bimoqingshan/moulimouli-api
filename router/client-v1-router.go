@@ -13,6 +13,7 @@ import (
 // and in-process JWT-to-Token LLM relay bridge (/llm/v1/*).
 // All handlers live in isolated client_v1_* files to keep upstream sync clean.
 func SetClientV1Router(router *gin.Engine) {
+	controller.ClientV1CloudAgentEngine = router
 	model.SetClientV1SubscriptionChangedHook(func(userID int) {
 		service.DefaultClientV1SseHub.EmitToUser(userID, "subscription:changed", map[string]any{})
 	})
@@ -21,8 +22,21 @@ func SetClientV1Router(router *gin.Engine) {
 	router.GET("/.well-known/openid-configuration", controller.ClientV1OIDCDiscovery)
 	router.GET("/.well-known/jwks.json", controller.ClientV1OIDCJWKS)
 
+	// Self-hosted MouliMouli Remote Relay (protocol v2: E2EE control relay, invite mailbox, WebRTC signaling)
+	remoteRelay := router.Group("/remote-relay")
+	remoteRelay.Use(middleware.RouteTag("client_v1_remote_relay"))
+	remoteRelay.Use(middleware.SecurityHeaders())
+	remoteRelay.Use(middleware.DisableCache())
+	{
+		remoteRelay.GET("/health", controller.ClientV1RemoteRelayHealth)
+		remoteRelay.Any("/v2/invite/:boxId", controller.ClientV1RemoteRelayInvite)
+		remoteRelay.Any("/v2/relay/:pairingId/:role", controller.ClientV1RemoteRelayControl)
+		remoteRelay.Any("/v2/desktop/:pairingId/:role", controller.ClientV1RemoteRelayDesktop)
+	}
+
 	v1 := router.Group("/api/v1")
 	v1.Use(middleware.RouteTag("client_v1"))
+	v1.Use(middleware.SecurityHeaders())
 	v1.Use(middleware.DisableCache())
 	{
 		// Public info & auth
@@ -30,7 +44,8 @@ func SetClientV1Router(router *gin.Engine) {
 		v1.GET("/products", controller.ClientV1GetProducts)
 		v1.POST("/auth/status", controller.ClientV1AuthStatus)
 		v1.POST("/auth/login", middleware.CriticalRateLimit(), controller.ClientV1Login)
-		v1.POST("/auth/register", middleware.CriticalRateLimit(), controller.ClientV1Register)
+		v1.POST("/auth/login/2fa", middleware.CriticalRateLimit(), controller.ClientV1Login2FA)
+		v1.POST("/auth/register", middleware.CriticalRateLimit(), middleware.BotProtectionCheck(), controller.ClientV1Register)
 		v1.POST("/auth/refresh", middleware.CriticalRateLimit(), controller.ClientV1Refresh)
 		v1.POST("/auth/logout", controller.ClientV1Logout)
 		v1.POST("/auth/token", middleware.CriticalRateLimit(), controller.ClientV1OAuthTokenExchange)
@@ -61,21 +76,60 @@ func SetClientV1Router(router *gin.Engine) {
 		v1.GET("/abilities/:type/:slug/info", controller.ClientV1GetAbilityInfo)
 		v1.GET("/abilities/:type/:slug/download", controller.ClientV1DownloadAbility)
 
+		// Cloud asset streaming (accepts Bearer JWT or short-lived HMAC ?ticket=)
+		v1.GET("/cloud-assets/:id/content", controller.ClientV1CloudAssetContent)
+
 		// Authenticated client routes
 		authed := v1.Group("")
 		authed.Use(controller.ClientV1AuthMiddleware())
 		{
-			authed.POST("/auth/password/change", controller.ClientV1ChangePassword)
+			authed.POST("/auth/password/change", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("account-security"), controller.ClientV1ChangePassword)
 			authed.POST("/auth/web-handoff", controller.ClientV1WebHandoff)
+			authed.POST("/events/ticket", controller.ClientV1IssueSSETicket)
 
 			authed.GET("/users/me", controller.ClientV1GetMe)
 			authed.PUT("/users/me", controller.ClientV1UpdateMe)
+			authed.POST("/users/me/delete", middleware.CriticalRateLimit(), controller.ClientV1DeleteMe)
+
+			// Synced personal cloud memory, content reports/feedback, and push token registry
+			authed.GET("/cloud-memory", controller.ClientV1GetCloudMemory)
+			authed.PUT("/cloud-memory", controller.ClientV1PutCloudMemory)
+			authed.POST("/reports", middleware.CriticalRateLimit(), controller.ClientV1CreateReport)
+			authed.POST("/push-tokens", controller.ClientV1RegisterPushToken)
+			authed.GET("/push-tokens/:route/:platform", controller.ClientV1PushStatus)
+			authed.DELETE("/push-tokens", controller.ClientV1DeletePushToken)
+			authed.POST("/remote-alerts", middleware.UserCriticalRateLimit("remote-alerts"), controller.ClientV1SendRemoteAlert)
 
 			authed.GET("/subscription/me", controller.ClientV1SubscriptionMe)
 			authed.POST("/redeem", middleware.CriticalRateLimit(), controller.ClientV1Redeem)
 			authed.GET("/usage/me/series", controller.ClientV1UsageSeries)
 
 			authed.GET("/providers/models.json", controller.ClientV1ProvidersModels)
+
+			// Cloud direct chat sync
+			authed.GET("/cloud-chats", controller.ClientV1CloudChatList)
+			authed.POST("/cloud-chats", controller.ClientV1CloudChatCreate)
+			authed.GET("/cloud-chats/:id", controller.ClientV1CloudChatGet)
+			authed.PATCH("/cloud-chats/:id", controller.ClientV1CloudChatUpdate)
+			authed.DELETE("/cloud-chats/:id", controller.ClientV1CloudChatDelete)
+			authed.POST("/cloud-chats/:id/messages", controller.ClientV1CloudChatAppendMessages)
+			authed.POST("/cloud-chats/:id/truncate", controller.ClientV1CloudChatTruncate)
+
+			// Cloud asset storage & L1 Cloud Agent runs
+			authed.GET("/cloud-assets", controller.ClientV1CloudAssetList)
+			authed.POST("/cloud-assets", controller.ClientV1CloudAssetCreate)
+			authed.DELETE("/cloud-assets/:id", controller.ClientV1CloudAssetDelete)
+			authed.POST("/cloud-assets/:id/ticket", controller.ClientV1CloudAssetTicket)
+			authed.POST("/cloud-agent/runs", controller.ClientV1CloudAgentRun)
+			authed.GET("/cloud-agent/media-tasks/:task_id", controller.ClientV1CloudAgentPollMediaTask)
+
+			// Same-account online desktop discovery & pairing signaling
+			authed.GET("/remote-devices", controller.ClientV1RemoteDevicesList)
+			authed.PUT("/remote-devices/heartbeat", controller.ClientV1RemoteDevicesHeartbeat)
+			authed.DELETE("/remote-devices/:deviceId", controller.ClientV1RemoteDevicesOffline)
+			authed.POST("/remote-devices/:deviceId/pair-request", controller.ClientV1RemoteDevicesPairRequest)
+			authed.GET("/remote-devices/pair-requests/:requestId", controller.ClientV1RemoteDevicesPairRequestGet)
+			authed.POST("/remote-devices/pair-requests/:requestId/resolve", controller.ClientV1RemoteDevicesPairRequestResolve)
 
 			authed.GET("/notifications", controller.ClientV1NotificationsList)
 			authed.GET("/notifications/unread-count", controller.ClientV1NotificationsUnread)
@@ -125,23 +179,103 @@ func SetClientV1Router(router *gin.Engine) {
 	llm.Use(middleware.RouteTag("relay"))
 	llm.Use(middleware.DecompressRequestMiddleware())
 	llm.Use(middleware.BodyStorageCleanup())
-	llm.Use(middleware.SystemPerformanceCheck())
 	llm.Use(controller.ClientV1RelayBridgeMiddleware())
-	llm.Use(middleware.TokenAuth())
-	llm.Use(middleware.ModelRequestRateLimit())
-	llm.Use(middleware.Distribute())
+	llm.Use(middleware.TokenAuth(), middleware.RouteModelFamily())
 	{
-		llm.POST("/chat/completions", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAI)
-		})
-		llm.POST("/completions", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAI)
-		})
-		llm.POST("/responses", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatOpenAIResponses)
-		})
-		llm.POST("/messages", func(c *gin.Context) {
-			controller.Relay(c, types.RelayFormatClaude)
-		})
+		// Text & general relay routes
+		llmText := llm.Group("")
+		llmText.Use(middleware.SystemPerformanceCheck(), middleware.ModelRequestRateLimit(), middleware.Distribute())
+		{
+			llmText.POST("/chat/completions", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatOpenAI)
+			})
+			llmText.POST("/completions", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatOpenAI)
+			})
+			llmText.POST("/responses", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatOpenAIResponses)
+			})
+			llmText.POST("/responses/compact", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatOpenAIResponsesCompaction)
+			})
+			llmText.POST("/messages", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatClaude)
+			})
+			llmText.POST("/models/*path", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatGemini)
+			})
+			llmText.POST("/embeddings", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatEmbedding)
+			})
+			llmText.POST("/rerank", func(c *gin.Context) {
+				controller.Relay(c, types.RelayFormatRerank)
+			})
+			llmText.POST("/audio/transcriptions", controller.RelayAsyncAudio)
+			llmText.POST("/audio/translations", controller.RelayAsyncAudio)
+		}
+
+		// Image generation / edit / task query / content proxy
+		llmImageSubmit := llm.Group("")
+		llmImageSubmit.Use(
+			middleware.SystemPerformanceCheck(),
+			middleware.ModelRequestRateLimit(),
+			middleware.RouteTaskPluginEndpoint(),
+			middleware.PrepareTaskPluginEndpoint(),
+			middleware.Distribute(),
+		)
+		{
+			llmImageSubmit.POST("/images/generations", func(c *gin.Context) {
+				controller.RelayTaskPluginEndpoint(c, controller.RelayAsyncImage)
+			})
+			llmImageSubmit.POST("/images/edits", func(c *gin.Context) {
+				controller.RelayTaskPluginEndpoint(c, controller.RelayAsyncImage)
+			})
+		}
+		llm.GET("/images/:task_id", middleware.Distribute(), controller.RelayTaskFetch)
+		llm.GET("/images/:task_id/content", controller.ImageProxy)
+		llm.HEAD("/images/:task_id/content", controller.ImageProxy)
+
+		// Video generation (OpenAI Videos & NewAPI Video) / poll / content proxy
+		llm.POST(
+			"/videos",
+			middleware.SystemPerformanceCheck(),
+			middleware.RouteTaskPluginEndpoint(),
+			middleware.TaskPluginEndpointOnly(middleware.ModelRequestRateLimit()),
+			middleware.PrepareTaskPluginEndpoint(),
+			middleware.Distribute(),
+			func(c *gin.Context) {
+				controller.RelayTaskPluginEndpoint(c, controller.RelayTask)
+			},
+		)
+		llm.GET("/videos/:task_id", defaultPluginDispatcher.handOffNativeTaskQuery, middleware.Distribute(), controller.RelayTaskFetch)
+		llm.GET("/videos/:task_id/content", controller.VideoProxy)
+		llm.HEAD("/videos/:task_id/content", controller.VideoProxy)
+		llm.POST("/videos/:video_id/remix", middleware.Distribute(), controller.RelayTask)
+
+		llm.POST(
+			"/video/generations",
+			middleware.SystemPerformanceCheck(),
+			middleware.PinTaskPluginEndpoint(),
+			middleware.TaskPluginEndpointOnly(middleware.ModelRequestRateLimit()),
+			middleware.PrepareTaskPluginEndpoint(),
+			middleware.Distribute(),
+			func(c *gin.Context) {
+				controller.RelayTaskPluginEndpoint(c, controller.RelayTask)
+			},
+		)
+		llm.GET("/video/generations/:task_id", middleware.Distribute(), controller.RelayTaskFetch)
+
+		// Audio speech synthesis
+		llm.POST(
+			"/audio/speech",
+			middleware.SystemPerformanceCheck(),
+			middleware.ModelRequestRateLimit(),
+			middleware.RouteTaskPluginEndpoint(),
+			middleware.PrepareTaskPluginEndpoint(),
+			middleware.Distribute(),
+			func(c *gin.Context) {
+				controller.RelayTaskPluginEndpoint(c, controller.RelayAsyncAudio)
+			},
+		)
 	}
 }

@@ -27,6 +27,10 @@ type PricingPluginVariant struct {
 }
 
 type Pricing struct {
+	RouteRoot              string                               `json:"route_root,omitempty"`
+	RouteOrder             int                                  `json:"route_order,omitempty"`
+	RouteConstraint        string                               `json:"route_constraint,omitempty"`
+	RoutePlugins           map[string]string                    `json:"route_plugins,omitempty"`
 	PriceUnset             bool                                 `json:"price_unset,omitempty"`
 	BillingPluginVariants  []PricingPluginVariant               `json:"billing_plugin_variants,omitempty"`
 	ModelName              string                               `json:"model_name"`
@@ -271,6 +275,8 @@ func updatePricing() {
 	}
 
 	modelGroupsMap := make(map[string]*types.Set[string])
+	routePlugins := make(map[string]map[string]string)
+	channelPlugins := make(map[int]string)
 	pluginGeneration := jsplugin.DefaultRegistry.Generation()
 	// Models an ordinary channel serves: neither a task plugin channel nor a
 	// legacy channel type that one of the model's plugins claims.
@@ -283,6 +289,24 @@ func updatePricing() {
 			modelGroupsMap[ability.Model] = groups
 		}
 		groups.Add(ability.Group)
+		if RouteRoot(ability.Model) != "" {
+			key, seen := channelPlugins[ability.ChannelId]
+			if !seen {
+				if ability.ChannelType == constant.ChannelTypeTaskPlugin {
+					channel, err := CacheGetChannel(ability.ChannelId)
+					if err != nil {
+						common.SysError(common.LogText("load model route channel: %v", err))
+						continue
+					}
+					key = channel.GetSetting().TaskPluginKey
+				}
+				channelPlugins[ability.ChannelId] = key
+			}
+			if routePlugins[ability.Model] == nil {
+				routePlugins[ability.Model] = make(map[string]string)
+			}
+			routePlugins[ability.Model][ability.Group] = key
+		}
 		if ability.ChannelType == constant.ChannelTypeTaskPlugin || ordinaryChannelModels[ability.Model] {
 			continue
 		}
@@ -382,9 +406,15 @@ func updatePricing() {
 	pricingMap = make([]Pricing, 0)
 	for model, groups := range modelGroupsMap {
 		pricing := Pricing{
+			RouteRoot:              RouteRoot(model),
+			RouteConstraint:        RouteConstraint(model),
+			RoutePlugins:           routePlugins[model],
 			ModelName:              model,
 			EnableGroup:            groups.Items(),
 			SupportedEndpointTypes: modelSupportEndpointTypes[model],
+		}
+		if pricing.RouteRoot != "" {
+			pricing.RouteOrder = slices.Index(RouteFamily(pricing.RouteRoot), model)
 		}
 
 		// 补充模型元数据（描述、标签、供应商、状态）

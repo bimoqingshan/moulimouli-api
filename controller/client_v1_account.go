@@ -2,14 +2,17 @@ package controller
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -63,13 +66,18 @@ func ClientV1UpdateMe(c *gin.Context) {
 		clientV1Fail(c, http.StatusNotFound, clientV1ErrNotFound, "user not found")
 		return
 	}
+	if req.Email != nil && model.NormalizeEmail(*req.Email) != model.NormalizeEmail(user.Email) {
+		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "email cannot be changed directly; please verify email in web security settings")
+		return
+	}
 	if req.Nickname != nil {
 		if trimmed := strings.TrimSpace(*req.Nickname); trimmed != "" {
+			if utf8.RuneCountInString(trimmed) > 20 {
+				clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "nickname must be at most 20 characters")
+				return
+			}
 			user.DisplayName = trimmed
 		}
-	}
-	if req.Email != nil {
-		user.Email = strings.TrimSpace(*req.Email)
 	}
 	if err := user.Update(false); err != nil {
 		clientV1Fail(c, http.StatusInternalServerError, 50000, err.Error())
@@ -82,6 +90,25 @@ func nextMonthStartRFC3339() string {
 	now := time.Now().UTC()
 	nextMonth := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 	return nextMonth.Format(time.RFC3339)
+}
+
+func clientV1CurrencyMeta() gin.H {
+	displayType := operation_setting.GetQuotaDisplayType()
+	symbol := operation_setting.GetCurrencySymbol()
+	rate := operation_setting.GetUsdToCurrencyRate(operation_setting.USDExchangeRate)
+	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		rate = 1
+	}
+	quotaPerUnit := common.QuotaPerUnit
+	if quotaPerUnit <= 0 {
+		quotaPerUnit = 500000
+	}
+	return gin.H{
+		"display_type":      displayType,
+		"symbol":            symbol,
+		"quota_per_unit":    quotaPerUnit,
+		"usd_exchange_rate": rate,
+	}
 }
 
 func ClientV1SubscriptionMe(c *gin.Context) {
@@ -117,6 +144,7 @@ func ClientV1SubscriptionMe(c *gin.Context) {
 			"badge_text":  "PRO",
 			"badge_color": "#2563eb",
 			"description": description,
+			"currency":    clientV1CurrencyMeta(),
 			"windows": []gin.H{
 				{
 					"kind":     windowKind,
@@ -149,6 +177,7 @@ func ClientV1SubscriptionMe(c *gin.Context) {
 			"badge_text":  "PAYG",
 			"badge_color": "#2563eb",
 			"description": "Pay-as-you-go wallet balance",
+			"currency":    clientV1CurrencyMeta(),
 			"windows": []gin.H{
 				{
 					"kind":     "month",
@@ -164,6 +193,7 @@ func ClientV1SubscriptionMe(c *gin.Context) {
 	clientV1OK(c, gin.H{
 		"active":     false,
 		"go_enabled": false,
+		"currency":   clientV1CurrencyMeta(),
 		"windows":    []gin.H{},
 	})
 }
@@ -192,6 +222,7 @@ func ClientV1Redeem(c *gin.Context) {
 	service.DefaultClientV1SseHub.EmitToUser(userID, "subscription:changed", map[string]any{})
 	clientV1OK(c, gin.H{
 		"redeemed": true,
+		"currency": clientV1CurrencyMeta(),
 		"granted": gin.H{
 			"quotaTokens": quota,
 			"budgetCost":  cost,
@@ -255,18 +286,55 @@ func ClientV1UsageSeries(c *gin.Context) {
 	}
 	clientV1OK(c, gin.H{
 		"points":     points,
+		"currency":   clientV1CurrencyMeta(),
 		"start_time": start.Format(time.RFC3339),
 		"end_time":   end.Format(time.RFC3339),
 	})
 }
 
-func ClientV1EventsStream(c *gin.Context) {
-	token := strings.TrimSpace(c.Query("token"))
-	if token == "" {
-		token = clientV1BearerToken(c)
+func ClientV1IssueSSETicket(c *gin.Context) {
+	userID := c.GetInt(clientV1CtxUserID)
+	ticket, err := service.DefaultClientV1CodeStore.IssueSSETicket(userID)
+	if err != nil {
+		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to create SSE ticket")
+		return
 	}
-	_, user, ok := clientV1AuthenticateJWT(token)
-	if !ok {
+	clientV1OK(c, gin.H{
+		"ticket":     ticket,
+		"expires_in": int(service.ClientV1SSETicketTTL.Seconds()),
+	})
+}
+
+func ClientV1EventsStream(c *gin.Context) {
+	var userID int
+	if bearer := clientV1BearerToken(c); bearer != "" {
+		_, user, ok := clientV1AuthenticateJWT(bearer)
+		if !ok {
+			clientV1Fail(c, http.StatusUnauthorized, clientV1ErrUnauthorized, "unauthorized")
+			return
+		}
+		userID = user.Id
+	} else if ticket := strings.TrimSpace(c.Query("ticket")); ticket != "" {
+		uid, err := service.DefaultClientV1CodeStore.ConsumeSSETicket(ticket)
+		if err != nil {
+			clientV1Fail(c, http.StatusUnauthorized, clientV1ErrUnauthorized, "unauthorized")
+			return
+		}
+		userCache, err := model.GetUserCache(uid)
+		if err != nil || userCache == nil || userCache.Status != common.UserStatusEnabled {
+			clientV1Fail(c, http.StatusUnauthorized, clientV1ErrUnauthorized, "unauthorized")
+			return
+		}
+		userID = uid
+	} else if token := strings.TrimSpace(c.Query("token")); token != "" {
+		// Legacy fallback for Desktop 0.6.x and contract verifier.
+		_, user, ok := clientV1AuthenticateJWT(token)
+		if !ok {
+			clientV1Fail(c, http.StatusUnauthorized, clientV1ErrUnauthorized, "unauthorized")
+			return
+		}
+		userID = user.Id
+	} else {
 		clientV1Fail(c, http.StatusUnauthorized, clientV1ErrUnauthorized, "unauthorized")
 		return
 	}
@@ -277,11 +345,12 @@ func ClientV1EventsStream(c *gin.Context) {
 		return
 	}
 
-	ch, cancel := service.DefaultClientV1SseHub.Subscribe(user.Id)
+	ch, cancel := service.DefaultClientV1SseHub.Subscribe(userID)
 	defer cancel()
 
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
-	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("Cache-Control", "no-store, no-cache, no-transform")
+	c.Header("Referrer-Policy", "no-referrer")
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no")
 	c.Status(http.StatusOK)

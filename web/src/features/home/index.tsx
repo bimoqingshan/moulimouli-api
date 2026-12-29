@@ -28,9 +28,8 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { CTA, Hero } from './components'
 import { CatalogOverview } from './components/catalog-overview'
-import { NetworkTopology } from './components/network-topology'
+import { GatewayFAQ } from './components/gateway-faq'
 import { QuickConnect } from './components/quick-connect'
-import { ValueProps } from './components/value-props'
 import { useHomePageContent } from './hooks'
 
 export function Home() {
@@ -83,14 +82,16 @@ export function Home() {
             causing inconsistent behavior. This token only permits user-activated
             top-level navigation and does NOT grant same-origin access.
           */}
-          <iframe
-            ref={iframeRef}
-            src={content}
-            className='h-screen w-full border-none'
-            title={t('Custom Home Page')}
-            sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts allow-top-navigation-by-user-activation'
-            onLoad={syncIframePreferences}
-          />
+          <main className='h-dvh pt-16 lg:pt-18'>
+            <iframe
+              ref={iframeRef}
+              src={content}
+              className='block size-full border-0'
+              title={t('Custom Home Page')}
+              sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts allow-top-navigation-by-user-activation'
+              onLoad={syncIframePreferences}
+            />
+          </main>
         </PublicLayout>
       )
     }
@@ -100,12 +101,14 @@ export function Home() {
     if (contentIsHtml) {
       return (
         <PublicLayout showMainContainer={false}>
-          <RichContent
-            mode='html'
-            htmlVariant='isolated'
-            content={content}
-            className='custom-home-content'
-          />
+          <main className='pt-16 lg:pt-18'>
+            <RichContent
+              mode='html'
+              htmlVariant='isolated'
+              content={content}
+              className='custom-home-content'
+            />
+          </main>
         </PublicLayout>
       )
     }
@@ -126,11 +129,10 @@ export function Home() {
   return (
     <PublicLayout showMainContainer={false}>
       <main className='relative isolate'>
-        <NetworkTopology />
         <Hero />
         <CatalogOverview />
-        <ValueProps />
         <QuickConnect />
+        <GatewayFAQ />
         <CTA isAuthenticated={!!auth.user} />
       </main>
       <Footer />

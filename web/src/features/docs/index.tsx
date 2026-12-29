@@ -17,206 +17,358 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useSearch } from '@tanstack/react-router'
-import { SearchIcon } from 'lucide-react'
-import { useState } from 'react'
+import {
+  AudioLines,
+  BookOpen,
+  Braces,
+  ChevronDown,
+  ChevronRight,
+  ImageIcon,
+  KeyRound,
+  List,
+  MessageSquareText,
+  Music,
+  SearchIcon,
+  SearchX,
+  SquareTerminal,
+  Video,
+  WrapText,
+  type LucideIcon,
+} from 'lucide-react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { MouliLogoMark } from '@/components/brand'
 import { CopyButton } from '@/components/copy-button'
+import { EmptyState } from '@/components/empty-state'
 import { PublicLayout } from '@/components/layout'
+import { Button, buttonVariants } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Markdown } from '@/components/ui/markdown'
+import { Toggle } from '@/components/ui/toggle'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useStatus } from '@/hooks/use-status'
+import { getGatewayAddress } from '@/lib/gateway-address'
+import {
+  isApiKeyLinkEnabled,
+  parseHeaderNavModulesFromStatus,
+} from '@/lib/nav-modules'
 import { cn } from '@/lib/utils'
 
 import { legacyOperationAliases, referenceGroups } from './reference'
 
-const GROUP_DOT_COLORS: Record<string, string> = {
-  'Quick Start': 'var(--brand-accent)',
-  Text: 'var(--brand-accent)',
-  Images: '#fbbf24',
-  Video: '#d9854f',
-  Audio: '#6ee7b7',
-  Music: '#7dd3fc',
+const groupIcons: Record<string, LucideIcon> = {
+  'Quick Start': BookOpen,
+  Text: MessageSquareText,
+  Images: ImageIcon,
+  Video,
+  Audio: AudioLines,
+  Music,
+}
+
+const articles = referenceGroups.flatMap((group) =>
+  group.articles.map((article) => ({
+    ...article,
+    group: group.title,
+    // Index headings and endpoint paths without matching words in example payloads.
+    terms:
+      article.body
+        .match(/^#{1,4} .+|\/[\w./:{}-]+/gm)
+        ?.join(' ')
+        .toLowerCase() ?? '',
+  }))
+)
+
+function ReferenceNav(props: { current: string }) {
+  const { t } = useTranslation()
+  const mobile = useMediaQuery('(width < 48rem)')
+  const [expanded, setExpanded] = useState(false)
+  const [filter, setFilter] = useState('')
+  const filterRef = useRef<HTMLInputElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const labels: Record<string, string> = {
+    'quick-start': t('Quick Start'),
+    'openai-image': t('Images API'),
+    'openai-video': t('Video API'),
+    audio: t('Audio API'),
+    music: t('Music API'),
+  }
+  const query = filter.trim().toLowerCase()
+  // Chat examples declare the version and path suffix separately.
+  const path = query.replace(/^\/v1\//, '/')
+  const matches = articles.filter(({ id, title, group, terms }) => {
+    const names = [title, id, labels[id], t(group)].join(' ').toLowerCase()
+    return names.includes(query) || terms.includes(path)
+  })
+
+  return (
+    <nav
+      aria-label={t('API Reference')}
+      className='bg-background sticky top-18 z-10 min-w-0 border-b py-2 md:top-26 md:max-h-[calc(100dvh-8rem)] md:overflow-y-auto md:border-r md:border-b-0 md:py-0 md:pr-5'
+    >
+      <Collapsible
+        open={!mobile || expanded}
+        onOpenChange={setExpanded}
+        onKeyDown={(event) => {
+          if (mobile && expanded && event.key === 'Escape') {
+            setExpanded(false)
+            triggerRef.current?.focus({ preventScroll: true })
+          }
+        }}
+      >
+        <CollapsibleTrigger
+          ref={triggerRef}
+          render={
+            <Button
+              variant='ghost'
+              className='group h-10 w-full justify-start gap-2 px-0 md:hidden'
+            />
+          }
+        >
+          <List aria-hidden />
+          {t('API Reference')}
+          <ChevronDown
+            aria-hidden
+            className='ml-auto group-aria-expanded:rotate-180'
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <span className='mb-5 hidden text-xl font-semibold tracking-tight md:block'>
+            {t('API Reference')}
+          </span>
+          <div className='relative mb-4'>
+            <SearchIcon
+              aria-hidden
+              className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2'
+            />
+            <Input
+              ref={filterRef}
+              type='search'
+              value={filter}
+              onChange={(event) => setFilter(event.currentTarget.value)}
+              placeholder={t('Filter documentation...')}
+              aria-label={t('Filter documentation...')}
+              className='bg-card h-10 rounded-lg pl-9'
+            />
+          </div>
+          {matches.length === 0 && (
+            <EmptyState
+              icon={SearchX}
+              title={t('No results found')}
+              className='min-h-0 p-4'
+              action={
+                <Button
+                  variant='outline'
+                  onClick={() => {
+                    setFilter('')
+                    filterRef.current?.focus()
+                  }}
+                >
+                  {t('Clear search')}
+                </Button>
+              }
+            />
+          )}
+          <ul className='max-h-[45dvh] space-y-1 overflow-y-auto md:max-h-none'>
+            {matches.map((article, index) => {
+              const Icon = groupIcons[article.group] ?? BookOpen
+              const selected = props.current === article.id
+              const previous = matches[index - 1]
+              const startGroup =
+                article.id !== 'quick-start' &&
+                (!previous ||
+                  previous.id === 'quick-start' ||
+                  (previous.group === 'Text' && article.group !== 'Text'))
+              return (
+                <li key={article.id}>
+                  {startGroup && (
+                    <h2 className='text-muted-foreground mt-5 mb-2 px-3 text-xs font-semibold tracking-wide'>
+                      {article.group === 'Text' ? t('Text') : t('Multimodal')}
+                    </h2>
+                  )}
+                  <Link
+                    to='/docs'
+                    search={{ operation: article.id }}
+                    aria-current={selected ? 'page' : undefined}
+                    onClick={() => {
+                      if (mobile) {
+                        setExpanded(false)
+                        triggerRef.current?.focus({ preventScroll: true })
+                      }
+                    }}
+                    className={cn(
+                      'focus-visible:ring-ring flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm wrap-break-word transition-colors focus-visible:ring-2 focus-visible:ring-inset',
+                      selected
+                        ? 'bg-brand-accent/10 text-brand-accent-ink font-semibold'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    )}
+                  >
+                    <Icon aria-hidden className='size-4 shrink-0' />
+                    {labels[article.id] ?? article.title}
+                    {selected && (
+                      <ChevronRight
+                        aria-hidden
+                        className='ml-auto size-4 shrink-0'
+                      />
+                    )}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
+    </nav>
+  )
+}
+
+function ReferenceExample(props: { source: string; gateway: string }) {
+  const { t } = useTranslation()
+  const [wrap, setWrap] = useState(true)
+  const [language, ...lines] = props.source.trimEnd().split(/\r?\n/)
+  const code = lines
+    .join('\n')
+    .replace(
+      /^export BASE_URL='[^']*'$/m,
+      () => `export BASE_URL='${props.gateway.replaceAll("'", "'\\''")}'`
+    )
+  const label = language === 'bash' ? 'cURL' : language.toUpperCase()
+  const Icon = language === 'bash' ? SquareTerminal : Braces
+
+  return (
+    <figure
+      aria-label={label}
+      className='my-6 overflow-hidden rounded-xl border border-white/10 bg-[#1e1e1c] text-[#f5f4ef] shadow-sm'
+    >
+      <figcaption className='flex items-center gap-2 border-b border-white/10 py-1.5 pr-2 pl-4'>
+        <Icon aria-hidden className='size-4 text-orange-300' />
+        <span className='mr-auto font-mono text-xs font-medium'>{label}</span>
+        <Toggle
+          pressed={wrap}
+          onPressedChange={setWrap}
+          aria-label={t('Wrap lines')}
+          title={t('Wrap lines')}
+          className='size-9 text-white/75 hover:bg-white/10 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-orange-300'
+        >
+          <WrapText aria-hidden />
+        </Toggle>
+        <CopyButton
+          value={code}
+          aria-label={t('Copy code')}
+          size='sm'
+          className='h-9 rounded-lg hover:bg-white/10 hover:text-white dark:hover:bg-white/10'
+        >
+          {t('Copy')}
+        </CopyButton>
+      </figcaption>
+      <pre
+        className={cn(
+          'overflow-x-auto p-4 font-mono text-[13px] leading-6 sm:px-5',
+          wrap && 'wrap-anywhere whitespace-pre-wrap'
+        )}
+      >
+        <code>{code}</code>
+      </pre>
+    </figure>
+  )
 }
 
 export function Docs() {
   const { t } = useTranslation()
   const { status } = useStatus()
   const { operation } = useSearch({ from: '/docs/' })
-  const [filterText, setFilterText] = useState('')
-  const resolvedOperation = operation
-    ? (legacyOperationAliases[operation] ?? operation)
-    : undefined
+  const resolvedOperation =
+    operation && (legacyOperationAliases[operation] ?? operation)
   const selected =
-    referenceGroups
-      .flatMap((group) => group.articles)
-      .find(({ id }) => id === resolvedOperation) ??
-    referenceGroups[0].articles[0]
-  const gatewayAddress =
-    (status?.data?.server_address as string | undefined)
-      ?.trim()
-      .replace(/\/+$/, '') || window.location.origin
-  const sections = selected.body.split(/^```bash\n([\s\S]*?)^```[ \t]*$/gm)
-  const normalizedFilter = filterText.trim().toLowerCase()
-  const filteredGroups = normalizedFilter
-    ? referenceGroups
-        .map((group) => ({
-          ...group,
-          articles: group.articles.filter(
-            (article) =>
-              article.title.toLowerCase().includes(normalizedFilter) ||
-              article.id.toLowerCase().includes(normalizedFilter)
-          ),
-        }))
-        .filter((group) => group.articles.length > 0)
-    : referenceGroups
+    articles.find(({ id }) => id === resolvedOperation) ?? articles[0]
+  const gatewayAddress = getGatewayAddress(status)
+  const modules = parseHeaderNavModulesFromStatus(status)
+  const sections = selected.body.split(
+    /^```((?:bash|json|text)\r?\n[\s\S]*?)^```[ \t]*$/gm
+  )
 
   return (
     <PublicLayout showMainContainer={false}>
-      <main className='mx-auto max-w-[1320px] space-y-10 px-4 pt-24 pb-16 sm:px-6 lg:px-8'>
-        <header className='orbis-dot-grid border-border/80 bg-card/60 flex flex-col items-center rounded-[24px] border px-6 py-12 text-center sm:py-16'>
-          <span className='border-border/80 bg-secondary/70 text-muted-foreground mb-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium'>
-            <span
-              aria-hidden='true'
-              className='orbis-active-dot size-1.5 rounded-full'
-            />
-            {t('Docs')}
-          </span>
-          <h1 className='display-heading text-3xl font-semibold tracking-tight sm:text-5xl'>
-            {t('API Reference')}
-          </h1>
-          <div className='border-border/80 bg-background/70 mt-4 inline-flex max-w-full items-center gap-2 rounded-full border py-1 pr-1.5 pl-4 text-xs'>
-            <span className='text-muted-foreground shrink-0'>
-              {t('Base URL')}
-            </span>
-            <code className='text-foreground truncate font-mono'>
-              {gatewayAddress}
-            </code>
-            <CopyButton
-              value={gatewayAddress}
-              size='sm'
-              className='rounded-full'
-            />
-          </div>
-          <div className='relative mt-7 w-full max-w-lg'>
-            <MouliLogoMark
-              className='text-foreground pointer-events-none absolute -top-6 right-5 z-10 h-7 w-8'
-              alt='MouliMouli'
-            />
-            <SearchIcon
-              aria-hidden='true'
-              className='text-muted-foreground pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2'
-            />
-            <Input
-              type='search'
-              value={filterText}
-              onChange={(event) => setFilterText(event.currentTarget.value)}
-              placeholder={t('Filter documentation...')}
-              aria-label={t('Filter documentation...')}
-              className='bg-background/85 border-border/80 h-11 rounded-full pl-11 pr-4 text-sm backdrop-blur-md'
-            />
-          </div>
-        </header>
+      <main className='mx-auto grid max-w-[1280px] grid-cols-1 items-start gap-6 px-4 pt-18 pb-16 sm:px-6 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8 md:pt-26 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-12 lg:px-8'>
+        <ReferenceNav current={selected.id} />
+        <div className='min-w-0'>
+          <header className='mb-8 flex flex-wrap items-center gap-2.5'>
+            <div className='bg-card flex min-w-0 grow basis-72 items-center gap-3 rounded-lg border py-0.5 pr-1 pl-3'>
+              <span className='text-muted-foreground shrink-0 text-xs font-medium'>
+                {t('Base URL')}
+              </span>
+              <code
+                className='grow truncate font-mono text-[13px]'
+                title={gatewayAddress}
+              >
+                {gatewayAddress}
+              </code>
+              <CopyButton
+                value={gatewayAddress}
+                aria-label={t('Copy base URL')}
+                className='size-9 rounded-md'
+              />
+            </div>
+            <div className='flex grow flex-wrap items-center gap-2.5 empty:hidden lg:grow-0'>
+              {modules.pricing.enabled && (
+                <Link
+                  to='/pricing'
+                  className={cn(
+                    buttonVariants({ variant: 'outline' }),
+                    'h-10 grow px-4'
+                  )}
+                >
+                  {t('View Pricing')}
+                </Link>
+              )}
+              {isApiKeyLinkEnabled(status) && (
+                <Link
+                  to='/keys'
+                  className={cn(
+                    buttonVariants(),
+                    'gateway-action h-10 grow px-4 font-semibold'
+                  )}
+                >
+                  <KeyRound aria-hidden />
+                  {t('Get API Key')}
+                </Link>
+              )}
+            </div>
+          </header>
 
-        <div className='grid items-start gap-8 md:grid-cols-[15rem_minmax(0,1fr)]'>
-          <nav
-            aria-label={t('API Reference')}
-            className='grid max-h-[50vh] grid-cols-2 gap-4 overflow-y-auto border-b pb-4 sm:grid-cols-3 md:sticky md:top-24 md:max-h-[calc(100vh-8rem)] md:grid-cols-1 md:border-r md:border-b-0 md:pr-5'
-          >
-            {filteredGroups.map((group) => (
-              <div key={group.title} className='min-w-0'>
-                <h2 className='text-muted-foreground flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold'>
-                  <span
-                    aria-hidden='true'
-                    className='size-1.5 shrink-0 rounded-full'
-                    style={{
-                      backgroundColor:
-                        GROUP_DOT_COLORS[group.title] ?? 'var(--brand-accent)',
-                    }}
-                  />
-                  <span>{t(group.title)}</span>
-                </h2>
-                <ul className='space-y-0.5'>
-                  {group.articles.map((article) => (
-                    <li key={article.id}>
-                      <Link
-                        to='/docs'
-                        search={{ operation: article.id }}
-                        aria-current={
-                          selected.id === article.id ? 'page' : undefined
-                        }
-                        className={cn(
-                          'flex items-center justify-between rounded-xl px-2.5 py-2 text-sm wrap-break-word transition-colors',
-                          selected.id === article.id
-                            ? 'bg-secondary text-foreground font-medium'
-                            : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-                        )}
-                      >
-                        <span>{article.title}</span>
-                        {selected.id === article.id && (
-                          <span
-                            aria-hidden='true'
-                            className='orbis-active-dot size-1.5 shrink-0 rounded-full'
-                          />
-                        )}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
           <article key={selected.id} className='min-w-0'>
-            {selected !== referenceGroups[0].articles[0] && (
-              <p className='text-muted-foreground mb-5 text-sm'>
-                <code>$BASE_URL</code> · <code>$API_KEY</code> ·{' '}
+            {selected.id !== 'quick-start' && (
+              <p className='text-muted-foreground mb-4 flex flex-wrap items-center gap-2 text-sm'>
                 <Link
                   to='/docs'
-                  className='text-[var(--brand-accent-ink)] underline-offset-4 hover:underline'
+                  className='text-brand-accent-ink underline-offset-4 hover:underline'
                 >
-                  {t('footer.columns.docs.links.quickStart')}
+                  {t('Quick Start')}
                 </Link>
+                <ChevronRight aria-hidden className='size-3.5' />
+                <code>$BASE_URL</code> · <code>$API_KEY</code>
               </p>
             )}
             {sections.map((section, index) => {
+              if (!section.trim()) return null
               const sectionKey = `${selected.id}-${index}`
               if (index % 2 === 1) {
                 return (
-                  <div
+                  <ReferenceExample
                     key={sectionKey}
-                    className='border-border/80 bg-card my-5 overflow-hidden rounded-2xl border'
-                  >
-                    <div className='border-border/70 flex items-center justify-between border-b px-4 py-2'>
-                      <div className='flex items-center gap-2'>
-                        <span className='flex items-center gap-1.5' aria-hidden='true'>
-                          <span className='size-2.5 rounded-full bg-rose-500/70' />
-                          <span className='size-2.5 rounded-full bg-amber-400/70' />
-                          <span className='size-2.5 rounded-full bg-emerald-400/70' />
-                        </span>
-                        <span className='text-muted-foreground ml-1 font-mono text-xs'>
-                          cURL
-                        </span>
-                      </div>
-                      <CopyButton
-                        value={section.trimEnd()}
-                        size='sm'
-                        className='rounded-full'
-                      >
-                        {t('Copy')}
-                      </CopyButton>
-                    </div>
-                    <pre className='overflow-x-auto p-4 font-mono text-xs leading-relaxed sm:text-sm'>
-                      <code>{section.trimEnd()}</code>
-                    </pre>
-                  </div>
+                    source={section}
+                    gateway={gatewayAddress}
+                  />
                 )
               }
-              if (!section.trim()) return null
               return (
                 <Markdown
                   key={sectionKey}
-                  className='text-sm leading-relaxed'
+                  className='[&_li::marker]:text-brand-accent-ink [&_code]:bg-brand-accent/8 [&_code]:text-brand-accent-ink [&_tr:nth-child(even)]:bg-card/70 text-[15px] leading-7 [&_code]:rounded-md [&_code]:text-[0.9em] [&_h1]:mb-5 [&_h1]:text-3xl [&_h1]:tracking-tight [&_h2]:mt-9 [&_h2]:text-2xl [&_li]:my-3 [&_li::marker]:font-semibold [&_p]:leading-7 [&_table]:text-sm [&_td]:min-w-24 [&_td]:align-top [&_td]:leading-6 [&_td:last-child]:min-w-52 [&_th]:whitespace-nowrap'
                   baseUrl={window.location.href}
                 >
                   {section}

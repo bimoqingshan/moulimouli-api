@@ -22,6 +22,47 @@ import * as React from 'react'
 
 import { cn } from '@/lib/utils'
 
+// Only introduce a tab stop when the table actually needs keyboard scrolling.
+// The table and the viewport can resize independently as columns change.
+function TableViewport({
+  className,
+  children,
+}: {
+  className?: string
+  children: React.ReactNode
+}) {
+  const viewport = React.useRef<HTMLDivElement>(null)
+  const [scrollable, setScrollable] = React.useState(false)
+
+  React.useEffect(() => {
+    const node = viewport.current
+    if (!node) return
+    const observer = new ResizeObserver(() => {
+      setScrollable(
+        node.scrollWidth > node.clientWidth ||
+          node.scrollHeight > node.clientHeight
+      )
+    })
+    observer.observe(node)
+    if (node.firstElementChild) observer.observe(node.firstElementChild)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div
+      ref={viewport}
+      data-slot='table-container'
+      tabIndex={scrollable ? 0 : undefined}
+      className={cn(
+        'relative w-full max-w-full overscroll-x-contain focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset',
+        className
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
 function Table({
   className,
   withContainer = true,
@@ -42,12 +83,9 @@ function Table({
   if (!withContainer) return table
 
   return (
-    <div
-      data-slot='table-container'
-      className='relative w-full overflow-x-auto overflow-y-hidden'
-    >
+    <TableViewport className='overflow-x-auto overflow-y-hidden'>
       {table}
-    </div>
+    </TableViewport>
   )
 }
 
@@ -56,7 +94,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
     <thead
       data-slot='table-header'
       className={cn(
-        'bg-card/90 [&_tr]:border-border/60 [&_tr]:border-b',
+        'bg-[var(--table-header)] [&_tr]:border-border/90 [&_tr]:border-b',
         className
       )}
       {...props}
@@ -92,7 +130,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
     <tr
       data-slot='table-row'
       className={cn(
-        'group data-[state=selected]:bg-muted border-border/45 border-b transition-colors hover:[background-color:var(--table-row-hover)] has-aria-expanded:[background-color:var(--table-row-hover)]',
+        'group data-[state=selected]:[background-color:var(--table-row-selected)] border-border/70 border-b transition-colors duration-100 hover:[background-color:var(--table-row-hover)] has-aria-expanded:[background-color:var(--table-row-hover)]',
         className
       )}
       {...props}
@@ -141,6 +179,7 @@ function TableCaption({
 
 export {
   Table,
+  TableViewport,
   TableHeader,
   TableBody,
   TableFooter,

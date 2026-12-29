@@ -17,15 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
-import { render, screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
 
 import { DataTableView } from '../data-table-view'
 
-function Fixture(props: { data: { name: string }[] }) {
+function Fixture(props: { data: { name: string }[]; showDetails?: boolean }) {
   const table = useReactTable({
     data: props.data,
-    columns: [{ accessorKey: 'name' }],
+    columns: [{ accessorKey: 'name' }, { id: 'details', header: 'Details' }],
+    state: { columnVisibility: { details: !!props.showDetails } },
     getCoreRowModel: getCoreRowModel(),
   })
   return (
@@ -42,9 +43,51 @@ it('uses the same hover surface for empty rows, data rows and pinned cells', () 
   const hover = 'hover:[background-color:var(--table-row-hover)]'
   expect(screen.getByRole('row', { name: /No keys/ })).toHaveClass(hover)
 
+  expect(screen.getByRole('cell', { name: /No keys/ })).toHaveAttribute(
+    'colspan',
+    '1'
+  )
+  rerender(<Fixture data={[]} showDetails />)
+  expect(screen.getByRole('cell', { name: /No keys/ })).toHaveAttribute(
+    'colspan',
+    '2'
+  )
+
   rerender(<Fixture data={[{ name: 'Demo' }]} />)
   expect(screen.getByRole('row', { name: 'Demo' })).toHaveClass(hover)
   expect(screen.getByRole('cell', { name: 'Demo' })).toHaveClass(
     `group-${hover}`
   )
+})
+
+it('only takes keyboard focus while the data viewport overflows', () => {
+  let resize = () => {}
+  class Observer {
+    constructor(callback: () => void) {
+      resize = callback
+    }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', Observer)
+  try {
+    const { getByRole, unmount } = render(
+      <Fixture data={[{ name: 'Short' }]} />
+    )
+    const viewport = getByRole('table').parentElement
+    if (!viewport) throw new Error('Missing table viewport')
+    Object.defineProperty(viewport, 'clientWidth', { value: 300 })
+    Object.defineProperty(viewport, 'scrollWidth', {
+      value: 500,
+      configurable: true,
+    })
+    act(() => resize())
+    expect(viewport).toHaveAttribute('tabindex', '0')
+    Object.defineProperty(viewport, 'scrollWidth', { value: 300 })
+    act(() => resize())
+    expect(viewport).not.toHaveAttribute('tabindex')
+    unmount()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

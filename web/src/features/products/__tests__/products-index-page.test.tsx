@@ -30,8 +30,10 @@ vi.mock('@/components/layout', () => ({
 }))
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: (props: { to: string; children: ReactNode }) => (
-    <a href={props.to}>{props.children}</a>
+  Link: ({ to, children, ...props }: { to: string; children: ReactNode }) => (
+    <a {...props} href={to}>
+      {children}
+    </a>
   ),
 }))
 
@@ -115,7 +117,9 @@ describe('ProductsIndexPage', () => {
 
     renderPage()
 
-    const exploreLinks = await screen.findAllByRole('link', { name: 'Explore' })
+    const exploreLinks = await screen.findAllByRole('link', {
+      name: /^Explore /,
+    })
     expect(exploreLinks).toHaveLength(2)
     expect(exploreLinks[0]).toHaveAttribute('href', '/products/desktop')
     expect(exploreLinks[1]).toHaveAttribute('href', '/products/aigc')
@@ -163,13 +167,15 @@ describe('ProductsIndexPage', () => {
 
     renderPage()
 
-    const openLink = await screen.findByRole('button', {
+    const openLink = await screen.findByRole('link', {
       name: /Open product/i,
     })
     expect(openLink).toHaveAttribute('href', 'https://tool.moulimouli.example')
+    expect(openLink).toHaveAttribute('target', '_blank')
+    expect(screen.queryByText('MouliMouli AIGC')).not.toBeInTheDocument()
   })
 
-  it('presents the catalog as a product suite with a product preview for each configured item', async () => {
+  it('uses the bundled product suite when offline, with a single status and a named link per product', async () => {
     vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('offline'))
 
     const { container } = renderPage()
@@ -178,13 +184,44 @@ describe('ProductsIndexPage', () => {
       await screen.findByRole('heading', { name: 'Products' })
     ).toBeInTheDocument()
     expect(
-      screen.getByText(
-        'Explore desktop clients, unified AI gateways, and hosted capabilities powered by one account.'
-      )
+      screen.getByText('One account for your AI tools')
     ).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: 'Explore' })).toHaveLength(2)
-    expect(screen.getByText('MouliMouli Agent')).toBeInTheDocument()
-    expect(screen.getByText('MouliMouli AIGC')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('link', { name: 'Explore MouliMouli Agent' })
+    ).toHaveAttribute('href', '/products/desktop')
+    expect(
+      screen.getByRole('link', { name: 'Explore MouliMouli AIGC' })
+    ).toHaveAttribute('href', '/products/aigc')
+    expect(screen.getByText('Coming Soon')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'MouliMouli Agent' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'MouliMouli AIGC' })
+    ).toBeInTheDocument()
     expect(container.querySelector('img')).toBeNull()
+  })
+  it('respects an empty catalog and never offers a disabled product', async () => {
+    vi.spyOn(api, 'get').mockResolvedValueOnce({
+      data: {
+        code: 0,
+        data: {
+          products: [
+            {
+              id: 'hidden',
+              enabled: false,
+              name: 'Unavailable',
+              route: '/products/desktop',
+            },
+          ],
+        },
+      },
+    })
+    renderPage()
+    expect(
+      await screen.findByText('No products are available yet.')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument()
   })
 })

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -30,6 +31,11 @@ type ClientV1ModelConfigEntry struct {
 	ModelID               string            `json:"modelId"`
 	Name                  string            `json:"name"`
 	API                   string            `json:"api"`
+	Category              string            `json:"category,omitempty"`
+	Vendor                string            `json:"vendor,omitempty"`
+	Tags                  []string          `json:"tags,omitempty"`
+	SupportedEndpoints    []string          `json:"supportedEndpoints,omitempty"`
+	MediaModes            []string          `json:"mediaModes,omitempty"`
 	Enabled               bool              `json:"enabled"`
 	Reasoning             bool              `json:"reasoning"`
 	ReasoningLevels       []string          `json:"reasoningLevels,omitempty"`
@@ -165,6 +171,379 @@ func DefaultClientV1ModelCatalogConfig() ClientV1ModelCatalogConfig {
 	}
 }
 
+// InferClientV1ContextWindow returns a sensible default context window for a model
+// when the curated catalog does not explicitly specify one (or when syncing from pricing).
+func InferClientV1ContextWindow(modelID string) int {
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	switch {
+	case strings.Contains(lower, "gemini-1.5"),
+		strings.Contains(lower, "gemini-2"),
+		strings.Contains(lower, "gemini-3"),
+		strings.Contains(lower, "gpt-4.1"):
+		return 1000000
+	case strings.Contains(lower, "gpt-5"):
+		return 400000
+	case strings.Contains(lower, "deepseek-v4"),
+		strings.Contains(lower, "deepseek-v3.2"),
+		strings.Contains(lower, "deepseek-v3.1"),
+		strings.Contains(lower, "kimi-k2"),
+		strings.Contains(lower, "moonshot"),
+		strings.Contains(lower, "qwen3"),
+		strings.Contains(lower, "qwen-plus"),
+		strings.Contains(lower, "qwen-max"):
+		return 256000
+	case strings.HasPrefix(lower, "o3"),
+		strings.HasPrefix(lower, "o4"),
+		strings.Contains(lower, "claude"),
+		strings.Contains(lower, "glm-4.5"),
+		strings.Contains(lower, "glm-4.6"),
+		strings.Contains(lower, "glm-4.7"),
+		strings.Contains(lower, "glm-5"),
+		strings.Contains(lower, "minimax"):
+		return 200000
+	default:
+		return 128000
+	}
+}
+
+func ParseClientV1Tags(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	replacer := strings.NewReplacer("，", ",", ";", ",", "；", ",")
+	parts := strings.Split(replacer.Replace(raw), ",")
+	seen := make(map[string]struct{}, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		if _, exists := seen[trimmed]; exists {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func containsAny(s string, patterns ...string) bool {
+	for _, p := range patterns {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func NormalizeClientV1Category(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "text", "image", "video", "audio", "embedding":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
+func isWanVideoModel(lower string) bool {
+	if strings.Contains(lower, "happywan") || strings.Contains(lower, "wan-video") {
+		return true
+	}
+	if strings.Contains(lower, "wan2.") || strings.Contains(lower, "wanx") {
+		return containsAny(lower, "-i2v", "-t2v", "-kf2v", "-v2v", "_i2v", "_t2v", "_kf2v", "video")
+	}
+	return false
+}
+
+// InferClientV1ModelCategory classifies a model into text | image | video | audio | embedding.
+// Endpoint types take precedence over naming heuristics because New API channel routing
+// declares authoritative endpoint support (with ImageGeneration prepended when applicable).
+func InferClientV1ModelCategory(modelID string, endpoints []constant.EndpointType, tags string, hasImageRatio, hasAudioRatio bool) string {
+	hasVideoEP := false
+	hasImageEP := false
+	hasEmbeddingEP := false
+	hasAudioEP := false
+	for _, ep := range endpoints {
+		switch ep {
+		case constant.EndpointTypeOpenAIVideo:
+			hasVideoEP = true
+		case constant.EndpointTypeImageGeneration:
+			hasImageEP = true
+		case constant.EndpointTypeEmbeddings, constant.EndpointTypeJinaRerank:
+			hasEmbeddingEP = true
+		case constant.EndpointTypeOpenAIAudio, constant.EndpointTypeOpenAIMusic:
+			hasAudioEP = true
+		}
+	}
+	if hasVideoEP {
+		return "video"
+	}
+	if hasImageEP {
+		return "image"
+	}
+	if hasEmbeddingEP {
+		return "embedding"
+	}
+	if hasAudioEP {
+		return "audio"
+	}
+
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	tagLower := strings.ToLower(tags)
+
+	if containsAny(lower,
+		"seedance",
+		"happywan",
+		"kling",
+		"sora",
+		"veo-",
+		"veo2",
+		"veo3",
+		"hailuo",
+		"vidu",
+		"jimeng",
+		"runway",
+		"luma",
+		"pika",
+		"cogvideo",
+		"pixverse",
+		"minimax-video",
+		"-video",
+		"_video",
+		"-t2v",
+		"-i2v",
+		"-v2v",
+		"-kf2v",
+		"t2v-",
+		"i2v-",
+	) || isWanVideoModel(lower) || containsAny(tagLower, "视频生成", "video-gen", "text-to-video", "image-to-video") {
+		return "video"
+	}
+
+	if common.IsImageGenerationModel(lower) ||
+		containsAny(lower,
+			"seedream",
+			"nano-banana",
+			"midjourney",
+			"mj_",
+			"recraft",
+			"ideogram",
+			"kolors",
+			"sdxl",
+			"stable-diffusion",
+			"flux",
+			"imagen",
+			"-t2i",
+			"-i2i",
+			"t2i-",
+			"i2i-",
+		) ||
+		(strings.Contains(lower, "gemini") && strings.Contains(lower, "-image")) ||
+		(strings.HasSuffix(lower, "-image") && !strings.Contains(lower, "vision")) ||
+		containsAny(tagLower, "图片生成", "图像生成", "image-gen", "text-to-image", "image-to-image") {
+		return "image"
+	}
+
+	if containsAny(lower,
+		"whisper",
+		"tts-",
+		"gpt-4o-audio",
+		"gpt-4o-transcribe",
+		"gpt-4o-mini-tts",
+		"suno",
+		"udio",
+		"music-",
+		"cosyvoice",
+		"sensevoice",
+		"paraformer",
+	) || hasAudioRatio {
+		return "audio"
+	}
+
+	if containsAny(lower, "embedding", "bge-", "rerank", "bce-reranker") {
+		return "embedding"
+	}
+
+	_ = hasImageRatio
+	return "text"
+}
+
+func normalizeVendorLabel(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case lower == "":
+		return ""
+	case containsAny(lower, "anthropic", "claude"):
+		return "Anthropic"
+	case containsAny(lower, "openai", "gpt", "sora", "dall-e", "whisper"):
+		return "OpenAI"
+	case containsAny(lower, "google", "gemini", "veo", "imagen", "gemma"):
+		return "Google"
+	case containsAny(lower, "deepseek"):
+		return "DeepSeek"
+	case containsAny(lower, "qwen", "alibaba", "dashscope", "tongyi", "qwq", "wan"):
+		return "Qwen"
+	case containsAny(lower, "zhipu", "glm", "chatglm", "cogvideo", "bigmodel"):
+		return "Zhipu"
+	case containsAny(lower, "moonshot", "kimi"):
+		return "Moonshot"
+	case containsAny(lower, "minimax", "hailuo", "abab"):
+		return "MiniMax"
+	case containsAny(lower, "bytedance", "doubao", "seedance", "seedream", "volcengine", "ark", "jimeng"):
+		return "ByteDance"
+	case containsAny(lower, "xai", "x.ai", "grok"):
+		return "xAI"
+	case containsAny(lower, "meta", "llama"):
+		return "Meta"
+	case containsAny(lower, "mistral", "codestral", "pixtral"):
+		return "Mistral"
+	case containsAny(lower, "kuaishou", "kling", "kwaivgi", "kolors"):
+		return "Kuaishou"
+	default:
+		return strings.TrimSpace(raw)
+	}
+}
+
+func InferClientV1ModelVendor(modelID, ownerBy, vendorName string) string {
+	if v := normalizeVendorLabel(vendorName); v != "" {
+		return v
+	}
+	if v := normalizeVendorLabel(ownerBy); v != "" {
+		return v
+	}
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
+		prefix := lower[:idx]
+		if v := normalizeVendorLabel(prefix); v != "" && v != prefix {
+			return v
+		}
+		lower = lower[idx+1:]
+	}
+	switch {
+	case strings.HasPrefix(lower, "claude"):
+		return "Anthropic"
+	case strings.HasPrefix(lower, "gpt-"),
+		strings.HasPrefix(lower, "chatgpt-"),
+		strings.HasPrefix(lower, "o1"),
+		strings.HasPrefix(lower, "o3"),
+		strings.HasPrefix(lower, "o4"),
+		strings.HasPrefix(lower, "sora"),
+		strings.HasPrefix(lower, "dall-e"),
+		strings.HasPrefix(lower, "whisper"),
+		strings.HasPrefix(lower, "tts-"),
+		strings.HasPrefix(lower, "text-embedding"):
+		return "OpenAI"
+	case strings.HasPrefix(lower, "gemini"),
+		strings.HasPrefix(lower, "veo"),
+		strings.HasPrefix(lower, "imagen"),
+		strings.HasPrefix(lower, "gemma"),
+		strings.Contains(lower, "nano-banana"):
+		return "Google"
+	case strings.HasPrefix(lower, "deepseek"):
+		return "DeepSeek"
+	case strings.HasPrefix(lower, "qwen"),
+		strings.HasPrefix(lower, "qwq"),
+		strings.HasPrefix(lower, "wan"),
+		strings.HasPrefix(lower, "happywan"):
+		return "Qwen"
+	case strings.HasPrefix(lower, "glm"),
+		strings.HasPrefix(lower, "chatglm"),
+		strings.HasPrefix(lower, "cogvideo"),
+		strings.HasPrefix(lower, "z-image"):
+		return "Zhipu"
+	case strings.HasPrefix(lower, "kimi"), strings.HasPrefix(lower, "moonshot"):
+		return "Moonshot"
+	case strings.HasPrefix(lower, "minimax"),
+		strings.HasPrefix(lower, "hailuo"),
+		strings.HasPrefix(lower, "abab"):
+		return "MiniMax"
+	case strings.HasPrefix(lower, "seedance"),
+		strings.HasPrefix(lower, "seedream"),
+		strings.HasPrefix(lower, "doubao"),
+		strings.HasPrefix(lower, "jimeng"):
+		return "ByteDance"
+	case strings.HasPrefix(lower, "grok"):
+		return "xAI"
+	case strings.HasPrefix(lower, "llama"):
+		return "Meta"
+	case strings.HasPrefix(lower, "mistral"),
+		strings.HasPrefix(lower, "codestral"),
+		strings.HasPrefix(lower, "pixtral"):
+		return "Mistral"
+	case strings.HasPrefix(lower, "kling"), strings.HasPrefix(lower, "kolors"):
+		return "Kuaishou"
+	default:
+		return "Other"
+	}
+}
+
+func InferClientV1ModelInput(modelID, category string) []string {
+	if category != "text" {
+		return []string{"text"}
+	}
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	if containsAny(lower,
+		"claude-3", "claude-4", "claude-sonnet", "claude-opus", "claude-haiku",
+		"gpt-4o", "gpt-4.1", "gpt-4-turbo", "gpt-4-vision", "gpt-5", "gpt-6",
+		"o1", "o3", "o4",
+		"gemini",
+		"qwen-vl", "qwen2.5-vl", "qwen3",
+		"glm-4v", "glm-4.5", "glm-4.6", "glm-5",
+		"kimi-k2.5",
+		"doubao-1.5-vision",
+		"grok-2-vision", "grok-3", "grok-4",
+	) {
+		return []string{"text", "image"}
+	}
+	return []string{"text"}
+}
+
+func InferClientV1ModelReasoning(modelID, category string) bool {
+	if category != "text" {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	return containsAny(lower,
+		"o1", "o3", "o4",
+		"gpt-5",
+		"deepseek-r1", "deepseek-reasoner",
+		"qwq",
+		"claude-3-7", "claude-3.7", "claude-sonnet-4", "claude-opus-4",
+		"gemini-2.5", "gemini-3",
+		"glm-4.5", "glm-4.6", "glm-5",
+		"kimi-k2-thinking",
+		"grok-3-mini",
+	)
+}
+
+func InferClientV1MediaModes(modelID, category string) []string {
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	switch category {
+	case "image":
+		if containsAny(lower, "-t2i", "t2i-") && !containsAny(lower, "-i2i", "i2i-", "edit") {
+			return []string{"text-to-image"}
+		}
+		if containsAny(lower, "-i2i", "i2i-") && !containsAny(lower, "-t2i", "t2i-") {
+			return []string{"image-to-image"}
+		}
+		return []string{"text-to-image", "image-to-image"}
+	case "video":
+		if containsAny(lower, "-t2v", "t2v-") && !containsAny(lower, "-i2v", "i2v-", "omni") {
+			return []string{"text-to-video"}
+		}
+		if containsAny(lower, "-i2v", "i2v-") && !containsAny(lower, "-t2v", "t2v-", "omni") {
+			return []string{"image-to-video"}
+		}
+		return []string{"text-to-video", "image-to-video", "reference-to-video"}
+	default:
+		return nil
+	}
+}
+
 func NormalizeClientV1ModelCatalogConfig(cfg ClientV1ModelCatalogConfig) ClientV1ModelCatalogConfig {
 	cfg.ProviderKey = strings.TrimSpace(cfg.ProviderKey)
 	if cfg.ProviderKey == "" {
@@ -205,11 +584,22 @@ func NormalizeClientV1ModelCatalogConfig(cfg ClientV1ModelCatalogConfig) ClientV
 		} else {
 			m.API = strings.TrimSpace(m.API)
 		}
+		m.Category = NormalizeClientV1Category(m.Category)
+		if m.Category == "" {
+			m.Category = InferClientV1ModelCategory(m.ModelID, nil, strings.Join(m.Tags, ","), false, false)
+		}
+		m.Vendor = strings.TrimSpace(m.Vendor)
+		if m.Vendor == "" {
+			m.Vendor = InferClientV1ModelVendor(m.ModelID, "", "")
+		}
+		if len(m.MediaModes) == 0 {
+			m.MediaModes = InferClientV1MediaModes(m.ModelID, m.Category)
+		}
 		if len(m.Input) == 0 {
-			m.Input = []string{"text"}
+			m.Input = InferClientV1ModelInput(m.ModelID, m.Category)
 		}
 		if m.ContextWindow <= 0 {
-			m.ContextWindow = 128000
+			m.ContextWindow = InferClientV1ContextWindow(m.ModelID)
 		}
 		if m.SortOrder == 0 {
 			m.SortOrder = (i + 1) * 10

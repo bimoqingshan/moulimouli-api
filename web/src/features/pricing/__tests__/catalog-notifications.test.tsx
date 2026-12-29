@@ -28,10 +28,20 @@ import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import {
+  useNotifications,
+  type AnnouncementItem,
+} from '@/hooks/use-notifications'
+import { useAuthStore } from '@/stores/auth-store'
 import { useNotificationStore } from '@/stores/notification-store'
 
 import type { CatalogUpdates } from '../api'
-import { AccountNotifications } from '../components/CatalogNotifications'
+import * as pricingAPI from '../api'
+import {
+  AccountNotifications,
+  CatalogNotifications,
+} from '../components/CatalogNotifications'
+import type { Campaign } from '../lib/promotion'
 
 let client: QueryClient
 const price = {
@@ -102,19 +112,25 @@ function renderCenter(
   )
 }
 beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn())
   client = new QueryClient()
   useNotificationStore.setState({
     lastCatalogUpdate: {},
     reminders: {},
     lastReadNotice: '',
+    readAnnouncementKeys: [],
   })
 })
 afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   client.clear()
+  useAuthStore.getState().auth.reset()
   useNotificationStore.setState({
     lastCatalogUpdate: {},
     reminders: {},
     lastReadNotice: '',
+    readAnnouncementKeys: [],
   })
 })
 it('shows old and new prices and filters removals with the keyboard', async () => {
@@ -248,4 +264,251 @@ it('highlights a price drop and links to the matching catalog search', async () 
     'href',
     '/pricing?search=video-pro'
   )
+})
+
+function HeaderNotifications() {
+  const notifications = useNotifications()
+  return (
+    <CatalogNotifications
+      open={notifications.popoverOpen}
+      onOpenChange={notifications.setPopoverOpen}
+      unreadCount={notifications.unreadCount}
+      activeTab={notifications.activeTab}
+      onTabChange={notifications.setActiveTab}
+      notice={notifications.notice}
+      announcements={notifications.announcements}
+      loading={notifications.loading}
+    />
+  )
+}
+
+const timeline = [
+  { id: 20, content: 'Latest item' },
+  { id: 19, content: 'Earlier item', extra: 'Further information' },
+]
+
+function renderHeader(
+  userId?: number,
+  notice = '',
+  announcements: AnnouncementItem[] = timeline,
+  campaigns: Campaign[] = []
+) {
+  if (userId) {
+    useAuthStore.getState().auth.setUser({
+      id: userId,
+      username: 'member',
+      role: 1,
+      status: 1,
+      group: 'basic',
+    })
+    client.setQueryData(['catalog-updates', `${userId}:basic`], {
+      ...updates,
+      changes: [],
+    })
+    client.setQueryData(['catalog-perf-summary', 24, `${userId}:basic`], {
+      summary: {},
+    })
+  }
+  client.setQueryData(['notice'], { success: true, data: notice })
+  client.setQueryData(['status'], {
+    announcements_enabled: true,
+    announcements,
+    catalog_promotion: { campaigns, references: [] },
+  })
+  const router = createRouter({
+    routeTree: createRootRoute({ component: HeaderNotifications }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+}
+
+it('opens the guest timeline when that is the only content and returns focus to the bell', async () => {
+  const user = userEvent.setup()
+  renderHeader()
+  const bell = await screen.findByRole('button', { name: 'Notifications' })
+  expect(bell).toHaveTextContent('2')
+  bell.focus()
+  await user.keyboard('{Enter}')
+  expect(
+    await screen.findByRole('tab', { name: 'Timeline', selected: true })
+  ).toBeVisible()
+  expect(await screen.findByText('Earlier item')).toBeVisible()
+  expect(bell).not.toHaveTextContent('2')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(bell).toHaveFocus())
+})
+
+it('keeps a valid announcement readable when cached items or optional metadata are malformed', async () => {
+  const user = userEvent.setup()
+  renderHeader(undefined, '', [])
+  const bell = await screen.findByRole('button', { name: 'Notifications' })
+  client.setQueryData(['status'], {
+    announcements_enabled: true,
+    announcements: [
+      null,
+      {},
+      { id: 12, content: 'Maintenance complete', extra: 42, type: [] },
+    ],
+  })
+  await waitFor(() => expect(bell).toHaveTextContent('1'))
+  await user.click(bell)
+  expect(await screen.findByText('Maintenance complete')).toBeVisible()
+})
+
+it('only reads the active guest tab and keeps a replacement notice unread while browsing the timeline', async () => {
+  const user = userEvent.setup()
+  renderHeader(undefined, 'Platform maintenance')
+  const bell = await screen.findByRole('button', { name: 'Notifications' })
+  await user.click(bell)
+  expect(await screen.findByText('Platform maintenance')).toBeVisible()
+  expect(bell).toHaveTextContent('2')
+  await user.click(screen.getByRole('tab', { name: 'Timeline' }))
+  client.setQueryData(['notice'], { success: true, data: 'New notice' })
+  await waitFor(() => expect(bell).toHaveTextContent('1'))
+  await user.keyboard('{Escape}')
+  await user.click(bell)
+  expect(await screen.findByText('New notice')).toBeVisible()
+  await waitFor(() => expect(bell).not.toHaveTextContent('1'))
+})
+
+it('keeps unshown announcements unread after closing the summary without repeating the reminder', async () => {
+  const user = userEvent.setup()
+  const first = renderHeader(1, 'Pinned message')
+  await user.click(await screen.findByRole('button', { name: 'Got it' }))
+  const bell = await screen.findByRole('button', { name: 'Notifications' })
+  expect(bell).toHaveTextContent('1')
+  first.unmount()
+
+  renderHeader(1, 'Pinned message')
+  const nextBell = await screen.findByRole('button', { name: 'Notifications' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(nextBell).toHaveTextContent('1')
+  await user.click(nextBell)
+  await user.click(await screen.findByRole('tab', { name: 'Announcements' }))
+  expect(screen.getByText('Earlier item')).toBeVisible()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(nextBell).not.toHaveTextContent('1'))
+})
+
+it('does not carry read state into another member and detects an edited announcement with the same ID', async () => {
+  const user = userEvent.setup()
+  const first = renderHeader(1, '', timeline.slice(0, 1))
+  await user.click(await screen.findByRole('button', { name: 'Got it' }))
+  first.unmount()
+  const other = renderHeader(2, '', timeline.slice(0, 1))
+  await user.click(await screen.findByRole('button', { name: 'Got it' }))
+  other.unmount()
+  renderHeader(1, '', [{ id: 20, content: 'Edited release' }])
+  expect(await screen.findByText('Edited release')).toBeVisible()
+})
+
+it('leaves announcements published on another tab unread even after visiting the timeline', async () => {
+  const user = userEvent.setup()
+  renderHeader(1, 'First pinned notice')
+  await user.click(await screen.findByRole('tab', { name: 'Announcements' }))
+  await user.click(screen.getByRole('tab', { name: 'Listed' }))
+  client.setQueryData(['notice'], { success: true, data: 'Replacement notice' })
+  client.setQueryData(['status'], {
+    announcements_enabled: true,
+    announcements: [
+      { id: 21, content: 'Published while browsing models' },
+      ...timeline,
+    ],
+  })
+  await within(screen.getByRole('tab', { name: 'Announcements' })).findByText(
+    '4'
+  )
+  await user.keyboard('{Escape}')
+  const bell = await screen.findByRole('button', { name: 'Notifications' })
+  expect(bell).toHaveTextContent('2')
+})
+
+it('lets guests copy a long notice from the scrollable campaign list and excludes expired offers', async () => {
+  const user = userEvent.setup()
+  const campaign: Campaign = {
+    audience: 'guest',
+    frequency: 'manual',
+    title: 'Discover the API',
+    body: 'Read the quick start guide.',
+    action: 'Read guide',
+    target: '/docs',
+    start: '2020-01-01T00:00:00Z',
+    end: '2099-01-01T00:00:00Z',
+  }
+  const notice = `**New endpoint**\nhttps://example.com/${'x'.repeat(310)}`
+  renderHeader(
+    undefined,
+    notice,
+    [],
+    [
+      campaign,
+      { ...campaign, title: 'Expired news', end: '2020-02-01T00:00:00Z' },
+    ]
+  )
+  await user.click(await screen.findByRole('button', { name: 'Notifications' }))
+  const panel = await screen.findByRole('tabpanel', { name: 'Notice' })
+  expect(panel).toHaveClass('overflow-y-auto', 'min-h-0')
+  expect(
+    within(panel).getByRole('link', { name: 'Read guide' })
+  ).toHaveAttribute('href', '/docs')
+  expect(within(panel).queryByText('Expired news')).toBeNull()
+  await user.click(within(panel).getByRole('button', { name: 'Copy notice' }))
+  expect(await navigator.clipboard.readText()).toBe(notice)
+})
+
+it('moves keyboard focus to all announcements and copies the complete entry with its extra details', async () => {
+  const user = userEvent.setup()
+  renderHeader(1, '', [timeline[0], { ...timeline[1], publishDate: 'invalid' }])
+  const showAll = await screen.findByRole('button', {
+    name: 'View all announcements',
+  })
+  showAll.focus()
+  await user.keyboard('{Enter}')
+  expect(
+    screen.getByRole('tab', { name: 'Announcements', selected: true })
+  ).toHaveFocus()
+  const region = within(screen.getByRole('region', { name: 'Announcements' }))
+  expect(region.queryByText(/Invalid Date/)).toBeNull()
+  await user.click(
+    region.getAllByRole('button', { name: 'Copy announcement' })[1]
+  )
+  expect(await navigator.clipboard.readText()).toBe(
+    'Earlier item\n\nFurther information'
+  )
+})
+
+it('retries a failed model feed without reporting an empty feed', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(pricingAPI, 'getCatalogUpdates')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ success: true, data: updates })
+  renderCenter('1', undefined, { open: true })
+  expect(await screen.findByText('Failed to load model updates')).toBeVisible()
+  expect(screen.queryByText('No model updates yet')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(
+    await screen.findByRole('article', { name: 'video-pro' })
+  ).toBeVisible()
+})
+
+it('reveals the rest of a long model changelog and links directly to a listed model', async () => {
+  const user = userEvent.setup()
+  const changes = Array.from({ length: 7 }, (_, index) => ({
+    id: `release-${index}`,
+    published_at: 1734000000,
+    after: { ...price, model_name: `model-${index}` },
+  }))
+  renderCenter('1', { ...updates, changes })
+  const more = await screen.findByRole('button', { name: 'Load more' })
+  expect(screen.queryByRole('article', { name: 'model-6' })).toBeNull()
+  await user.click(more)
+  expect(screen.getByRole('link', { name: 'model-6' })).toHaveAttribute(
+    'href',
+    '/pricing?model=model-6'
+  )
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
 })

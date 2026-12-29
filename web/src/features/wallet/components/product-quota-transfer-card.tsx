@@ -130,7 +130,7 @@ export function ProductQuotaTransferCard(props: {
       const res = await api.post<ClientV1Envelope<ProductQuotaTransferRecord>>(
         '/api/v1/transfers',
         payload,
-        { meta: { errorToast: false } }
+        { skipErrorHandler: true }
       )
       if (res.data.code !== 0 || !res.data.data) {
         throw new Error(res.data.message || t('Quota transfer failed'))
@@ -166,7 +166,7 @@ export function ProductQuotaTransferCard(props: {
       const res = await api.post<ClientV1Envelope<ProductQuotaTransferRecord>>(
         `/api/v1/transfers/${encodeURIComponent(transferId)}/retry`,
         {},
-        { meta: { errorToast: false } }
+        { skipErrorHandler: true }
       )
       if (res.data.code !== 0 || !res.data.data) {
         throw new Error(res.data.message || t('Retry failed'))

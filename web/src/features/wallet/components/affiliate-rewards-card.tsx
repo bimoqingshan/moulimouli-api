@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Share2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -30,6 +31,7 @@ import { formatQuota } from '@/lib/format'
 import type { UserWalletData } from '../types'
 
 interface AffiliateRewardsCardProps {
+  benefits?: ReactNode
   user: UserWalletData | null
   affiliateLink: string
   onTransfer: () => void
@@ -38,6 +40,7 @@ interface AffiliateRewardsCardProps {
 }
 
 export function AffiliateRewardsCard({
+  benefits,
   user,
   affiliateLink,
   onTransfer,
@@ -47,8 +50,8 @@ export function AffiliateRewardsCard({
   const { t } = useTranslation()
   if (loading) {
     return (
-      <Card data-card-hover='false' className='bg-muted/20 py-0'>
-        <CardContent className='grid gap-4 p-3 sm:p-4 lg:grid-cols-[minmax(220px,1fr)_minmax(220px,0.72fr)_minmax(320px,1.15fr)] lg:items-center'>
+      <Card data-card-hover='false' className='py-0'>
+        <CardContent className='grid min-w-0 gap-4 p-4 sm:p-5 @min-[50rem]/wallet:grid-cols-2'>
           <div>
             <Skeleton className='h-5 w-32' />
             <Skeleton className='mt-2 h-4 w-48' />
@@ -63,51 +66,56 @@ export function AffiliateRewardsCard({
   const hasRewards = (user?.aff_quota ?? 0) > 0
 
   return (
-    <Card data-card-hover='false' className='bg-muted/20 py-0'>
-      <CardContent className='grid gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(200px,1fr)_minmax(180px,0.65fr)_minmax(280px,1fr)] lg:items-center'>
-        <div className='flex min-w-0 items-center gap-2.5'>
-          <IconBadge tone='chart-3'>
+    <Card data-card-hover='false' className='py-0'>
+      <CardContent className='grid min-w-0 gap-4 p-4 sm:p-5 @min-[50rem]/wallet:grid-cols-2 @min-[50rem]/wallet:items-center'>
+        <div className='flex min-w-0 items-start gap-3'>
+          <IconBadge
+            size='title'
+            className='bg-brand-accent/10 text-brand-accent-ink'
+          >
             <Share2 />
           </IconBadge>
           <div className='min-w-0'>
-            <h3 className='truncate text-sm font-semibold'>
-              {t('Referral Program')}
-            </h3>
-            <p className='text-muted-foreground line-clamp-1 text-xs'>
+            <h3 className='text-base font-semibold'>{t('Referral Program')}</h3>
+            <p className='text-muted-foreground mt-1 text-sm leading-relaxed'>
               {t(
                 'Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.'
               )}
             </p>
+            <div className='text-brand-accent-ink mt-2 text-sm font-medium empty:hidden'>
+              {benefits}
+            </div>
           </div>
         </div>
 
-        <div className='grid grid-cols-3 gap-1.5 text-center'>
+        <div className='bg-muted/40 grid min-w-0 grid-cols-3 divide-x rounded-xl py-3 text-center'>
           {[
             [t('Pending'), formatQuota(user?.aff_quota ?? 0)],
             [t('Total Earned'), formatQuota(user?.aff_history_quota ?? 0)],
             [t('Invites'), String(user?.aff_count ?? 0)],
           ].map(([label, value]) => (
-            <div key={label}>
-              <div className='text-muted-foreground truncate text-[10px] font-medium tracking-wider uppercase'>
+            <div className='min-w-0 px-1.5' key={label}>
+              <div className='text-muted-foreground text-xs font-medium wrap-anywhere'>
                 {label}
               </div>
-              <div className='mt-0.5 truncate text-sm font-semibold tabular-nums'>
+              <div className='mt-1 text-sm font-semibold wrap-anywhere tabular-nums sm:text-base'>
                 {value}
               </div>
             </div>
           ))}
         </div>
 
-        <div className='flex items-center gap-2'>
+        <div className='col-span-full flex min-w-0 flex-wrap items-center gap-2'>
           <Input
+            aria-label={t('Your Referral Link')}
             value={affiliateLink}
             readOnly
-            className='border-muted bg-background/70 h-9 min-w-0 flex-1 font-mono text-xs'
+            className='h-10 min-w-0 flex-1 basis-44 font-mono text-sm'
           />
           <CopyButton
             value={affiliateLink}
             variant='outline'
-            className='bg-background size-9 shrink-0'
+            className='bg-background size-10 shrink-0'
             iconClassName='size-4'
             tooltip={t('Copy referral link')}
             aria-label={t('Copy referral link')}
@@ -116,7 +124,7 @@ export function AffiliateRewardsCard({
             <Button
               onClick={onTransfer}
               disabled={!complianceConfirmed}
-              className='h-9 shrink-0 px-3'
+              className='h-10 shrink-0 px-4 max-sm:w-full'
               size='sm'
             >
               {t('Transfer to Balance')}
@@ -124,7 +132,7 @@ export function AffiliateRewardsCard({
           )}
         </div>
         {!complianceConfirmed ? (
-          <p className='text-muted-foreground text-xs lg:col-span-3'>
+          <p className='text-muted-foreground col-span-full text-xs'>
             {t(
               'Referral reward transfer is disabled until the administrator confirms compliance terms.'
             )}

@@ -16,11 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Search, Copy, Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Search, ReceiptText, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
+import { EmptyState } from '@/components/empty-state'
 import { StatusBadge } from '@/components/status-badge'
 import {
   AlertDialog,
@@ -34,7 +36,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -44,9 +45,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useSystemConfig } from '@/hooks/use-system-config'
-import { formatCurrencyFromUSD, formatLocalCurrencyAmount } from '@/lib/currency'
+import {
+  formatCurrencyFromUSD,
+  formatLocalCurrencyAmount,
+} from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
@@ -84,7 +87,6 @@ export function BillingHistoryDialog({
   } = useBillingHistory()
 
   const [confirmTradeNo, setConfirmTradeNo] = useState<string | null>(null)
-  const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
 
   const totalPages = Math.ceil(total / pageSize)
 
@@ -108,18 +110,57 @@ export function BillingHistoryDialog({
         )}
         contentClassName='flex max-h-(--dialog-available-height) flex-col max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-4xl'
         contentHeight='auto'
-        bodyClassName='space-y-3'
+        footerClassName='sm:justify-between sm:px-6 sm:py-3'
+        footer={
+          !loading &&
+          records.length > 0 && (
+            <div className='flex w-full flex-wrap items-center justify-between gap-2'>
+              <span className='text-muted-foreground text-xs tabular-nums sm:text-sm'>
+                {t('Showing')} {(page - 1) * pageSize + 1}–
+                {Math.min(page * pageSize, total)} {t('of')} {total}
+              </span>
+              <div className='flex items-center gap-2'>
+                <Button
+                  variant='outline'
+                  size='icon-lg'
+                  aria-label={t('Previous page')}
+                  onClick={() => handlePageChange(page - 1)}
+                  disabled={page <= 1}
+                >
+                  <ChevronLeft aria-hidden='true' />
+                </Button>
+                <span className='text-muted-foreground text-sm tabular-nums'>
+                  <strong className='text-foreground font-medium'>
+                    {page}
+                  </strong>{' '}
+                  / {totalPages}
+                </span>
+                <Button
+                  variant='outline'
+                  size='icon-lg'
+                  aria-label={t('Next page')}
+                  onClick={() => handlePageChange(page + 1)}
+                  disabled={page >= totalPages}
+                >
+                  <ChevronRight aria-hidden='true' />
+                </Button>
+              </div>
+            </div>
+          )
+        }
       >
         <div className='min-h-0 space-y-3'>
           {/* Search and Filter Bar */}
-          <div className='flex items-center gap-2'>
-            <div className='relative flex-1'>
+          <div className='bg-background sticky top-0 z-10 flex items-center gap-2 py-1'>
+            <div className='relative min-w-0 flex-1'>
               <Search className='text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2' />
               <Input
+                type='search'
+                aria-label={t('Search by order number...')}
                 placeholder={t('Search by order number...')}
                 value={keyword}
                 onChange={(e) => handleSearch(e.target.value)}
-                className='h-9 pl-10'
+                className='h-10 pl-10'
               />
             </div>
             <Select
@@ -134,7 +175,10 @@ export function BillingHistoryDialog({
                 value !== null && handlePageSizeChange(Number.parseInt(value))
               }
             >
-              <SelectTrigger className='h-9 w-[92px] sm:w-32'>
+              <SelectTrigger
+                aria-label={t('Rows per page')}
+                className='max-w-[44%] min-w-0 data-[size=default]:h-10 sm:w-32'
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
@@ -149,7 +193,7 @@ export function BillingHistoryDialog({
           </div>
 
           {/* Records List */}
-          <div className='max-h-[min(54vh,520px)] overflow-y-auto pr-1'>
+          <div aria-busy={loading} className='min-w-0'>
             {loading && (
               <div className='space-y-3'>
                 {['first', 'second', 'third', 'fourth', 'fifth'].map(
@@ -159,9 +203,9 @@ export function BillingHistoryDialog({
                       className='rounded-lg border p-3 sm:p-4'
                     >
                       <div className='flex items-start justify-between'>
-                        <div className='flex-1 space-y-2'>
-                          <Skeleton className='h-4 w-48' />
-                          <Skeleton className='h-3 w-32' />
+                        <div className='min-w-0 flex-1 space-y-2'>
+                          <Skeleton className='h-4 w-48 max-w-full' />
+                          <Skeleton className='h-3 w-32 max-w-full' />
                         </div>
                         <Skeleton className='h-5 w-16' />
                       </div>
@@ -176,16 +220,23 @@ export function BillingHistoryDialog({
               </div>
             )}
             {!loading && records.length === 0 && (
-              <div className='text-muted-foreground flex min-h-40 flex-col items-center justify-center py-10 text-center'>
-                <p className='text-sm font-medium'>
-                  {t('No billing records found')}
-                </p>
-                <p className='mt-1 text-xs'>
-                  {keyword
+              <EmptyState
+                icon={ReceiptText}
+                className='min-h-48'
+                title={t('No billing records found')}
+                description={
+                  keyword
                     ? t('Try adjusting your search')
-                    : t('Your transaction history will appear here')}
-                </p>
-              </div>
+                    : t('Your transaction history will appear here')
+                }
+                action={
+                  keyword ? (
+                    <Button variant='outline' onClick={() => handleSearch('')}>
+                      {t('Clear search')}
+                    </Button>
+                  ) : undefined
+                }
+              />
             )}
             {!loading && records.length > 0 && (
               <div className='space-y-3'>
@@ -201,29 +252,27 @@ export function BillingHistoryDialog({
                           record.payment_method
                         )))
                   return (
-                    <div
+                    <article
                       key={record.id}
-                      className='rounded-lg border p-3 sm:p-4'
+                      aria-label={record.trade_no}
+                      className='bg-card min-w-0 rounded-xl border p-3.5 sm:p-4'
                     >
                       {/* Header Row */}
                       <div className='flex items-start justify-between gap-2'>
-                        <div className='flex-1 space-y-1'>
-                          <div className='flex min-w-0 items-center gap-2'>
-                            <code className='text-foreground truncate font-mono text-sm'>
+                        <div className='min-w-0 flex-1 space-y-1'>
+                          <div className='flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1'>
+                            <code className='text-foreground max-w-full font-mono text-sm font-medium wrap-anywhere'>
                               {record.trade_no}
                             </code>
-                            <Button
-                              variant='ghost'
-                              size='sm'
-                              className='h-5 w-5 p-0'
-                              onClick={() => copyToClipboard(record.trade_no)}
-                            >
-                              {copiedText === record.trade_no ? (
-                                <Check className='h-3 w-3' />
-                              ) : (
-                                <Copy className='h-3 w-3' />
-                              )}
-                            </Button>
+                            <CopyButton
+                              value={record.trade_no}
+                              aria-label={t('Copy order number {{number}}', {
+                                number: record.trade_no,
+                              })}
+                              tooltip={t('Copy')}
+                              className='text-muted-foreground size-8'
+                              iconClassName='size-3.5'
+                            />
                             {isAdmin && record.user_id != null && (
                               <StatusBadge
                                 label={`${t('User ID')}: ${record.user_id}`}
@@ -246,20 +295,20 @@ export function BillingHistoryDialog({
                       </div>
 
                       {/* Details Grid */}
-                      <div className='mt-3 grid grid-cols-2 gap-3 sm:mt-4 sm:grid-cols-3 sm:gap-4'>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
+                      <dl className='mt-3 grid min-w-0 grid-cols-2 gap-3 border-t pt-3 tabular-nums sm:grid-cols-3 sm:gap-4'>
+                        <div className='col-span-full min-w-0 space-y-1 wrap-anywhere sm:col-span-1'>
+                          <dt className='text-muted-foreground text-xs'>
                             {t('Payment Method')}
-                          </Label>
-                          <div className='text-sm font-medium'>
+                          </dt>
+                          <dd className='text-sm font-medium'>
                             {getPaymentMethodName(record.payment_method, t)}
-                          </div>
+                          </dd>
                         </div>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
+                        <div className='min-w-0 space-y-1 wrap-anywhere'>
+                          <dt className='text-muted-foreground text-xs'>
                             {t('Amount')}
-                          </Label>
-                          <div className='text-sm font-semibold'>
+                          </dt>
+                          <dd className='text-sm font-semibold'>
                             {isCNYLocalOrder
                               ? formatLocalCurrencyAmount(record.amount, {
                                   digitsLarge: 2,
@@ -271,19 +320,19 @@ export function BillingHistoryDialog({
                                   digitsSmall: 2,
                                   abbreviate: false,
                                 })}
-                          </div>
+                          </dd>
                         </div>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
+                        <div className='min-w-0 space-y-1 wrap-anywhere'>
+                          <dt className='text-muted-foreground text-xs'>
                             {t('Payment')}
-                          </Label>
-                          <div className='text-sm font-semibold text-red-600'>
+                          </dt>
+                          <dd className='text-foreground text-sm font-semibold'>
                             {isCNYLocalOrder
                               ? `¥${formatNumber(record.money)}`
                               : formatNumber(record.money)}
-                          </div>
+                          </dd>
                         </div>
-                      </div>
+                      </dl>
 
                       {/* Admin Actions */}
                       {isAdmin && record.status === 'pending' && (
@@ -298,47 +347,12 @@ export function BillingHistoryDialog({
                           </Button>
                         </div>
                       )}
-                    </div>
+                    </article>
                   )
                 })}
               </div>
             )}
           </div>
-
-          {/* Pagination */}
-          {!loading && records.length > 0 && (
-            <div className='flex flex-col items-center gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
-              <div className='text-muted-foreground text-xs sm:text-sm'>
-                {t('Showing')} {(page - 1) * pageSize + 1}-
-                {Math.min(page * pageSize, total)} {t('of')} {total}
-              </div>
-              <div className='flex items-center gap-2'>
-                <Button
-                  variant='outline'
-                  size='sm'
-                  onClick={() => handlePageChange(page - 1)}
-                  disabled={page <= 1}
-                  className='h-8 w-8 p-0'
-                >
-                  <ChevronLeft className='h-4 w-4' />
-                </Button>
-                <div className='text-muted-foreground flex items-center gap-1 text-sm'>
-                  <span className='font-medium'>{page}</span>
-                  <span>/</span>
-                  <span>{totalPages}</span>
-                </div>
-                <Button
-                  variant='outline'
-                  size='sm'
-                  onClick={() => handlePageChange(page + 1)}
-                  disabled={page >= totalPages}
-                  className='h-8 w-8 p-0'
-                >
-                  <ChevronRight className='h-4 w-4' />
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
       </Dialog>
 

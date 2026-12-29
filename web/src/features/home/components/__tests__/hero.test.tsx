@@ -24,7 +24,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -36,21 +36,31 @@ import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { Home } from '../..'
 import * as homeApi from '../../api'
-import { NetworkTopology } from '../network-topology'
+import { ConnectionExamples } from '../connection-examples'
 import { Hero } from '../sections/hero'
 
-function renderHomeAgent(enabled = true, component = Hero, pricing = true) {
-  const queryClient = new QueryClient()
+function renderHomeAgent(
+  enabled = true,
+  component = ConnectionExamples,
+  pricing = true,
+  config: Record<string, unknown> = {},
+  models: { model_name: string; route_root?: string }[] = [],
+  vendors = [{ id: 7, name: 'Connected Vendor', icon: 'text:CV' }]
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
   queryClient.setQueryData(STATUS_QUERY_KEY, {
     HeaderNavModules: JSON.stringify({ pricing: { enabled: pricing } }),
     SidebarModulesAdmin: JSON.stringify({
       chat: { enabled, playground: enabled },
     }),
+    ...config,
   })
   queryClient.setQueryData(['pricing'], {
     success: true,
-    data: [],
-    vendors: [{ id: 7, name: 'Connected Vendor', icon: 'text:CV' }],
+    data: models.map((model) => ({ ...model, enable_groups: ['default'] })),
+    vendors,
     group_ratio: {},
     usable_group: {},
     supported_endpoint: {},
@@ -86,84 +96,212 @@ afterEach(() => {
   setPendingHomePrompt('')
 })
 
-describe('homepage background', () => {
-  it('anchors the catalog vendor and model to routes above and below the fold', () => {
-    const client = new QueryClient()
-    client.setQueryData(STATUS_QUERY_KEY, { price: 1 })
-    client.setQueryData(['pricing'], {
-      data: [{ model_name: 'example-model', vendor_id: 7 }],
-      vendors: [{ id: 7, name: 'Example Vendor' }],
-    })
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        notify: ResizeObserverCallback
-        constructor(notify: ResizeObserverCallback) {
-          this.notify = notify
-        }
-        observe(target: Element) {
-          this.notify(
-            [
-              {
-                target,
-                contentRect: new DOMRect(0, 0, 1200, 2600),
-              } as ResizeObserverEntry,
-            ],
-            this
-          )
-        }
-        unobserve() {}
-        disconnect() {}
-      }
+describe('gateway overview', () => {
+  it('lets visitors choose a protocol with the keyboard and follow its reference', async () => {
+    const user = userEvent.setup()
+    renderHomeAgent(true, Hero)
+    const ports = within(
+      await screen.findByRole('group', { name: 'API endpoints' })
     )
-    const { container } = render(
-      <QueryClientProvider client={client}>
-        <NetworkTopology />
-      </QueryClientProvider>
+    const chat = ports.getByRole('button', { name: 'Chat' })
+    expect(chat).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByRole('link', { name: /chat\/completions/ })
+    ).toHaveAttribute('href', '/docs?operation=openai-chat')
+    const video = ports.getByRole('button', { name: 'Video' })
+    video.focus()
+    await user.keyboard('{Enter}')
+    expect(video).toHaveAttribute('aria-pressed', 'true')
+    expect(chat).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('link', { name: /videos/ })).toHaveAttribute(
+      'href',
+      '/docs?operation=openai-video'
     )
-    const routes = container.querySelectorAll('.home-topology__cluster')
-    expect(routes.length).toBeGreaterThan(1)
-    for (const route of [routes.item(0), routes.item(routes.length - 1)]) {
-      expect(route).toHaveTextContent('Example Vendor')
-      expect(route).toHaveTextContent('example-model')
-      expect(route.querySelector('polyline')).toBeInTheDocument()
+    for (const [name, path, id] of [
+      ['Image', '/v1/images/generations', 'openai-image'],
+      ['Audio', '/v1/audio/generations', 'audio'],
+      ['Music', '/v1/music', 'music'],
+      ['Responses API', '/v1/responses', 'openai-responses'],
+    ]) {
+      await user.click(ports.getByRole('button', { name }))
+      expect(screen.getByText(path).closest('a')).toHaveAttribute(
+        'href',
+        `/docs?operation=${id}`
+      )
     }
   })
 
-  it('tracks the mouse over the content and fades the highlight on exit', () => {
-    render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { enabled: false } } })
-        }
-      >
-        <main>
-          <NetworkTopology />
-        </main>
-      </QueryClientProvider>
-    )
-    const main = screen.getByRole('main')
-    fireEvent.mouseMove(main, { clientX: 120, clientY: 80 })
-    const highlight = main.querySelector('.home-topology__cursor')
-    expect(highlight).toHaveAttribute('transform', 'translate(120 80)')
-    expect(highlight).toHaveClass('opacity-100')
-    fireEvent.mouseLeave(main)
-    expect(highlight).toHaveClass('opacity-0')
+  it('uses the configured external docs for shortcuts and the selected endpoint', async () => {
+    renderHomeAgent(true, Hero, true, {
+      docs_link: 'https://docs.example.org/start',
+    })
+    const quickStart = await screen.findByRole('link', {
+      name: 'Quick Integration',
+    })
+    expect(quickStart).toHaveAttribute('href', 'https://docs.example.org/start')
+    expect(quickStart).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(
+      screen.getByRole('link', { name: /chat\/completions/ })
+    ).toHaveAttribute('href', 'https://docs.example.org/start')
   })
 
-  it('covers the default homepage through the final call to action', async () => {
+  it('keeps disabled modules and restricted provider names out of public shortcuts', async () => {
+    renderHomeAgent(true, Hero, false, {
+      HeaderNavModules: { pricing: { enabled: false }, docs: false },
+      SidebarModulesAdmin: JSON.stringify({ console: { token: false } }),
+    })
+    expect(
+      await screen.findByRole('region', { name: 'Supported protocols' })
+    ).toBeVisible()
+    expect(screen.queryByText('Connected Vendor')).not.toBeInTheDocument()
+    expect(screen.queryByText('View Pricing')).not.toBeInTheDocument()
+    expect(screen.queryByText('Get API Key')).not.toBeInTheDocument()
+    expect(screen.queryByText('Quick Integration')).not.toBeInTheDocument()
+    expect(screen.getByText('/v1/chat/completions').closest('a')).toBeNull()
+  })
+
+  it('keeps the footer in sync with the configured docs and enabled modules', async () => {
+    vi.spyOn(homeApi, 'getHomePageContent').mockResolvedValue({ success: true })
+    renderHomeAgent(false, Home, false, {
+      HeaderNavModules: { console: false, pricing: false, rankings: false },
+      docs_link: 'https://docs.example.org/start',
+    })
+    const footer = within(await screen.findByRole('contentinfo'))
+    expect(
+      footer.queryByRole('link', { name: 'Get API Key' })
+    ).not.toBeInTheDocument()
+    expect(
+      footer.queryByRole('link', { name: 'Model Square' })
+    ).not.toBeInTheDocument()
+    expect(
+      footer.queryByRole('link', { name: 'Playground' })
+    ).not.toBeInTheDocument()
+    expect(
+      footer.queryByRole('link', { name: 'Wallet' })
+    ).not.toBeInTheDocument()
+    for (const docs of footer.getAllByRole('link', { name: 'API Reference' })) {
+      expect(docs).toHaveAttribute('href', 'https://docs.example.org/start')
+    }
+    expect(footer.getByRole('link', { name: 'New API' })).toHaveAttribute(
+      'href',
+      'https://github.com/QuantumNous/new-api'
+    )
+  })
+
+  it('copies the SDK URL without repeating the API version', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText')
+    renderHomeAgent(true, Hero, true, {
+      server_address: 'https://gateway.example.org/team/v1/',
+    })
+    await user.click(
+      await screen.findByRole('button', { name: 'Copy base URL' })
+    )
+    expect(writeText).toHaveBeenCalledWith(
+      'https://gateway.example.org/team/v1'
+    )
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
+  })
+
+  it('shows enabled providers once in a horizontally scrollable strip', async () => {
+    renderHomeAgent(true, Hero, true, {}, [
+      { model_name: 'chat' },
+      { model_name: 'chat-alt', route_root: 'chat' },
+      { model_name: 'audio' },
+    ])
+    const providers = await screen.findByRole('region', {
+      name: 'Connected providers',
+    })
+    expect(within(providers).getByText('Connected Vendor')).toBeVisible()
+    expect(providers.firstElementChild).toHaveClass('overflow-x-auto')
+    expect(
+      screen.getByRole('link', { name: '2 models available' })
+    ).toHaveAttribute('href', '/pricing')
+  })
+
+  it.each([false, true])(
+    'loops overflowing providers only when motion is allowed (reduced motion: %s)',
+    async (reduced) => {
+      const matchMedia = window.matchMedia
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        ...matchMedia(query),
+        matches: query.includes('prefers-reduced-motion')
+          ? reduced
+          : matchMedia(query).matches,
+      }))
+      const observers = new Map<Element, () => void>()
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private callback: () => void) {}
+          observe(element: Element) {
+            observers.set(element, this.callback)
+          }
+          disconnect() {}
+        }
+      )
+      renderHomeAgent(
+        true,
+        Hero,
+        true,
+        {},
+        [],
+        [
+          { id: 3, name: 'First Provider', icon: 'text:FP' },
+          { id: 5, name: 'Black Forest Labs', icon: 'text:BF' },
+        ]
+      )
+      const region = await screen.findByRole('region', {
+        name: 'Connected providers',
+      })
+      const viewport = region.firstElementChild
+      if (!viewport) throw new Error('Missing provider viewport')
+      const strip = within(region)
+      const list = strip.getByRole('list')
+      Object.defineProperty(list, 'offsetWidth', { value: 540 })
+      Object.defineProperty(viewport, 'clientWidth', {
+        configurable: true,
+        value: 320,
+      })
+      act(() => observers.get(list)?.())
+      expect(viewport).toHaveAttribute('tabindex', '0')
+      expect(strip.getAllByRole('listitem')).toHaveLength(2)
+      expect(strip.getAllByText('Black Forest Labs')).toHaveLength(
+        reduced ? 1 : 2
+      )
+
+      Object.defineProperty(viewport, 'clientWidth', { value: 540 })
+      act(() => observers.get(viewport)?.())
+      expect(viewport).not.toHaveAttribute('tabindex')
+      expect(strip.getByText('First Provider')).toBeVisible()
+      expect(strip.getByText('Black Forest Labs')).toBeVisible()
+    }
+  )
+
+  it('hides key shortcuts when the console is disabled independently of its sidebar', async () => {
+    renderHomeAgent(true, Hero, true, { HeaderNavModules: { console: false } })
+    expect(await screen.findByText('Quick Integration')).toBeVisible()
+    expect(screen.queryByText('Get API Key')).not.toBeInTheDocument()
+  })
+
+  it('puts the API shortcuts before the draft and FAQ in the default layout', async () => {
     vi.spyOn(homeApi, 'getHomePageContent').mockResolvedValue({ success: true })
     renderHomeAgent(true, Home)
-
-    const prompt = await screen.findByRole('textbox', { name: 'Ask anything' })
-    const main = screen.getByRole('main')
-    expect(main).toContainElement(prompt)
-    expect(main).toContainElement(
-      screen.getByRole('heading', { name: /Ready to simplify/ })
-    )
-    const background = main.querySelector(':scope > .home-topology__canvas')
-    expect(background).toHaveAttribute('aria-hidden', 'true')
-    expect(background).toHaveClass('absolute', 'inset-0', 'pointer-events-none')
+    const input = await screen.findByRole('textbox', { name: 'Ask anything' })
+    const main = within(screen.getByRole('main'))
+    const title = main.getByRole('heading', { level: 1 })
+    expect(title).toHaveTextContent('One API.')
+    expect(title).toHaveTextContent('Many models')
+    const shortcut = main.getByRole('link', { name: 'Get API Key' })
+    expect(shortcut).toHaveAttribute('href', '/keys')
+    expect(shortcut).toAppearBefore(input)
+    expect(
+      main.getAllByRole('link', { name: 'View Pricing' })[0]
+    ).toHaveAttribute('href', '/pricing')
+    expect(
+      main.getByRole('link', { name: 'Quick Integration' })
+    ).toHaveAttribute('href', '/docs')
+    expect(input).toAppearBefore(main.getByRole('heading', { name: 'FAQ' }))
   })
 })
 
@@ -181,37 +319,6 @@ describe('homepage Agent input', () => {
     expect(screen.queryByText('Translate')).not.toBeInTheDocument()
     await user.clear(input)
     expect(screen.getByRole('button', { name: 'Make a plan' })).toBeVisible()
-    expect(screen.getByText('View Pricing')).toHaveAttribute('href', '/pricing')
-  })
-
-  it('shows connected vendors in the homepage marquee', async () => {
-    renderHomeAgent()
-
-    const marquee = await screen.findByRole('region', {
-      name: 'Connected providers',
-    })
-    expect(within(marquee).getAllByText('Connected Vendor')).toHaveLength(2)
-    expect(within(marquee).getAllByText('Connected Vendor')[0]).toBeVisible()
-  })
-
-  it('uses the global primary color for the API key shortcut', async () => {
-    renderHomeAgent()
-
-    const shortcut = await screen.findByText('Get API Key')
-    expect(shortcut).toHaveClass('bg-primary', 'text-primary-foreground')
-    expect(shortcut.className).not.toContain('[--primary:')
-  })
-
-  it('layers both API shortcuts above the prompt shadow', async () => {
-    renderHomeAgent()
-
-    const docs = await screen.findByRole('link', { name: 'Quick Integration' })
-    expect(docs).toHaveAttribute('href', '/docs')
-    expect(docs).toHaveClass('border', 'border-border')
-    expect(docs).not.toHaveClass('border-transparent')
-    const actions = docs.parentElement
-    expect(actions).toContainElement(screen.getByText('Get API Key'))
-    expect(actions).toHaveClass('relative', 'z-10')
   })
 
   it('keeps blank prompts on the homepage when Enter is pressed', async () => {
@@ -252,22 +359,33 @@ describe('homepage Agent input', () => {
       expect(pill).toHaveClass('px-3.5', 'has-data-[icon=inline-start]:pl-3.5')
       expect(pill).not.toHaveClass('has-data-[icon=inline-start]:pl-1.5')
     }
-
-    for (const name of ['Get API Key', 'View Pricing', 'Quick Integration']) {
-      const action = screen.getByText(name)
-      expect(action).toHaveClass('px-6', 'has-data-[icon=inline-start]:pl-6')
-      expect(action).not.toHaveClass('has-data-[icon=inline-start]:pl-2')
-    }
   })
 
-  it('disables entry when the administrator turns off Playground', async () => {
-    renderHomeAgent(false, Hero, false)
+  it('keeps drafts editable after switching to a code example and back', async () => {
+    const user = userEvent.setup()
+    renderHomeAgent()
+    const input = await screen.findByRole('textbox', { name: 'Ask anything' })
+    await user.type(input, 'A private draft')
+    await user.click(screen.getByRole('tab', { name: 'Python' }))
+    expect(screen.getByRole('tabpanel', { name: 'Python' })).toHaveTextContent(
+      'client.models.list()'
+    )
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Playground' }))
+    expect(screen.getByRole('textbox', { name: 'Ask anything' })).toHaveValue(
+      'A private draft'
+    )
+  })
 
+  it('defaults to a usable cURL example when Playground is disabled', async () => {
+    renderHomeAgent(false)
+    expect(await screen.findByRole('tab', { name: 'cURL' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
     expect(
-      await screen.findByRole('textbox', { name: 'Ask anything' })
-    ).toBeDisabled()
-    expect(screen.queryByText('View Pricing')).not.toBeInTheDocument()
-    expect(screen.queryByText('Write code')).not.toBeInTheDocument()
-    expect(screen.getByText('Playground is disabled')).toBeVisible()
+      screen.queryByRole('tab', { name: 'Playground' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 })

@@ -50,6 +50,7 @@ type FilterOption = {
 }
 
 type FilterSectionProps = {
+  defaultOpen?: boolean
   title: string
   value: string
   options: FilterOption[]
@@ -71,9 +72,10 @@ export interface PricingSidebarProps {
   groups: string[]
   groupRatios?: Record<string, number>
   tags: string[]
-  models: PricingModel[]
+  models: Array<PricingModel & { members?: PricingModel[] }>
   hasActiveFilters: boolean
   onClearFilters: () => void
+  variantFilters?: ReactNode
   className?: string
 }
 
@@ -98,9 +100,9 @@ function FilterChip(props: {
       onClick={props.onClick}
       aria-pressed={props.active}
       className={cn(
-        'h-8 w-full justify-between gap-2 rounded-xl border border-transparent px-2.5 text-xs font-normal',
+        'h-9 w-full justify-between gap-2 rounded-lg border border-transparent px-2.5 text-xs font-normal',
         props.active
-          ? 'bg-secondary text-foreground border-[var(--brand-accent)]/35 font-medium hover:bg-secondary'
+          ? 'bg-brand-accent/10 text-brand-accent-ink hover:bg-brand-accent/15 font-medium'
           : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
       )}
       title={props.option.label}
@@ -109,10 +111,10 @@ function FilterChip(props: {
         <span
           aria-hidden='true'
           className={cn(
-            'size-3.5 shrink-0 rounded-[4px] border transition-colors',
+            'size-3 shrink-0 rounded-full border transition-colors',
             props.active
               ? 'border-[var(--brand-accent)] bg-[var(--brand-accent)]'
-              : 'border-border/80 bg-muted/40'
+              : 'border-input bg-background'
           )}
         />
         {props.option.icon && (
@@ -126,7 +128,7 @@ function FilterChip(props: {
         <span
           className={cn(
             'shrink-0 font-mono text-[11px] tabular-nums',
-            props.active ? 'text-foreground' : 'text-muted-foreground/75'
+            props.active ? 'text-foreground' : 'text-muted-foreground'
           )}
         >
           {props.option.suffix ?? props.option.count}
@@ -139,7 +141,7 @@ function FilterChip(props: {
 function FilterSection(props: FilterSectionProps) {
   return (
     <Collapsible
-      defaultOpen
+      defaultOpen={props.defaultOpen ?? true}
       className='border-border/50 border-b pb-3 last:border-b-0'
     >
       <CollapsibleTrigger className='group flex w-full items-center justify-between py-2.5 text-left'>
@@ -174,22 +176,26 @@ export const PricingSidebar = memo(function PricingSidebar(
     const endpoints = new Map<string, number>()
     const quotas = { token: 0, request: 0, task: 0 }
     for (const model of props.models) {
-      if (model.vendor_name) {
-        vendors.set(
-          model.vendor_name,
-          (vendors.get(model.vendor_name) ?? 0) + 1
-        )
+      const members = model.members ?? [model]
+      for (const vendor of new Set(members.map((m) => m.vendor_name))) {
+        if (vendor) vendors.set(vendor, (vendors.get(vendor) ?? 0) + 1)
       }
-      for (const tag of new Set(
-        parseTags(model.tags).map((tag) => tag.toLowerCase())
-      )) {
+      const aliases = members.flatMap((m) =>
+        parseTags(m.tags).map((tag) => tag.toLowerCase())
+      )
+      for (const tag of new Set(aliases)) {
         tags.set(tag, (tags.get(tag) ?? 0) + 1)
       }
-      for (const endpoint of new Set(model.supported_endpoint_types ?? [])) {
+      for (const endpoint of new Set(
+        members.flatMap((m) => m.supported_endpoint_types ?? [])
+      )) {
         endpoints.set(endpoint, (endpoints.get(endpoint) ?? 0) + 1)
       }
-      const quotaType = getModelQuotaType(model)
-      if (quotaType) quotas[quotaType]++
+      for (const quotaType of new Set(
+        members.map((m) => getModelQuotaType(m))
+      )) {
+        if (quotaType) quotas[quotaType]++
+      }
     }
     return { vendors, tags, endpoints, quotas }
   }, [props.models])
@@ -285,9 +291,6 @@ export const PricingSidebar = memo(function PricingSidebar(
       <div className='mb-2.5 flex items-center justify-between gap-2'>
         <div>
           <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>
-          <p className='text-muted-foreground mt-1 text-xs'>
-            {t('Refine models by provider, group, type, and tags.')}
-          </p>
         </div>
         <Button
           type='button'
@@ -308,9 +311,13 @@ export const PricingSidebar = memo(function PricingSidebar(
         </Badge>
       )}
 
+      <div className='flex flex-col gap-2 empty:hidden'>
+        {props.variantFilters}
+      </div>
       <div className='space-y-1'>
         <FilterSection
-          title={t('Groups')}
+          title={t('Advanced routing filters')}
+          defaultOpen={props.groupFilter !== FILTER_ALL}
           value={props.groupFilter}
           options={groupOptions}
           onChange={props.onGroupChange}
@@ -321,12 +328,14 @@ export const PricingSidebar = memo(function PricingSidebar(
           options={vendorOptions}
           onChange={props.onVendorChange}
         />
-        <FilterSection
-          title={t('Model Tags')}
-          value={props.tagFilter}
-          options={tagOptions}
-          onChange={props.onTagChange}
-        />
+        {props.tags.length > 0 && (
+          <FilterSection
+            title={t('Model Tags')}
+            value={props.tagFilter}
+            options={tagOptions}
+            onChange={props.onTagChange}
+          />
+        )}
         <FilterSection
           title={t('Pricing Type')}
           value={props.quotaTypeFilter}

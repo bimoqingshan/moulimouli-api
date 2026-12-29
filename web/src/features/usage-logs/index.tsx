@@ -131,7 +131,10 @@ function UsageLogsContent() {
         <SectionPageLayout.Actions>
           {canManageScope && (
             <Tabs value={viewScope} onValueChange={handleViewScopeChange}>
-              <TabsList>
+              <TabsList
+                aria-label={t(pageMeta.titleKey)}
+                className='rounded-xl'
+              >
                 <TabsTrigger value='all'>{t('All')}</TabsTrigger>
                 <TabsTrigger value='self'>{t('Only Mine')}</TabsTrigger>
               </TabsList>
@@ -142,9 +145,17 @@ function UsageLogsContent() {
           <div className='flex h-full min-h-0 flex-col gap-4'>
             {showTaskSwitcher && (
               <Tabs value={activeCategory} onValueChange={handleSectionChange}>
-                <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
+                <TabsList
+                  aria-label={t('Usage Logs')}
+                  variant='line'
+                  className='w-full max-w-full flex-wrap justify-start gap-2 border-b pb-1 group-data-horizontal/tabs:h-auto'
+                >
                   {visibleSections.map((section) => (
-                    <TabsTrigger key={section} value={section}>
+                    <TabsTrigger
+                      key={section}
+                      value={section}
+                      className='after:bg-brand-accent data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-9 flex-none rounded-lg'
+                    >
                       {t(SECTION_META[section].titleKey)}
                     </TabsTrigger>
                   ))}

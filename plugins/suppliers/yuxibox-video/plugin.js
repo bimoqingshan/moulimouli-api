@@ -2,6 +2,7 @@ const MINIMAX_H3_MODELS = [
   "minimax-h3-15s",
   "minimax-h3-fast",
   "minimax-h3-quality",
+  "MiniMax-H3",
 ];
 
 const REF_SECONDS_MODELS = [
@@ -20,6 +21,8 @@ const REF_VIDEO_FLAG_MODELS = [
   "seedance2.5-Y",
   "seedance2.6-Y",
   "seedance2.6-flash-Y",
+  "seedance-2.6-flash",
+  "seedance-2.0",
 ];
 
 const SECONDS_ONLY_MODELS = [
@@ -28,6 +31,11 @@ const SECONDS_ONLY_MODELS = [
   "seedance2.0-fast-Y",
   "seedance2.0-mini-Y",
   "seedance2.5-flash-Y",
+  "seedance-2.5-flash",
+  "seedance-2.0-fast",
+  "seedance-2.0-mini",
+  "kling-4.5",
+  "muse-video-2.0",
 ];
 
 const PER_VIDEO_MODELS = [
@@ -49,6 +57,7 @@ const PER_VIDEO_MODELS = [
   "seedance2.6-sss",
   "seedance2.6-w",
   "vidu-q4-nopeak",
+  "vidu-q4",
 ];
 
 const ALL_VIDEO_MODELS = [].concat(
@@ -174,7 +183,7 @@ export const meta = {
     en: "YuxiBox video generation via unified Video API",
     zh: "YuxiBox 视频生成统一协议适配",
   },
-  version: "2.0.0",
+  version: "2.0.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://yuxibox.xyz",
   models: ALL_VIDEO_MODELS,
@@ -422,7 +431,7 @@ export function buildSubmitRequest(ctx) {
   const metadata = req.metadata && typeof req.metadata === "object" && !Array.isArray(req.metadata) ? req.metadata : {};
   const collected = collectMedia(req);
   const body = {
-    model: model,
+    model: model === "MiniMax-H3" ? "minimax-h3" : model,
     seconds: normalizeSeconds(req, model),
     resolution: normalizeResolution(req, model),
   };
@@ -562,7 +571,7 @@ export function buildContentRequest(ctx) {
 }
 
 export function extractUsageOnComplete(task, taskResult, body) {
-  const model = trimmed(task && task.model);
+  const model = trimmed(task && (task.upstreamModel || task.model));
   const facts = {};
   if (isPerVideo(model)) {
     facts.count = 1;

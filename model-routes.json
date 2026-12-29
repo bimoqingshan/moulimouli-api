@@ -1,0 +1,248 @@
+{
+  "families": {
+    "minimax-m4": [
+      "MiniMax-M4",
+      "MiniMax-M4-tj"
+    ],
+    "Kimi-K3.2-Flash": [
+      "kimi-k3.2-flash-tj"
+    ],
+    "kimi-k3.1-pro": [
+      "kimi-k3.1-pro-highspeed"
+    ],
+    "kimi-k3": [
+      "kimi-k3-az"
+    ],
+    "deepseek-v4.1-flash-1017": [
+      "deepseek-v4-1-flash-261017"
+    ],
+    "deepseek-v4.1-flash-1214": [
+      "deepseek-v4-1-flash-261214-volc"
+    ],
+    "gpt-image-2": [
+      "gpt-image2",
+      "gpt-image-2-official",
+      "gpt-image2-1k2k4k"
+    ],
+    "gpt-image-2.5": [
+      "gpt-image-2.5-1k2k4k",
+      "gpt-image-2.5-稳定"
+    ],
+    "gpt-image-2.5-sunburst": [
+      "gpt-image-2.5-sunburst1k2k4k",
+      "gpt-image-2.5-sunburst-official",
+      "image2.5-sunburst vol"
+    ],
+    "gpt-image-2.6-flare": [
+      "gpt-image-2.6-flare-official",
+      "image2.6-flare vol"
+    ],
+    "gpt-image-2.6-sunburst": [
+      "gpt-image-2.6-sunburst1k2k4k",
+      "gpt-image-2.6-sunburst-official",
+      "image2.6-sunburst vol"
+    ],
+    "gpt-image-2.6-稳定": [
+      "gpt-image-2.6-1k2k4k"
+    ],
+    "nano-banana-2": [
+      "banana2",
+      "banana-2 async"
+    ],
+    "nano-banana-2.1": [
+      "banana-2.1",
+      "banana-2.1 async"
+    ],
+    "nano-banana-pro": [
+      "banana-pro"
+    ],
+    "nano-banana-3": [
+      "gemini-nano-banana-3",
+      "banana-3"
+    ],
+    "krea-3": [
+      "krea-image-3"
+    ],
+    "grok-imagine-image-2.0": [
+      "grok-imagine-image-2.0-稳定",
+      "grok-imagine-image-2.0-特惠"
+    ],
+    "muse-image-2.0": [
+      "meta-muse-image-2",
+      "muse-image-2-稳定"
+    ],
+    "mj-v8.2": [
+      "midjourney-v8.2"
+    ],
+    "mj-niji8": [
+      "midjourney-niji-8",
+      "MJ-niji_8"
+    ],
+    "Midjourney-全系列": [
+      "Midjourney全系列-X"
+    ],
+    "seedream-5.5": [
+      "doubao-seedream-5-5",
+      "doubao-seedream-5-5-261028",
+      "seedream-5.5-稳定",
+      "seedream-5.5-高速",
+      "seedream-5.5-官转",
+      "seedream-5.5-3K-官转"
+    ],
+    "seedream-5.0": [
+      "doubao-seedream-5-0-260128"
+    ],
+    "doubao-seedream-4-0-260415": [
+      "doubao-seedream-4-0-20260415"
+    ],
+    "seed-audio-1.5": [
+      "doubao-seed-audio-1-5-261128",
+      "seed-audio-1.5 OR"
+    ],
+    "seed-audio-1.0": [
+      "seed-audio-1.0 OR"
+    ],
+    "kling-4.0": [
+      "kling-4.0-261101"
+    ],
+    "kling-4.5": [
+      "kling-4.5 OR",
+      "kling4.5-w",
+      "kling4.5-deal"
+    ],
+    "happywan": [
+      "happywan-deal",
+      "HappyWan OR",
+      "happywan-tj"
+    ],
+    "happywan-prime": [
+      "happywan-prime-tj"
+    ],
+    "wan3.0-video": [
+      "wan3.0-video-tj"
+    ],
+    "wan3.0-video-prime": [
+      "wan3.0-video-prime-tj"
+    ],
+    "magi-2": [
+      "MAGI-2 OR",
+      "magi-2-sand",
+      "magi-2-tj"
+    ],
+    "pixverse-v7": [
+      "PixVerse-V7 OR"
+    ],
+    "MiniMax-H3": [
+      "minimax h3"
+    ],
+    "muse-video-2": [
+      "muse-video-2.0-Y",
+      "muse-2.0",
+      "muse-video 2.0",
+      "muse-video-2-tj"
+    ],
+    "doubao-seedance-2-0-260128": [
+      "seedance2.0-Y",
+      "seedance-2.0 jm",
+      "doubao-seedance-2-0-10086"
+    ],
+    "doubao-seedance-2-0-fast-260128": [
+      "seedance2.0-fast-Y",
+      "seedance-2.0-fast jm",
+      "seedance-2.0-fast OR-t",
+      "seedance-2.0-fast OR-s"
+    ],
+    "doubao-seedance-2-0-mini-260615": [
+      "seedance2.0-mini-Y",
+      "seedance-2.0-mini jm",
+      "seedance-2-0-mini OR-t",
+      "seedance-2.0-mini OR-s"
+    ],
+    "seedance-2.5": [
+      "doubao-seedance-2-5-260628",
+      "seedance2.5-Y",
+      "seedance2.5-sss",
+      "seedance-2.5 jm",
+      "seedance-2.5 sec",
+      "seedance-2.5 OR-t",
+      "seedance2.5-ss",
+      "seedance2.5-yx-ml",
+      "seedance2.5-yx-count",
+      "seedance2.5-jw",
+      "seedance2.5-s-stable"
+    ],
+    "doubao-seedance-2-5-flash-261115": [
+      "seedance-2.5-flash-w",
+      "seedance2.5-flash-Y",
+      "seedance-2.5-flash single",
+      "seedance-2.5-flash jm"
+    ],
+    "seedance-2.6": [
+      "doubao-seedance-2-6-261215",
+      "doubao-seedance-2-6-tj",
+      "seedance2.6-stable",
+      "seedance2.6-s-w",
+      "seedance2.6-Y",
+      "seedance2.6-w",
+      "seedance-2.6 Special",
+      "seedance2.6-jw",
+      "seedance-2.6 jm",
+      "seedance2.6-10-stable",
+      "seedance2.6-sss"
+    ],
+    "doubao-seedance-2-6-flash-261215": [
+      "doubao-seedance-2-6-flash-tj",
+      "seedance2.6-flash-s-w",
+      "seedance2.6-flash-w",
+      "seedance2.6-flash-Y",
+      "seedance2.6-flash-az-t",
+      "seedance2.6-flash-az-限时",
+      "seedance-2.6-flash jm",
+      "seedance-2.6-flash OR-t"
+    ],
+    "artsdance-2-5-260628": [
+      "artsdance-2-5-260628-tj"
+    ],
+    "artsdance-2-5-flash-261115": [
+      "artsdance-2-5-flash-261115-tj"
+    ],
+    "artsdance-2-0-260128": [
+      "artsdance-2-0-260128-tj"
+    ],
+    "claude-opus-5-5": [],
+    "claude-sonnet-5-5": [],
+    "deepseek-v4-pro": [],
+    "deepseek-v4-pro-0813": [],
+    "deepseek-v4.1-flash": [],
+    "glm-5.3-flash": [],
+    "gpt-6.2-astra": [],
+    "gpt-6.2-sol": [],
+    "gpt-6.3-astra": [],
+    "kling-4.0-flash": [],
+    "qwen4-max": [],
+    "doubao-seedream-5-0-pro": [
+      "seedream-5.0-pro-官转",
+      "doubao-seedream-5-0-pro-260628"
+    ],
+    "image2.5-flare vol": [
+      "gpt-image-2.5-flare-official"
+    ]
+  },
+  "constraints": {
+    "gpt-image2-1k2k4k": "standard_image",
+    "gpt-image-2.5-1k2k4k": "standard_image",
+    "gpt-image-2.5-sunburst1k2k4k": "standard_image",
+    "gpt-image-2.6-sunburst1k2k4k": "standard_image",
+    "gpt-image-2.6-1k2k4k": "standard_image",
+    "seedance-2.5-flash-w": "text_video",
+    "seedance2.5-ss": "text_video",
+    "seedance2.5-sss": "text_video",
+    "seedance2.6-w": "text_video",
+    "seedance2.6-sss": "text_video",
+    "seedance2.6-flash-w": "text_video",
+    "seedance2.6-flash-az-t": "text_video",
+    "seedance2.6-flash-az-限时": "text_video",
+    "seedance2.6-10-stable": "long_video",
+    "seedance2.5-yx-ml": "min_five_seconds"
+  }
+}

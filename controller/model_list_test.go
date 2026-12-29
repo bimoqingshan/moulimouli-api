@@ -235,6 +235,12 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			}).Error)
 			const detailPath = "/api/perf-metrics?model=shared"
 			const summaryPath = "/api/perf-metrics/summary?recent_model=private-only"
+			const routesPath = "/api/perf-metrics/routes"
+			guestRoutes := modelSquareData[perfmetrics.RouteMetrics](t, GetRouteMetrics, routesPath, "")
+			require.Len(t, guestRoutes.Routes, 1)
+			assert.Equal(t, "shared", guestRoutes.Routes[0].ModelName)
+			assert.Equal(t, "default", guestRoutes.Routes[0].Group)
+			assert.Equal(t, 100.0, guestRoutes.Routes[0].SuccessRate)
 			detail := modelSquareData[perfmetrics.QueryResult](t, GetPerfMetrics, detailPath, "")
 			require.Len(t, detail.Groups, 1)
 			assert.Equal(t, "default", detail.Groups[0].Group)
@@ -253,6 +259,7 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			assert.Empty(t, modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
 			assert.Empty(t, modelSquareData[perfmetrics.QueryResult](t, GetPerfMetrics, detailPath, "").Groups)
 			assert.Empty(t, modelSquareData[perfmetrics.SummaryAllResult](t, GetPerfMetricsSummary, summaryPath, "").Models)
+			assert.Empty(t, modelSquareData[perfmetrics.RouteMetrics](t, GetRouteMetrics, routesPath, "").Routes)
 			dashboard := modelSquareData[perfmetrics.SummaryAllResult](t, GetDashboardPerfMetricsSummary, "/api/data/perf-metrics/summary", "")
 			assert.Len(t, dashboard.Models, 2)
 			require.NotNil(t, dashboard.Summary)

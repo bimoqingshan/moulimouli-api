@@ -17,8 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { Menu } from 'lucide-react'
+import { ArrowUpRight, Globe2 } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -29,7 +30,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
-import { type TopNavLink } from '../types'
+import type { TopNavLink } from '../types'
 
 type TopNavProps = React.HTMLAttributes<HTMLElement> & {
   links: TopNavLink[]
@@ -40,6 +41,7 @@ type TopNavProps = React.HTMLAttributes<HTMLElement> & {
  * 在大屏幕显示水平导航，在小屏幕显示下拉菜单
  */
 export function TopNav({ className, links, ...props }: TopNavProps) {
+  const { t } = useTranslation()
   // 规范化链接，确保所有可选属性都有默认值
   const normalizedLinks = useMemo(
     () =>
@@ -55,18 +57,27 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
   return (
     <>
       {/* 移动端下拉菜单 */}
-      <div className='lg:hidden'>
+      <div className='@min-[72rem]/content:hidden'>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger
-            render={<Button size='icon' variant='outline' className='size-7' />}
+            render={
+              <Button
+                size='icon'
+                variant='ghost'
+                className='size-9'
+                aria-label={t('Header navigation')}
+              />
+            }
           >
-            <Menu />
+            <Globe2 aria-hidden='true' className='size-[18px]' />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side='bottom' align='start'>
+          <DropdownMenuContent side='bottom' align='start' className='min-w-48'>
             {normalizedLinks.map(
               ({ title, href, isActive, disabled, external }) => (
                 <DropdownMenuItem
                   key={`${title}-${href}`}
+                  disabled={disabled}
+                  className='min-h-10'
                   render={
                     external ? (
                       <a
@@ -74,20 +85,21 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
                         target='_blank'
                         rel='noopener noreferrer'
                         className={!isActive ? 'text-muted-foreground' : ''}
-                      >
-                        {title}
-                      </a>
+                      />
                     ) : (
                       <Link
                         to={href}
                         className={!isActive ? 'text-muted-foreground' : ''}
                         disabled={disabled}
-                      >
-                        {title}
-                      </Link>
+                      />
                     )
                   }
-                ></DropdownMenuItem>
+                >
+                  {title}
+                  {external && (
+                    <ArrowUpRight aria-hidden className='ms-auto size-4' />
+                  )}
+                </DropdownMenuItem>
               )
             )}
           </DropdownMenuContent>
@@ -96,8 +108,9 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
 
       {/* 桌面端水平导航 */}
       <nav
+        aria-label={t('Header navigation')}
         className={cn(
-          'hidden items-center space-x-4 lg:flex lg:space-x-4 xl:space-x-6',
+          'me-3 hidden max-w-[46cqi] items-center gap-1 @min-[72rem]/content:flex',
           className
         )}
         {...props}
@@ -107,9 +120,13 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
             <a
               key={`${title}-${href}`}
               href={href}
+              aria-disabled={disabled}
+              tabIndex={disabled ? -1 : undefined}
+              onClick={disabled ? (event) => event.preventDefault() : undefined}
               target='_blank'
               rel='noopener noreferrer'
-              className={`hover:text-primary text-sm font-medium transition-colors ${isActive ? '' : 'text-muted-foreground'}`}
+              title={title}
+              className={`hover:text-foreground hover:bg-muted truncate rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${isActive ? '' : 'text-muted-foreground'}`}
             >
               {title}
             </a>
@@ -118,7 +135,8 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
               key={`${title}-${href}`}
               to={href}
               disabled={disabled}
-              className={`hover:text-primary text-sm font-medium transition-colors ${isActive ? '' : 'text-muted-foreground'}`}
+              title={title}
+              className={`hover:text-foreground hover:bg-muted truncate rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${isActive ? '' : 'text-muted-foreground'}`}
             >
               {title}
             </Link>

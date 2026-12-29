@@ -97,9 +97,13 @@ Type-61 插件渠道计费**禁止**使用 `fixed(...)` 函数，必须在 `bill
 | 卡藏 | Type 60 | — | 图片（OpenAI Images 兼容） | `https://newapi.prompt-hubs.com` |
 | 沧元 · 生图 | Type 61 | `cangyuan-image` | 图片（`openai_image`） | `https://direct-api.cangyuansuanli.cn` |
 | 沧元 · 音乐 | Type 61 | `cangyuan-music` | 音乐（`openai_music`） | `https://direct-api.cangyuansuanli.cn` |
-| 源点 | Type 61 | `tack2ai-video` | 视频（`openai_video`） | `https://ai.tack2ai.cn` |
+| 源点 · 视频 | Type 61 | `tack2ai-video` | 视频（`openai_video`） | `https://ai.tack2ai.cn` |
+| 源点 · 生图 | Type 61 | `tack2ai-image` | 图片（`openai_image`） | `https://ai.tack2ai.cn` |
+| 源点 · 音频 | Type 61 | `tack2ai-audio` | 音频（`openai_audio`） | `https://ai.tack2ai.cn` |
 | 火山MediaKit | Type 61 | `volcengine-mediakit` | 视频（`openai_video`） | `https://mediakit.cn-beijing.volces.com` |
 | YuxiBox | Type 61 | `yuxibox-video` | 视频（`openai_video`） | `https://yuxibox.xyz` |
-| 可美 · Ark | Type 54 | `doubao`（内置） | 视频 / 图片（`openai_video` / `openai_image`） | `https://token.xinhankr.com` |
-| 可美 · 音频 | Type 61 | `doubao-tts` | 音频（`openai_audio`） | `https://token.xinhankr.com` |
+| 可美 · 文本 | Type 60 | — | 文本 / 向量 / TTS | `https://token.xinhankr.com` |
+| 可美 · 视频 | Type 61 | `kemei-video` | 视频（`openai_video`） | `https://token.xinhankr.com` |
+| 可美 · 生图 | Type 61 | `kemei-image` | 图片（`openai_image`） | `https://token.xinhankr.com` |
+| 可美 · 音频 | Type 61 | `kemei-audio` | 音频（`openai_audio`） | `https://token.xinhankr.com` |
 | 米粒 | Type 61 | `mili-video` | 视频（`openai_video`） | `https://miliapi.com` |

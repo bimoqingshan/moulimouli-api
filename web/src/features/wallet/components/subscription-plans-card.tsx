@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Crown, RefreshCw, Sparkles, Check } from 'lucide-react'
+import { ArrowRight, Check, Layers3, RefreshCw } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -248,7 +248,7 @@ export function SubscriptionPlansCard({
         </CardHeader>
         <CardContent className='space-y-4 p-3 sm:p-5'>
           <Skeleton className='h-20 w-full' />
-          <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3'>
+          <div className='grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3'>
             {['first', 'second', 'third'].map((key) => (
               <Skeleton key={key} className='h-48 w-full' />
             ))}
@@ -265,21 +265,24 @@ export function SubscriptionPlansCard({
   return (
     <>
       <TitledCard
-        title={t('Subscription Plans')}
-        description={t('Subscribe to a plan for model access')}
-        icon={<Crown className='h-4 w-4' />}
-        iconTone='warning'
+        title={<h3>{t('Subscription Plans')}</h3>}
+        description={
+          plans.length > 0
+            ? t('Compare plan duration, quota, and reset rules.')
+            : undefined
+        }
+        icon={<Layers3 />}
+        iconClassName='bg-brand-accent/10 text-brand-accent-ink'
+        titleClassName='text-base font-semibold sm:text-lg'
         disableHoverEffect
-        contentClassName='space-y-4 sm:space-y-5'
+        contentClassName='@container/plans min-w-0 space-y-4 p-4 sm:p-5'
       >
         {/* My subscriptions & billing preference */}
-        <div className='rounded-xl border p-3 sm:p-4'>
+        <div className='bg-muted/40 rounded-xl p-3.5 sm:p-4'>
           <div className='flex flex-wrap items-center justify-between gap-2.5 sm:gap-3'>
             <div className='flex min-w-0 flex-wrap items-center gap-2'>
-              <span className='text-sm font-medium'>
-                {t('My Subscriptions')}
-              </span>
-              <span className='flex items-center gap-1.5 text-xs font-medium'>
+              <h4 className='text-sm font-semibold'>{t('My Subscriptions')}</h4>
+              <span className='flex flex-wrap items-center gap-1.5 text-xs font-medium'>
                 <span
                   className={cn(
                     'size-1.5 shrink-0 rounded-full',
@@ -307,7 +310,10 @@ export function SubscriptionPlansCard({
                 )}
               </span>
             </div>
-            <div className='flex w-full items-center gap-2 sm:w-auto'>
+            <div className='flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @min-[44rem]/plans:w-auto'>
+              <span className='text-muted-foreground w-full text-xs @min-[23rem]/plans:w-auto'>
+                {t('Billing preference')}
+              </span>
               <Select
                 items={[
                   {
@@ -340,8 +346,11 @@ export function SubscriptionPlansCard({
                 value={billingPreference}
                 onValueChange={(v) => v !== null && handlePreferenceChange(v)}
               >
-                <SelectTrigger className='h-8 flex-1 text-xs sm:w-[140px] sm:flex-none'>
-                  <SelectValue>
+                <SelectTrigger
+                  aria-label={t('Billing preference')}
+                  className='bg-background min-w-0 flex-1 text-sm data-[size=default]:h-10'
+                >
+                  <SelectValue className='min-w-0 truncate'>
                     {getBillingPreferenceLabel(billingPreference, t)}
                   </SelectValue>
                 </SelectTrigger>
@@ -373,7 +382,9 @@ export function SubscriptionPlansCard({
               <Button
                 variant='ghost'
                 size='icon'
-                className='h-8 w-8'
+                aria-label={t('Refresh subscriptions')}
+                title={t('Refresh subscriptions')}
+                className='size-10'
                 onClick={handleRefresh}
                 disabled={refreshing}
               >
@@ -401,7 +412,7 @@ export function SubscriptionPlansCard({
           {hasAny && (
             <>
               <Separator className='my-3' />
-              <div className='max-h-64 space-y-3 overflow-y-auto pr-1'>
+              <div className='hover-scrollbar max-h-72 space-y-2 overflow-y-auto overscroll-contain pe-1'>
                 {allSubscriptions.map((sub) => {
                   const subscription = sub.subscription
                   const totalAmount = Number(subscription?.amount_total || 0)
@@ -453,11 +464,11 @@ export function SubscriptionPlansCard({
                   return (
                     <div
                       key={subscription?.id}
-                      className='bg-background rounded-md border p-3 text-xs'
+                      className='bg-card rounded-xl border p-3.5 text-xs leading-5 wrap-anywhere tabular-nums'
                     >
-                      <div className='flex items-center justify-between'>
-                        <div className='flex items-center gap-2'>
-                          <span className='font-medium'>
+                      <div className='flex flex-wrap items-center justify-between gap-1.5'>
+                        <div className='flex min-w-0 flex-wrap items-center gap-2'>
+                          <span className='text-sm font-medium'>
                             {planTitle
                               ? `${planTitle} · ${t('Subscription')} #${subscription?.id}`
                               : `${t('Subscription')} #${subscription?.id}`}
@@ -510,7 +521,11 @@ export function SubscriptionPlansCard({
                         )}
                       </div>
                       {totalAmount > 0 && isActive && (
-                        <Progress value={usagePercent} className='mt-2 h-1.5' />
+                        <Progress
+                          aria-label={t('Used')}
+                          value={usagePercent}
+                          className='[&_[data-slot=progress-indicator]]:bg-brand-accent mt-2 [&_[data-slot=progress-track]]:h-1.5'
+                        />
                       )}
                     </div>
                   )
@@ -518,23 +533,16 @@ export function SubscriptionPlansCard({
               </div>
             </>
           )}
-
-          {!hasAny && (
-            <p className='text-muted-foreground mt-2 text-xs'>
-              {t('Subscribe to a plan for model access')}
-            </p>
-          )}
         </div>
 
         {/* Available plans grid */}
         {plans.length > 0 ? (
-          <div className='grid grid-cols-1 gap-3 2xl:grid-cols-2 2xl:gap-4'>
-            {plans.map((p, index) => {
+          <div className='grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3'>
+            {plans.map((p) => {
               const plan = p?.plan
               if (!plan) return null
               const totalAmount = Number(plan.total_amount || 0)
               const price = Number(plan.price_amount || 0).toFixed(2)
-              const isPopular = index === 0 && plans.length > 1
               const limit = Number(plan.max_purchase_per_user || 0)
               const count = planPurchaseCountMap.get(plan.id) || 0
               const reached = limit > 0 && count >= limit
@@ -556,74 +564,63 @@ export function SubscriptionPlansCard({
               return (
                 <Card
                   key={plan.id}
+                  role='article'
+                  aria-label={plan.title || t('Subscription Plans')}
                   data-card-hover='false'
-                  className={cn(isPopular && 'border-primary/70 shadow-sm')}
+                  className='@container/plan min-w-0 rounded-xl p-0'
                 >
-                  <CardContent className='flex h-full flex-col p-3.5 sm:p-4'>
-                    <div className='mb-2 flex items-start justify-between gap-3'>
-                      <div className='min-w-0'>
-                        <h4 className='truncate font-semibold'>
-                          {plan.title || t('Subscription Plans')}
-                        </h4>
-                        {plan.subtitle && (
-                          <p className='text-muted-foreground truncate text-xs'>
-                            {plan.subtitle}
-                          </p>
-                        )}
-                      </div>
-                      {isPopular && (
-                        <StatusBadge
-                          variant='info'
-                          copyable={false}
-                          className='shrink-0'
-                        >
-                          <Sparkles className='h-3 w-3' />
-                          {t('Recommended')}
-                        </StatusBadge>
+                  <CardContent className='flex h-full min-w-0 flex-col gap-4 p-4 @min-[37rem]/plan:grid @min-[37rem]/plan:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto] @min-[37rem]/plan:items-center @min-[37rem]/plan:p-5'>
+                    <div className='min-w-0'>
+                      <h4 className='text-base font-semibold wrap-anywhere'>
+                        {plan.title || t('Subscription Plans')}
+                      </h4>
+                      {plan.subtitle && (
+                        <p className='text-muted-foreground mt-1 text-sm leading-relaxed wrap-anywhere'>
+                          {plan.subtitle}
+                        </p>
                       )}
-                    </div>
-
-                    <div className='py-2'>
-                      <span className='text-primary text-2xl font-bold'>
+                      <div className='mt-3 text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums'>
                         ${price}
-                      </span>
+                      </div>
                     </div>
-
-                    <div className='flex-1 space-y-1.5 pb-3'>
+                    <ul className='min-w-0 flex-1 space-y-2 border-t pt-4 @min-[37rem]/plan:border-t-0 @min-[37rem]/plan:pt-0'>
                       {benefits.map((label) => (
-                        <div
+                        <li
                           key={label}
-                          className='text-muted-foreground flex items-center gap-2 text-xs'
+                          className='text-muted-foreground flex items-start gap-2 text-sm wrap-anywhere'
                         >
-                          <Check className='text-primary h-3 w-3 shrink-0' />
+                          <Check
+                            aria-hidden='true'
+                            className='text-brand-accent-ink mt-0.5 size-4 shrink-0'
+                          />
                           <span>{label}</span>
-                        </div>
+                        </li>
                       ))}
-                    </div>
-
-                    <Separator className='mb-3' />
-
+                    </ul>
                     {reached ? (
-                      <Tooltip>
-                        <TooltipTrigger render={<div />}>
-                          <Button variant='outline' className='w-full' disabled>
-                            {t('Limit Reached')}
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
+                      <div className='space-y-1.5 @min-[37rem]/plan:max-w-40'>
+                        <Button
+                          variant='outline'
+                          className='min-h-10 w-full whitespace-normal'
+                          disabled
+                        >
+                          {t('Limit Reached')}
+                        </Button>
+                        <p className='text-muted-foreground text-center text-xs wrap-anywhere'>
                           {t('Purchase limit reached')} ({count}/{limit})
-                        </TooltipContent>
-                      </Tooltip>
+                        </p>
+                      </div>
                     ) : (
                       <Button
-                        variant='outline'
-                        className='w-full'
+                        className='h-auto min-h-10 w-full gap-2 px-4 py-2 whitespace-normal @min-[37rem]/plan:max-w-40'
+                        aria-haspopup='dialog'
                         onClick={() => {
                           setSelectedPlan(p)
                           setPurchaseOpen(true)
                         }}
                       >
                         {t('Subscribe Now')}
+                        <ArrowRight aria-hidden='true' />
                       </Button>
                     )}
                   </CardContent>

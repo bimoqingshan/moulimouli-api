@@ -22,7 +22,6 @@ import type { EventParamsDefinition, IVChart } from '@visactor/vchart'
 import {
   Activity,
   ChevronRight,
-  CircleAlert,
   EyeOff,
   GitBranch,
   Hash,
@@ -41,15 +40,10 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
 import { MultiSelect } from '@/components/multi-select'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
+import { Button } from '@/components/ui/button'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -335,15 +329,18 @@ export function FlowCharts(props: FlowChartsProps) {
   const {
     data: flowRows,
     error: flowError,
+    refetch,
     isError,
     isLoading,
   } = useQuery({
-    queryKey: ['dashboard', 'flow', flowQueryParams, flowRole],
+    queryKey: ['dashboard', 'flow', user?.id, flowQueryParams, flowRole],
     queryFn: async () =>
       requireServerSuccess(await getFlowQuotaDates(flowQueryParams, isAdmin)),
     select: (res) =>
       requireSuccessfulFlowRows(res, t('Please try again later.')),
     staleTime: 60_000,
+    retry: false,
+    meta: { errorToast: false },
   })
 
   const maskSensitive = props.sensitiveVisible === false
@@ -518,30 +515,25 @@ export function FlowCharts(props: FlowChartsProps) {
     chartContent = <Skeleton className='h-full w-full' />
   } else if (displayState === 'error') {
     chartContent = (
-      <div className='flex h-full items-center justify-center p-4'>
-        <Alert variant='destructive' className='max-w-md'>
-          <CircleAlert />
-          <AlertTitle>{t('Failed to load')}</AlertTitle>
-          <AlertDescription>{flowErrorMessage}</AlertDescription>
-        </Alert>
-      </div>
+      <ErrorState
+        title={t('Failed to load')}
+        description={flowErrorMessage}
+        onRetry={() => void refetch()}
+        className='min-h-48 p-5'
+      />
     )
   } else if (displayState === 'empty') {
     chartContent = (
-      <Empty className='h-full border-0 py-12'>
-        <EmptyHeader>
-          <EmptyMedia variant='icon'>
-            <Route />
-          </EmptyMedia>
-          <EmptyTitle>{t('No flow data available')}</EmptyTitle>
-          <EmptyDescription>{t('No data available')}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <EmptyState
+        icon={Route}
+        title={t('No flow data available')}
+        className='min-h-48 p-5'
+      />
     )
   }
 
   return (
-    <div className='flex flex-col gap-3'>
+    <div className='flex min-w-0 flex-col gap-4'>
       <div className='flex flex-col gap-2 xl:flex-row xl:items-end xl:justify-between'>
         <div className='flex min-w-0 flex-wrap items-end gap-2'>
           <div className='flex min-w-0 flex-col gap-1.5'>
@@ -553,9 +545,11 @@ export function FlowCharts(props: FlowChartsProps) {
                 <Tooltip>
                   <TooltipTrigger
                     render={
-                      <button
+                      <Button
                         type='button'
-                        className='text-muted-foreground/60 hover:text-foreground flex size-5 shrink-0 items-center justify-center rounded-md'
+                        variant='ghost'
+                        size='icon'
+                        className='text-muted-foreground hover:text-foreground'
                         aria-label={t('Flow width metric')}
                       />
                     }
@@ -571,16 +565,19 @@ export function FlowCharts(props: FlowChartsProps) {
             <Tabs
               value={metric}
               onValueChange={(value) => setMetric(value as FlowMetric)}
-              className='shrink-0'
+              className='max-w-full min-w-0'
             >
-              <TabsList aria-label={t('Flow width metric')}>
+              <TabsList
+                className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+                aria-label={t('Flow width metric')}
+              >
                 {FLOW_METRIC_OPTIONS.map((option) => {
                   const Icon = option.icon
                   return (
                     <TabsTrigger
                       key={option.value}
                       value={option.value}
-                      className='gap-1.5 px-2.5 text-xs'
+                      className='h-auto min-h-9 flex-auto gap-1.5 rounded-lg px-2.5 text-xs whitespace-normal'
                     >
                       <Icon data-icon='inline-start' aria-hidden='true' />
                       {t(option.labelKey)}
@@ -598,14 +595,17 @@ export function FlowCharts(props: FlowChartsProps) {
             <Tabs
               value={String(topNodeLimit)}
               onValueChange={(value) => setTopNodeLimit(Number(value))}
-              className='shrink-0'
+              className='max-w-full min-w-0'
             >
-              <TabsList aria-label={t('Display limit')}>
+              <TabsList
+                className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+                aria-label={t('Display limit')}
+              >
                 {FLOW_TOP_LIMIT_OPTIONS.map((limit) => (
                   <TabsTrigger
                     key={limit}
                     value={String(limit)}
-                    className='px-2.5 text-xs'
+                    className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
                   >
                     {t('Top {{count}}', { count: limit })}
                   </TabsTrigger>
@@ -623,14 +623,17 @@ export function FlowCharts(props: FlowChartsProps) {
               onValueChange={(value) =>
                 setOverflowMode(value as FlowOverflowMode)
               }
-              className='shrink-0'
+              className='max-w-full min-w-0'
             >
-              <TabsList aria-label={t('Overflow items')}>
+              <TabsList
+                className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+                aria-label={t('Overflow items')}
+              >
                 {FLOW_OVERFLOW_MODE_OPTIONS.map((option) => (
                   <TabsTrigger
                     key={option.value}
                     value={option.value}
-                    className='px-2.5 text-xs'
+                    className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
                   >
                     {t(option.labelKey)}
                   </TabsTrigger>
@@ -674,22 +677,26 @@ export function FlowCharts(props: FlowChartsProps) {
         </div>
       </div>
 
-      <div className='overflow-hidden rounded-lg border'>
-        <div className='flex w-full flex-col gap-2 border-b px-3 py-2 sm:px-5 sm:py-3 lg:flex-row lg:items-center lg:justify-between'>
+      <div className='bg-card min-w-0 overflow-hidden rounded-2xl border shadow-xs'>
+        <div className='flex w-full flex-col gap-3 border-b p-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between'>
           <div className='flex min-w-0 items-center gap-2'>
             <IconBadge tone='info' size='sm'>
               <GitBranch />
             </IconBadge>
-            <div className='text-sm font-semibold'>{chartTitle}</div>
+            <h3 className='text-base font-semibold tracking-tight'>
+              {chartTitle}
+            </h3>
           </div>
           <TooltipProvider>
-            <div className='flex min-w-0 items-center gap-1 overflow-x-auto pb-1 lg:justify-end lg:pb-0'>
+            <div className='flex min-w-0 flex-wrap items-center gap-1.5 lg:justify-end'>
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <button
+                    <Button
                       type='button'
-                      className='text-muted-foreground/60 hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-md'
+                      variant='ghost'
+                      size='icon'
+                      className='text-muted-foreground hover:text-foreground'
                       aria-label={t('Show or hide flow columns')}
                     />
                   }
@@ -717,7 +724,10 @@ export function FlowCharts(props: FlowChartsProps) {
                             pressed={visible}
                             onPressedChange={() => toggleStage(stage)}
                             aria-label={t(meta.labelKey)}
-                            className={cn('shrink-0', !visible && 'opacity-50')}
+                            className={cn(
+                              'min-h-9 shrink-0',
+                              !visible && 'opacity-60'
+                            )}
                           />
                         }
                       >
@@ -732,7 +742,14 @@ export function FlowCharts(props: FlowChartsProps) {
             </div>
           </TooltipProvider>
         </div>
-        <div className='h-[560px] p-1.5 sm:h-[680px] sm:p-2 2xl:h-[760px]'>
+        <div
+          aria-busy={displayState === 'loading'}
+          className={cn(
+            'p-1.5 sm:p-2',
+            displayState === 'chart' && 'h-[560px] sm:h-[680px] 2xl:h-[760px]',
+            displayState === 'loading' && 'h-80'
+          )}
+        >
           {chartContent}
         </div>
       </div>

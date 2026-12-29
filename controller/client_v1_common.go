@@ -80,6 +80,9 @@ func ClientV1AuthMiddleware() gin.HandlerFunc {
 		c.Set("role", user.Role)
 		c.Set("group", user.Group)
 		c.Set("username", user.Username)
+		c.Set("session_id", identity.SessionID)
+		c.Set("auth_version", identity.UserAuthVersion)
+		c.Set("session_version", identity.SessionVersion)
 		c.Next()
 	}
 }

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, useLocation } from '@tanstack/react-router'
+import { useLocation } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -30,7 +30,6 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { useSidebarView } from '@/hooks/use-sidebar-view'
 import { useStatus } from '@/hooks/use-status'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
-import { getModuleAccessFromStatus } from '@/lib/nav-modules'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import { checkIsActive } from '../lib/url-utils'
@@ -140,22 +139,21 @@ export function AppHeader({
 }: AppHeaderProps) {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const canViewPricing = getModuleAccessFromStatus(status, 'pricing').enabled
   const { navGroups } = useSidebarView()
   const href = useLocation({ select: (location) => location.href })
   const breadcrumb = findActiveBreadcrumb(navGroups, href)
 
   // Prioritize dynamically generated links from backend
   const dynamicLinks = useTopNavLinks()
-  const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
+  const links = status || dynamicLinks.length ? dynamicLinks : navLinks
 
   // Notifications hook
   const notifications = useNotifications()
 
   return (
     <Header>
-      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-2'>
-        <div className='md:hidden'>
+      <div className='@container/system-brand hidden min-w-0 flex-1 items-center gap-2 min-[375px]:flex'>
+        <div className='hidden min-w-0 min-[375px]:block md:hidden'>
           <SystemBrand variant='inline' />
         </div>
         {breadcrumb ? (
@@ -163,19 +161,23 @@ export function AppHeader({
             aria-label={t('Breadcrumb')}
             className='hidden min-w-0 items-center gap-1.5 text-sm md:flex'
           >
-            <span className='text-muted-foreground truncate'>
+            <span className='text-muted-foreground hidden truncate @2xl/content:block'>
               {breadcrumb.group}
             </span>
             <ChevronRight
-              className='text-muted-foreground/50 size-3.5 shrink-0'
+              className='text-muted-foreground/70 hidden size-3.5 shrink-0 @2xl/content:block'
               aria-hidden='true'
             />
-            <span className='text-foreground truncate font-medium'>
+            <span
+              aria-current='page'
+              className='text-foreground truncate font-semibold'
+              title={breadcrumb.page}
+            >
               {breadcrumb.page}
             </span>
           </nav>
         ) : (
-          <div className='hidden md:block'>
+          <div className='hidden min-w-0 md:block'>
             <SystemBrand variant='inline' />
           </div>
         )}
@@ -186,15 +188,9 @@ export function AppHeader({
       ) : null}
 
       {rightContent ?? (
-        <div className='ms-auto flex shrink-0 items-center gap-1 sm:gap-2'>
-          {showTopNav && (
-            <div className='me-1 hidden lg:block'>
-              <TopNav links={links} />
-            </div>
-          )}
-          {showSearch && (
-            <Search className='w-8 flex-none [&>span]:hidden sm:[&>span]:inline' />
-          )}
+        <div className='ms-auto flex min-w-0 shrink-0 items-center gap-0.5 sm:gap-1'>
+          {showTopNav && links.length > 0 && <TopNav links={links} />}
+          {showSearch && <Search className='@3xl/content:me-1' />}
           {showNotifications && (
             <CatalogNotifications
               open={notifications.popoverOpen}
@@ -210,19 +206,8 @@ export function AppHeader({
           {showCustomerService && <CustomerServiceButton />}
           <LanguageSwitcher />
           {showConfigDrawer && <ConfigDrawer />}
-          {canViewPricing && showProfileDropdown ? (
-            <div className='border-border/80 bg-secondary/75 hidden items-center gap-2 rounded-full border py-1 pr-1.5 pl-3 sm:flex'>
-              <Link
-                to='/pricing'
-                className='text-foreground hover:text-foreground/80 text-xs font-medium transition-colors'
-              >
-                {t('Model Square')}
-              </Link>
-              <ProfileDropdown />
-            </div>
-          ) : null}
           {showProfileDropdown && (
-            <div className={canViewPricing ? 'sm:hidden' : undefined}>
+            <div className='ms-1 flex h-9 items-center sm:ms-2 sm:border-s sm:ps-3'>
               <ProfileDropdown />
             </div>
           )}

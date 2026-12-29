@@ -19,7 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 import type { Row, Table as TanstackTable } from '@tanstack/react-table'
 import * as React from 'react'
 
-import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableRow,
+  TableViewport,
+} from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
 import {
@@ -49,10 +55,7 @@ export { DataTableRowActionMenu } from './row-action-menu'
 
 export function DataTableView<TData>(props: DataTableViewProps<TData>) {
   const rows = props.rows ?? props.table.getRowModel().rows
-  const colSpan = React.useMemo(
-    () => props.table.getVisibleLeafColumns().length,
-    [props.table]
-  )
+  const colSpan = props.table.getVisibleLeafColumns().length
   const columnClassName = useResolvedColumnClassName(
     props.table,
     props.getColumnClassName,
@@ -62,7 +65,7 @@ export function DataTableView<TData>(props: DataTableViewProps<TData>) {
   return (
     <div
       className={cn(
-        'border-border/50 bg-card/35 overflow-hidden rounded-2xl border',
+        'border-border bg-card min-w-0 overflow-hidden rounded-xl border',
         props.containerClassName
       )}
       {...props.containerProps}
@@ -136,9 +139,9 @@ function SplitHeaderTableView<TData>({
         props.tableContainerClassName
       )}
     >
-      <div
+      <TableViewport
         className={cn(
-          'min-h-0 flex-1 overflow-auto',
+          'min-h-0 min-w-0 flex-1 overflow-auto',
           '**:data-[slot=table-header]:[--table-header-bg:var(--table-header)]',
           '**:data-[slot=table-header]:bg-(--table-header-bg)',
           props.splitHeaderScrollClassName,
@@ -160,7 +163,7 @@ function SplitHeaderTableView<TData>({
           />
           {renderTableBody(props, rows, colSpan, getColumnClassName)}
         </Table>
-      </div>
+      </TableViewport>
     </div>
   )
 }

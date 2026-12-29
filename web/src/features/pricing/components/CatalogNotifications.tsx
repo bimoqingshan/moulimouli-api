@@ -24,6 +24,7 @@ import {
   NotificationPopover,
   type NotificationPopoverProps,
 } from '@/components/notification-popover'
+import { getAnnouncementKey, getNoticeKey } from '@/hooks/use-notifications'
 import { useStatus } from '@/hooks/use-status'
 import { parseHeaderNavModulesFromStatus } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -84,7 +85,6 @@ export function AccountNotifications(
   const reminderAccount = props.reminderAccount ?? props.account
   const reminder = useNotificationStore((s) => s.reminders[reminderAccount])
   const dismissReminder = useNotificationStore((s) => s.dismissReminder)
-  const readNotice = useNotificationStore((s) => s.markNoticeRead)
   const lastRead = useNotificationStore(
     (s) => s.lastCatalogUpdate[props.account]
   )
@@ -98,8 +98,16 @@ export function AccountNotifications(
     retry: false,
   })
   const scheduled = props.campaignOpen ? props.automatic : []
-  const latest =
-    props.catalogEnabled !== false ? updates.data?.changes[0]?.id : undefined
+  const changes =
+    props.catalogEnabled === false ? [] : (updates.data?.changes ?? [])
+  const latest = changes[0]?.id
+  const previous = changes.findIndex((change) => change.id === lastRead)
+  const unreadUpdates = previous < 0 ? changes.length : previous
+  const keys = props.announcements.map(getAnnouncementKey)
+  if (props.notice) keys.push(getNoticeKey(props.notice))
+  const newMessage =
+    props.unreadCount > 0 &&
+    keys.some((key) => !reminder?.promptedKeys?.includes(key))
   const today = new Date().toDateString()
   const loginReminder =
     props.loginStartedAt !== undefined &&
@@ -108,26 +116,25 @@ export function AccountNotifications(
   const autoOpen =
     reminder?.mutedOn !== today &&
     !props.loading &&
-    Boolean(
-      props.campaignOpen ||
-      (latest && latest !== lastRead) ||
-        props.unreadCount > 0 ||
-        loginReminder
-    )
+    Boolean(props.campaignOpen || unreadUpdates || newMessage || loginReminder)
   const open = manual || props.open || autoOpen
 
-  function close(muteToday = false) {
+  function close(muteToday: boolean, viewedKeys: ReadonlySet<string>) {
     if (props.campaignOpen) props.closeCampaigns?.()
     if (latest) read(props.account, latest)
-    if (props.notice) readNotice(props.notice)
-    if (props.announcements.length) props.onTabChange('announcements')
-    if (muteToday || latest || props.notice || props.announcements.length) {
-      dismissReminder(
-        reminderAccount,
-        props.loginStartedAt,
-        muteToday ? today : undefined
-      )
-    }
+    // The overview shows one announcement alongside model changes. Dismissing the
+    // prompt must not silently clear items that were only available on another tab.
+    const readKeys = keys.filter(
+      (key) => viewedKeys.has(key) || reminder?.readKeys?.includes(key)
+    )
+    dismissReminder(reminderAccount, {
+      ...(muteToday && { mutedOn: today }),
+      ...(!props.loading && {
+        loginStartedAt: props.loginStartedAt,
+        promptedKeys: keys,
+        readKeys,
+      }),
+    })
     if (props.open) props.onOpenChange(false)
     setManual(false)
   }
@@ -135,7 +142,7 @@ export function AccountNotifications(
   return (
     <>
       <NotificationBell
-        unreadCount={props.unreadCount}
+        unreadCount={props.unreadCount + unreadUpdates}
         className={props.className}
         aria-haspopup='dialog'
         aria-expanded={open}
@@ -151,13 +158,14 @@ export function AccountNotifications(
           <CatalogDialog
             account={props.account}
             updates={updates.data}
+            loadingUpdates={updates.isLoading}
+            onRetry={updates.isError ? () => void updates.refetch() : undefined}
             catalogEnabled={props.catalogEnabled ?? true}
             notifications={{
               ...props,
               campaigns: manual || props.open ? props.campaigns : scheduled,
             }}
-            onClose={() => close()}
-            onMuteToday={() => close(true)}
+            onClose={close}
           />
         </Suspense>
       )}

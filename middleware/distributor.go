@@ -110,6 +110,9 @@ func Distribute() func(c *gin.Context) {
 								Strategy: playgroundRequest.RoutingStrategy,
 							})
 						}
+						if !routeFamilyRequest(c, modelRequest) {
+							return
+						}
 					}
 				}
 			}

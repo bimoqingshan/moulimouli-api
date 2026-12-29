@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
@@ -371,17 +372,1247 @@ type probePricesResult struct {
 	Errors         []string                              `json:"errors,omitempty"`
 }
 
+type newAPIStructuredPriceTier struct {
+	Label   string  `json:"label"`
+	TierKey string  `json:"tier_key"`
+	Unit    string  `json:"unit"`
+	Request float64 `json:"request"`
+	Input   float64 `json:"input"`
+	Output  float64 `json:"output"`
+	Cache   float64 `json:"cache"`
+	Image   float64 `json:"image"`
+}
+
+type newAPIStructuredPrice struct {
+	Currency string                      `json:"currency"`
+	Unit     string                      `json:"unit"`
+	Request  float64                     `json:"request"`
+	Input    float64                     `json:"input"`
+	Output   float64                     `json:"output"`
+	Cache    float64                     `json:"cache"`
+	Image    float64                     `json:"image"`
+	Tiers    []newAPIStructuredPriceTier `json:"tiers"`
+}
+
 type newAPIPricingItem struct {
-	ModelName        string   `json:"model_name"`
-	QuotaType        int      `json:"quota_type"`
-	ModelRatio       float64  `json:"model_ratio"`
-	CompletionRatio  float64  `json:"completion_ratio"`
-	CacheRatio       float64  `json:"cache_ratio"`
-	CreateCacheRatio float64  `json:"create_cache_ratio"`
-	ModelPrice       float64  `json:"model_price"`
-	BillingMode      string   `json:"billing_mode"`
-	BillingExpr      string   `json:"billing_expr"`
-	EnableGroups     []string `json:"enable_groups"`
+	ModelName        string                 `json:"model_name"`
+	QuotaType        int                    `json:"quota_type"`
+	ModelRatio       float64                `json:"model_ratio"`
+	CompletionRatio  float64                `json:"completion_ratio"`
+	CacheRatio       float64                `json:"cache_ratio"`
+	CreateCacheRatio float64                `json:"create_cache_ratio"`
+	ModelPrice       float64                `json:"model_price"`
+	BillingMode      string                 `json:"billing_mode"`
+	BillingUnit      string                 `json:"billing_unit"`
+	BillingExpr      string                 `json:"billing_expr"`
+	EnableGroups     []string               `json:"enable_groups"`
+	Price            *newAPIStructuredPrice `json:"price"`
+}
+
+var (
+	marketplaceResSimpleRe    = regexp.MustCompile(`lower\(u\("resolution"\)\)\s*==\s*"([^"]+)"\s*\?\s*tier\("[^"]+",\s*(?:\(u\("input_video_seconds"\)\s*\+\s*u\("seconds"\)\)\s*\*\s*|u\("seconds"\)\s*\*\s*)?([0-9]+(?:\.[0-9]+)?)\)`)
+	marketplaceResFallbackRe  = regexp.MustCompile(`:\s*tier\("(?:[^"/]+/)?([0-9a-zA-Z]+)"[^,]*,\s*(?:\(u\("input_video_seconds"\)\s*\+\s*u\("seconds"\)\)\s*\*\s*|u\("seconds"\)\s*\*\s*)?([0-9]+(?:\.[0-9]+)?)\)?\s*$`)
+	marketplaceResRefRe       = regexp.MustCompile(`lower\(u\("resolution"\)\)\s*==\s*"([^"]+)"\s*&&\s*u\("video_count"\)\s*(==\s*0|>\s*0)\s*\?\s*tier\("[^"]+",\s*([0-9]+(?:\.[0-9]+)?)\)`)
+	marketplaceSizePairRe     = regexp.MustCompile(`param\("size"\)\s*==\s*"([^"]+)"\s*\?\s*tier\("[^"]+",\s*([0-9]+(?:\.[0-9]+)?)\)`)
+	marketplaceAudioDubRe     = regexp.MustCompile(`u\("video_count"\)\s*>\s*0\s*\?\s*tier\("[^"]+",[^*]+\*\s*([0-9]+(?:\.[0-9]+)?)\)\s*:\s*tier\("[^"]+",[^*]+\*\s*([0-9]+(?:\.[0-9]+)?)\)`)
+	marketplaceAudioModeRe    = regexp.MustCompile(`u\("mode"\)\s*==\s*"([^"]+)"\s*\?\s*tier\("[^"]+",[^*]+\*\s*([0-9]+(?:\.[0-9]+)?)\)`)
+	marketplaceTrailingMultRe = regexp.MustCompile(`\*\s*([0-9]+(?:\.[0-9]+)?)\s*\)?\s*$`)
+	marketplaceStepDurRe      = regexp.MustCompile(`u\("seconds"\)\s*==\s*([0-9]+)\s*\?\s*tier\("[^"]+",\s*([0-9]+(?:\.[0-9]+)?)\)`)
+	marketplaceSingleTierRe   = regexp.MustCompile(`^\s*tier\("([^"]+)",\s*(?:u\("seconds"\)\s*\*\s*)?([0-9]+(?:\.[0-9]+)?)\)\s*$`)
+)
+
+func parseMarketplaceResMap(expr string) map[string]float64 {
+	out := map[string]float64{}
+	for _, m := range marketplaceResSimpleRe.FindAllStringSubmatch(expr, -1) {
+		if val, err := strconv.ParseFloat(m[2], 64); err == nil && val >= 0 {
+			out[strings.ToLower(strings.TrimSpace(m[1]))] = val
+		}
+	}
+	if m := marketplaceResFallbackRe.FindStringSubmatch(expr); len(m) == 3 {
+		key := strings.ToLower(strings.TrimSpace(m[1]))
+		switch key {
+		case "480p", "720p", "768p", "1080p", "2k", "4k":
+			if _, exists := out[key]; !exists {
+				if val, err := strconv.ParseFloat(m[2], 64); err == nil && val >= 0 {
+					out[key] = val
+				}
+			}
+		}
+	}
+	return out
+}
+
+func formatMarketplaceResChain(rmap map[string]float64, order []string, valueFn func(price float64) string) string {
+	var present []string
+	for _, r := range order {
+		if _, ok := rmap[r]; ok {
+			present = append(present, r)
+		}
+	}
+	if len(present) == 0 {
+		return ""
+	}
+	if len(present) == 1 {
+		r := present[0]
+		return fmt.Sprintf(`tier("%s", %s)`, r, valueFn(rmap[r]))
+	}
+	parts := make([]string, 0, len(present))
+	for i, r := range present {
+		if i == len(present)-1 {
+			parts = append(parts, fmt.Sprintf(`tier("%s", %s)`, r, valueFn(rmap[r])))
+		} else {
+			parts = append(parts, fmt.Sprintf(`u("resolution") == "%s" ? tier("%s", %s)`, r, r, valueFn(rmap[r])))
+		}
+	}
+	return strings.Join(parts, " : ")
+}
+
+func formatMarketplaceResRefChain(expr string, valueFn func(price float64) string) string {
+	type resRefKey struct {
+		res string
+		ref bool
+	}
+	rr := map[resRefKey]float64{}
+	for _, m := range marketplaceResRefRe.FindAllStringSubmatch(expr, -1) {
+		val, err := strconv.ParseFloat(m[3], 64)
+		if err != nil || val < 0 {
+			continue
+		}
+		isRef := strings.HasPrefix(strings.TrimSpace(m[2]), ">")
+		rr[resRefKey{res: strings.ToLower(strings.TrimSpace(m[1])), ref: isRef}] = val
+	}
+	if len(rr) == 0 {
+		return ""
+	}
+	var order []string
+	for _, r := range []string{"4k", "1080p", "480p", "720p"} {
+		_, hasNo := rr[resRefKey{r, false}]
+		_, hasYes := rr[resRefKey{r, true}]
+		if hasNo || hasYes {
+			order = append(order, r)
+		}
+	}
+	if len(order) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(order)*2)
+	for i, r := range order {
+		noVal, hasNo := rr[resRefKey{r, false}]
+		yesVal, hasYes := rr[resRefKey{r, true}]
+		if !hasNo {
+			noVal = yesVal
+		}
+		if i == len(order)-1 {
+			if hasYes {
+				parts = append(parts, fmt.Sprintf(`u("reference_video") == "yes" ? tier("%s_ref", %s)`, r, valueFn(yesVal)))
+			}
+			parts = append(parts, fmt.Sprintf(`tier("%s", %s)`, r, valueFn(noVal)))
+		} else {
+			if hasYes {
+				parts = append(parts, fmt.Sprintf(`u("resolution") == "%s" && u("reference_video") == "yes" ? tier("%s_ref", %s)`, r, r, valueFn(yesVal)))
+			}
+			parts = append(parts, fmt.Sprintf(`u("resolution") == "%s" ? tier("%s", %s)`, r, r, valueFn(noVal)))
+		}
+	}
+	return strings.Join(parts, " : ")
+}
+
+func convertMarketplaceItemToTaskExpr(item newAPIPricingItem, schema map[string]jsplugin.UsageFieldSchema) string {
+	bm := strings.ToLower(strings.TrimSpace(item.BillingMode))
+	expr := strings.TrimSpace(item.BillingExpr)
+	_, hasSeconds := schema["seconds"]
+	_, hasRefSeconds := schema["reference_seconds"]
+	_, hasRefVideo := schema["reference_video"]
+	_, hasTokens := schema["tokens"]
+	_, hasCount := schema["count"]
+	_, hasImgCount := schema["image_count"]
+	_, hasVideoInput := schema["video_input"]
+	_, hasMode := schema["mode"]
+
+	// 1. Flat per-second / per-output-second
+	if (bm == "per_second" || bm == "per_output_second") && item.ModelPrice > 0 && hasSeconds {
+		return fmt.Sprintf(`tier("seconds", u("seconds") * %s)`, formatPriceNumber(item.ModelPrice))
+	}
+	// 2. Flat per-request (or quota_type=1 without billing_expr)
+	if (bm == "per_request" || (item.QuotaType == 1 && expr == "")) && item.ModelPrice > 0 {
+		if hasCount {
+			return fmt.Sprintf(`tier("request", u("count") * %s)`, formatPriceNumber(item.ModelPrice))
+		}
+		if hasImgCount {
+			return fmt.Sprintf(`tier("image", u("image_count") * %s)`, formatPriceNumber(item.ModelPrice))
+		}
+	}
+	if expr == "" {
+		return ""
+	}
+	// 3. Token-billed video: completion_tokens + video_count
+	if strings.Contains(expr, `u("completion_tokens")`) && hasTokens && hasRefVideo {
+		return formatMarketplaceResRefChain(expr, func(p float64) string {
+			return fmt.Sprintf(`u("tokens") * %s / 1000000`, formatPriceNumber(p))
+		})
+	}
+	// 4. Video ref + output_video_seconds
+	if strings.Contains(expr, `u("output_video_seconds")`) && hasSeconds && hasRefVideo {
+		return formatMarketplaceResRefChain(expr, func(p float64) string {
+			return fmt.Sprintf(`u("seconds") * %s`, formatPriceNumber(p))
+		})
+	}
+	// 5. Total seconds: input_video_seconds + seconds
+	if strings.Contains(expr, `u("input_video_seconds")`) && hasSeconds {
+		rmap := parseMarketplaceResMap(expr)
+		if hasRefSeconds {
+			return formatMarketplaceResChain(rmap, []string{"480p", "720p", "768p", "1080p", "2k", "4k"}, func(p float64) string {
+				s := formatPriceNumber(p)
+				return fmt.Sprintf(`u("seconds") * %s + u("reference_seconds") * %s`, s, s)
+			})
+		}
+		return formatMarketplaceResChain(rmap, []string{"480p", "720p", "768p", "1080p", "2k", "4k"}, func(p float64) string {
+			return fmt.Sprintf(`u("seconds") * %s`, formatPriceNumber(p))
+		})
+	}
+	// 6. Image size matrix: param("size")
+	if strings.Contains(expr, `param("size")`) && hasImgCount {
+		pairs := marketplaceSizePairRe.FindAllStringSubmatch(expr, -1)
+		if len(pairs) > 0 {
+			tierMap := map[string]float64{}
+			allTiers := true
+			priceSet := map[float64]bool{}
+			for _, m := range pairs {
+				val, err := strconv.ParseFloat(m[2], 64)
+				if err != nil || val < 0 {
+					continue
+				}
+				sz := strings.ToLower(strings.TrimSpace(m[1]))
+				priceSet[val] = true
+				switch sz {
+				case "1k", "2k", "4k", "8k":
+					tierMap[sz] = val
+				default:
+					allTiers = false
+				}
+			}
+			if allTiers && len(tierMap) > 0 {
+				return formatMarketplaceResChain(tierMap, []string{"1k", "2k", "4k", "8k"}, func(p float64) string {
+					return fmt.Sprintf(`u("image_count") * %s`, formatPriceNumber(p))
+				})
+			}
+			prices := make([]float64, 0, len(priceSet))
+			for p := range priceSet {
+				prices = append(prices, p)
+			}
+			slices.Sort(prices)
+			switch len(prices) {
+			case 1:
+				return fmt.Sprintf(`tier("image", u("image_count") * %s)`, formatPriceNumber(prices[0]))
+			case 2:
+				return fmt.Sprintf(`u("resolution") == "1k" ? tier("1k", u("image_count") * %s) : tier("2k", u("image_count") * %s)`,
+					formatPriceNumber(prices[0]), formatPriceNumber(prices[1]))
+			default:
+				return fmt.Sprintf(`u("resolution") == "4k" ? tier("4k", u("image_count") * %s) : u("resolution") == "2k" ? tier("2k", u("image_count") * %s) : tier("1k", u("image_count") * %s)`,
+					formatPriceNumber(prices[len(prices)-1]), formatPriceNumber(prices[1]), formatPriceNumber(prices[0]))
+			}
+		}
+	}
+	// 7. Audio dubbing vs generation: u("video_count") > 0 + u("seconds")
+	if strings.Contains(expr, `u("video_count") > 0`) && hasSeconds && hasVideoInput {
+		if m := marketplaceAudioDubRe.FindStringSubmatch(expr); len(m) == 3 {
+			dubRate, err1 := strconv.ParseFloat(m[1], 64)
+			genRate, err2 := strconv.ParseFloat(m[2], 64)
+			if err1 == nil && err2 == nil {
+				return fmt.Sprintf(`u("video_input") == "yes" ? tier("video_dubbing", u("seconds") * %s) : tier("audio_generation", u("seconds") * %s)`,
+					formatPriceNumber(dubRate), formatPriceNumber(genRate))
+			}
+		}
+	}
+	// 8. Audio mode / prompt_chars
+	if (strings.Contains(expr, `u("mode")`) || strings.Contains(expr, `u("prompt_chars")`)) && hasCount {
+		if strings.Contains(expr, `u("mode")`) && hasMode {
+			modeMatches := marketplaceAudioModeRe.FindAllStringSubmatch(expr, -1)
+			fallback := 0.0
+			if fm := marketplaceTrailingMultRe.FindStringSubmatch(expr); len(fm) == 2 {
+				fallback, _ = strconv.ParseFloat(fm[1], 64)
+			}
+			if len(modeMatches) > 0 && fallback > 0 {
+				var parts []string
+				for _, m := range modeMatches {
+					val, err := strconv.ParseFloat(m[2], 64)
+					if err != nil {
+						continue
+					}
+					mode := strings.TrimSpace(m[1])
+					parts = append(parts, fmt.Sprintf(`u("mode") == "%s" ? tier("%s", u("count") * %s)`, mode, mode, formatPriceNumber(val)))
+				}
+				parts = append(parts, fmt.Sprintf(`tier("audio_generation", u("count") * %s)`, formatPriceNumber(fallback)))
+				return strings.Join(parts, " : ")
+			}
+		}
+		if fm := marketplaceTrailingMultRe.FindStringSubmatch(expr); len(fm) == 2 {
+			if val, err := strconv.ParseFloat(fm[1], 64); err == nil && val > 0 {
+				return fmt.Sprintf(`tier("audio_generation", u("count") * %s)`, formatPriceNumber(val))
+			}
+		}
+	}
+	// 9. Fixed-duration step video: u("seconds") == N ? tier(..., total)
+	if hasSeconds && strings.Contains(expr, `u("seconds") ==`) {
+		steps := marketplaceStepDurRe.FindAllStringSubmatch(expr, -1)
+		if len(steps) > 0 {
+			type durStep struct {
+				dur  int
+				rate float64
+			}
+			parsed := make([]durStep, 0, len(steps))
+			for _, m := range steps {
+				dur, err1 := strconv.Atoi(m[1])
+				total, err2 := strconv.ParseFloat(m[2], 64)
+				if err1 == nil && err2 == nil && dur > 0 && total >= 0 {
+					parsed = append(parsed, durStep{dur: dur, rate: total / float64(dur)})
+				}
+			}
+			if len(parsed) > 0 {
+				sort.Slice(parsed, func(i, j int) bool { return parsed[i].dur < parsed[j].dur })
+				parts := make([]string, 0, len(parsed))
+				for i, st := range parsed {
+					if i == len(parsed)-1 {
+						parts = append(parts, fmt.Sprintf(`tier("%ds", u("seconds") * %s)`, st.dur, formatPriceNumber(st.rate)))
+					} else {
+						parts = append(parts, fmt.Sprintf(`u("seconds") <= %d ? tier("%ds", u("seconds") * %s)`, st.dur, st.dur, formatPriceNumber(st.rate)))
+					}
+				}
+				return strings.Join(parts, " : ")
+			}
+		}
+	}
+	// 10. Single-tier literal: tier("label", price) or tier("label", u("seconds") * price)
+	if m := marketplaceSingleTierRe.FindStringSubmatch(expr); len(m) == 3 {
+		label := strings.TrimSpace(m[1])
+		if val, err := strconv.ParseFloat(m[2], 64); err == nil && val >= 0 {
+			if hasCount && (strings.Contains(label, "request") || !strings.Contains(expr, `u("seconds")`)) {
+				return fmt.Sprintf(`tier("request", u("count") * %s)`, formatPriceNumber(val))
+			}
+			if hasSeconds {
+				return fmt.Sprintf(`tier("%s", u("seconds") * %s)`, label, formatPriceNumber(val))
+			}
+		}
+	}
+	// 11. Resolution-tiered per-request (e.g. tier("request/480p", 1.8)) or per-second
+	if strings.Contains(expr, `lower(u("resolution"))`) {
+		rmap := parseMarketplaceResMap(expr)
+		if hasCount && strings.Contains(expr, `tier("request/`) {
+			return formatMarketplaceResChain(rmap, []string{"480p", "720p", "768p", "1080p", "2k", "4k"}, func(p float64) string {
+				return fmt.Sprintf(`u("count") * %s`, formatPriceNumber(p))
+			})
+		}
+		if hasSeconds {
+			return formatMarketplaceResChain(rmap, []string{"480p", "720p", "768p", "1080p", "2k", "4k"}, func(p float64) string {
+				return fmt.Sprintf(`u("seconds") * %s`, formatPriceNumber(p))
+			})
+		}
+	}
+	// 12. Generic fallback
+	return normalizeTaskUsageExprForSchema(expr, schema)
+}
+
+func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
+	if channel == nil || channel.Type != constant.ChannelTypeTaskPlugin {
+		return nil, false, nil
+	}
+	endpoint := pricingAPIRootURL(baseURL) + "/api/marketplace"
+	headers := http.Header{}
+	if strings.TrimSpace(channel.Key) != "" {
+		headers.Set("Authorization", "Bearer "+strings.TrimSpace(channel.Key))
+	}
+	status, body, err := doChannelMaintenanceHTTP(ctx, channel, http.MethodGet, endpoint, headers, nil)
+	if err != nil || status != http.StatusOK {
+		return nil, false, err
+	}
+	var payload struct {
+		Data       []newAPIPricingItem `json:"data"`
+		GroupRatio map[string]float64  `json:"group_ratio"`
+	}
+	if err := common.Unmarshal(body, &payload); err != nil || len(payload.Data) == 0 {
+		return nil, false, nil
+	}
+	plugin, ok := service.PluginOfChannel(channel)
+	if !ok || plugin == nil {
+		return nil, false, errors.New("task plugin is not loaded for this channel")
+	}
+	defaultGroupRatio := 1.0
+	if r, ok := payload.GroupRatio["default"]; ok && r > 0 && !math.IsNaN(r) && !math.IsInf(r, 0) {
+		defaultGroupRatio = r
+	}
+	modelMapping := ""
+	if channel.ModelMapping != nil {
+		modelMapping = *channel.ModelMapping
+	}
+	itemsByModel := make(map[string]newAPIPricingItem, len(payload.Data))
+	itemsByLower := make(map[string]newAPIPricingItem, len(payload.Data))
+	for _, item := range payload.Data {
+		name := strings.TrimSpace(item.ModelName)
+		if name == "" {
+			continue
+		}
+		itemsByModel[name] = item
+		itemsByLower[strings.ToLower(name)] = item
+	}
+	now := common.GetTimestamp()
+	matched := map[string]dto.ChannelProbedCostPrice{}
+	for _, modelName := range channel.GetModels() {
+		target := resolveMappedModelName(modelName, modelMapping)
+		item, found := itemsByModel[target]
+		if !found {
+			item, found = itemsByModel[modelName]
+		}
+		if !found {
+			item, found = itemsByLower[strings.ToLower(target)]
+		}
+		if !found {
+			item, found = itemsByLower[strings.ToLower(modelName)]
+		}
+		if !found {
+			continue
+		}
+		schema, _ := plugin.Meta.UsageForModel(modelName)
+		if len(schema) == 0 && target != modelName {
+			schema, _ = plugin.Meta.UsageForModel(target)
+		}
+		expr := convertMarketplaceItemToTaskExpr(item, schema)
+		if expr == "" {
+			continue
+		}
+		if defaultGroupRatio != 1.0 {
+			expr = scaleBillingExpr(expr, defaultGroupRatio)
+		}
+		if billing_setting.SmokeTestTaskExpr(expr, schema) == nil {
+			matched[modelName] = dto.ChannelProbedCostPrice{
+				BillingExpr: expr,
+				Source:      "api_marketplace",
+				UpdatedAt:   now,
+			}
+		}
+	}
+	if len(matched) == 0 {
+		return nil, false, nil
+	}
+	return matched, true, nil
+}
+
+type tkeAPIMarketplaceItem struct {
+	ModelID               string  `json:"model_id"`
+	Name                  string  `json:"name"`
+	GlobalDiscount        float64 `json:"global_discount"`
+	GlobalDiscountEnabled int     `json:"global_discount_enabled"`
+	Billing               struct {
+		BillingType             string  `json:"billing_type"`
+		BillingRule             string  `json:"billing_rule"`
+		PromptRate              float64 `json:"prompt_rate"`
+		CompletionRate          float64 `json:"completion_rate"`
+		CachedRate              float64 `json:"cached_rate"`
+		ClaudeCacheReadRate     float64 `json:"claude_cache_read_rate"`
+		ClaudeCacheCreationRate float64 `json:"claude_cache_creation_rate"`
+		DurationRate            float64 `json:"duration_rate"`
+		FixedRate               float64 `json:"fixed_rate"`
+		PricingTiers            string  `json:"pricing_tiers"`
+		ExtendedConfig          string  `json:"extended_config"`
+	} `json:"billing"`
+}
+
+type tkeAPIPricingTier struct {
+	Enabled         *bool   `json:"enabled"`
+	Resolution      string  `json:"resolution"`
+	MaxPixelsWan    float64 `json:"max_pixels_wan"`
+	MaxPromptTokens float64 `json:"max_prompt_tokens"`
+	Rate            float64 `json:"rate"`
+	InputRate       float64 `json:"input_rate"`
+	RateNoRef       float64 `json:"rate_no_ref"`
+	RateRef         float64 `json:"rate_ref"`
+	InputRateRef    float64 `json:"input_rate_ref"`
+	PromptRate      float64 `json:"prompt_rate"`
+	CompletionRate  float64 `json:"completion_rate"`
+	CachedRate      float64 `json:"cached_rate"`
+	CacheWriteRate  float64 `json:"cache_write_rate"`
+}
+
+type tkeAPIExtendedConfig struct {
+	DurationUnit    string                        `json:"duration_unit"`
+	PriceTable      map[string]float64            `json:"price_table"`
+	ResolutionRates map[string]map[string]float64 `json:"resolution_rates"`
+}
+
+func tkeAPICNYToUSDFactor(settings dto.ChannelOtherSettings) float64 {
+	siteRate := operation_setting.USDExchangeRate
+	if siteRate <= 0 || math.IsNaN(siteRate) || math.IsInf(siteRate, 0) {
+		siteRate = 7.0
+	}
+	if settings.UpstreamUnitCostCNY != nil && *settings.UpstreamUnitCostCNY > 0 &&
+		!math.IsNaN(*settings.UpstreamUnitCostCNY) && !math.IsInf(*settings.UpstreamUnitCostCNY, 0) {
+		return *settings.UpstreamUnitCostCNY / siteRate
+	}
+	return 1.0 / siteRate
+}
+
+func tkeAPIFormatPrice(cny, mult float64) string {
+	return formatPriceNumber(roundPrice6(cny * mult))
+}
+
+func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schema map[string]jsplugin.UsageFieldSchema) string {
+	b := item.Billing
+	var ext tkeAPIExtendedConfig
+	if strings.TrimSpace(b.ExtendedConfig) != "" {
+		_ = common.UnmarshalJsonStr(b.ExtendedConfig, &ext)
+	}
+	var rawTiers []tkeAPIPricingTier
+	if strings.TrimSpace(b.PricingTiers) != "" {
+		_ = common.UnmarshalJsonStr(b.PricingTiers, &rawTiers)
+	}
+	enabledTiers := make([]tkeAPIPricingTier, 0, len(rawTiers))
+	for _, t := range rawTiers {
+		if t.Enabled != nil && !*t.Enabled {
+			continue
+		}
+		enabledTiers = append(enabledTiers, t)
+	}
+
+	resOrder := []string{"4k", "2k", "1080p", "768p", "720p", "480p"}
+	normResMap := func(src map[string]map[string]float64) map[string]map[string]float64 {
+		out := map[string]map[string]float64{}
+		for k, v := range src {
+			out[strings.ToLower(strings.TrimSpace(k))] = v
+		}
+		return out
+	}
+
+	switch b.BillingType + ":" + b.BillingRule {
+	case "tokens:seedance2.0":
+		rates := normResMap(ext.ResolutionRates)
+		if len(rates) == 0 {
+			return ""
+		}
+		parts := make([]string, 0, 8)
+		defaultRes := "720p"
+		if _, ok := rates[defaultRes]; !ok {
+			for _, r := range resOrder {
+				if _, exists := rates[r]; exists {
+					defaultRes = r
+					break
+				}
+			}
+		}
+		for _, r := range []string{"4k", "1080p", "480p"} {
+			if r == defaultRes {
+				continue
+			}
+			rv, ok := rates[r]
+			if !ok {
+				continue
+			}
+			if wv := rv["with_video"]; wv > 0 {
+				parts = append(parts, fmt.Sprintf(`u("resolution") == %q && u("video_input") == "video" ? tier("%s_v2v", u("tokens") * %s / 1000000)`, r, r, tkeAPIFormatPrice(wv, mult)))
+			}
+			if wo := rv["without_video"]; wo > 0 {
+				parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("tokens") * %s / 1000000)`, r, r, tkeAPIFormatPrice(wo, mult)))
+			}
+		}
+		base := rates[defaultRes]
+		if wv := base["with_video"]; wv > 0 {
+			parts = append(parts, fmt.Sprintf(`u("video_input") == "video" ? tier("base_v2v", u("tokens") * %s / 1000000)`, tkeAPIFormatPrice(wv, mult)))
+		}
+		if wo := base["without_video"]; wo > 0 {
+			parts = append(parts, fmt.Sprintf(`tier("base", u("tokens") * %s / 1000000)`, tkeAPIFormatPrice(wo, mult)))
+		}
+		return strings.Join(parts, " : ")
+
+	case "duration:video_res_ref", "duration:kling4_video":
+		rates := normResMap(ext.ResolutionRates)
+		if len(rates) == 0 {
+			return ""
+		}
+		defaultRes := "720p"
+		if _, ok := rates[defaultRes]; !ok {
+			for _, r := range resOrder {
+				if _, exists := rates[r]; exists {
+					defaultRes = r
+					break
+				}
+			}
+		}
+		parts := make([]string, 0, 8)
+		for _, r := range []string{"4k", "2k", "1080p", "480p"} {
+			if r == defaultRes {
+				continue
+			}
+			rv, ok := rates[r]
+			if !ok {
+				continue
+			}
+			if wi := rv["with_input"]; wi > 0 {
+				parts = append(parts, fmt.Sprintf(`u("resolution") == %q && u("video_input") == "video" ? tier("%s_v2v", u("seconds") * %s)`, r, r, tkeAPIFormatPrice(wi, mult)))
+			}
+			if ni := rv["no_input"]; ni > 0 {
+				parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("seconds") * %s)`, r, r, tkeAPIFormatPrice(ni, mult)))
+			}
+		}
+		base := rates[defaultRes]
+		if wi := base["with_input"]; wi > 0 {
+			parts = append(parts, fmt.Sprintf(`u("video_input") == "video" ? tier("%s_v2v", u("seconds") * %s)`, defaultRes, tkeAPIFormatPrice(wi, mult)))
+		}
+		if ni := base["no_input"]; ni > 0 {
+			parts = append(parts, fmt.Sprintf(`tier("%s", u("seconds") * %s)`, defaultRes, tkeAPIFormatPrice(ni, mult)))
+		}
+		return strings.Join(parts, " : ")
+
+	case "duration:video_seconds_io":
+		byRes := map[string]tkeAPIPricingTier{}
+		for _, t := range enabledTiers {
+			r := strings.ToLower(strings.TrimSpace(t.Resolution))
+			if r != "" && t.Rate > 0 {
+				byRes[r] = t
+			}
+		}
+		if len(byRes) == 0 {
+			return ""
+		}
+		defaultRes := "720p"
+		if _, ok := byRes[defaultRes]; !ok {
+			for _, r := range resOrder {
+				if _, exists := byRes[r]; exists {
+					defaultRes = r
+					break
+				}
+			}
+		}
+		tierExpr := func(label string, t tkeAPIPricingTier) string {
+			inRate := t.InputRate
+			if inRate <= 0 || inRate == t.Rate {
+				return fmt.Sprintf(`tier(%q, (u("seconds") + u("reference_seconds")) * %s)`, label, tkeAPIFormatPrice(t.Rate, mult))
+			}
+			return fmt.Sprintf(`tier(%q, u("seconds") * %s + u("reference_seconds") * %s)`, label, tkeAPIFormatPrice(t.Rate, mult), tkeAPIFormatPrice(inRate, mult))
+		}
+		parts := make([]string, 0, len(byRes))
+		for _, r := range resOrder {
+			if r == defaultRes {
+				continue
+			}
+			t, ok := byRes[r]
+			if !ok {
+				continue
+			}
+			parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? %s`, r, tierExpr(r, t)))
+		}
+		parts = append(parts, tierExpr("base", byRes[defaultRes]))
+		return strings.Join(parts, " : ")
+
+	case "duration:video_seconds_ref":
+		byRes := map[string]tkeAPIPricingTier{}
+		for _, t := range enabledTiers {
+			r := strings.ToLower(strings.TrimSpace(t.Resolution))
+			if r != "" && (t.RateNoRef > 0 || t.Rate > 0) {
+				byRes[r] = t
+			}
+		}
+		if len(byRes) == 0 {
+			return ""
+		}
+		defaultRes := "720p"
+		if _, ok := byRes[defaultRes]; !ok {
+			for _, r := range resOrder {
+				if _, exists := byRes[r]; exists {
+					defaultRes = r
+					break
+				}
+			}
+		}
+		branch := func(r string, t tkeAPIPricingTier, condPrefix string) []string {
+			noRef := t.RateNoRef
+			if noRef <= 0 {
+				noRef = t.Rate
+			}
+			withRef := t.RateRef
+			if withRef <= 0 {
+				withRef = noRef
+			}
+			out := make([]string, 0, 2)
+			if withRef != noRef {
+				if condPrefix != "" {
+					out = append(out, fmt.Sprintf(`%s && u("video_input") == "video" ? tier("%s_v2v", (u("seconds") + u("reference_seconds")) * %s)`, condPrefix, r, tkeAPIFormatPrice(withRef, mult)))
+					out = append(out, fmt.Sprintf(`%s ? tier("%s", u("seconds") * %s)`, condPrefix, r, tkeAPIFormatPrice(noRef, mult)))
+				} else {
+					out = append(out, fmt.Sprintf(`u("video_input") == "video" ? tier("%s_v2v", (u("seconds") + u("reference_seconds")) * %s)`, r, tkeAPIFormatPrice(withRef, mult)))
+					out = append(out, fmt.Sprintf(`tier("%s", u("seconds") * %s)`, r, tkeAPIFormatPrice(noRef, mult)))
+				}
+			} else if condPrefix != "" {
+				out = append(out, fmt.Sprintf(`%s ? tier("%s", (u("seconds") + u("reference_seconds")) * %s)`, condPrefix, r, tkeAPIFormatPrice(noRef, mult)))
+			} else {
+				out = append(out, fmt.Sprintf(`tier("%s", (u("seconds") + u("reference_seconds")) * %s)`, r, tkeAPIFormatPrice(noRef, mult)))
+			}
+			return out
+		}
+		parts := make([]string, 0, len(byRes)*2)
+		for _, r := range resOrder {
+			if r == defaultRes {
+				continue
+			}
+			t, ok := byRes[r]
+			if !ok {
+				continue
+			}
+			parts = append(parts, branch(r, t, fmt.Sprintf(`u("resolution") == %q`, r))...)
+		}
+		parts = append(parts, branch(defaultRes, byRes[defaultRes], "")...)
+		return strings.Join(parts, " : ")
+
+	case "duration:minimax_h3", "duration:video_resolution":
+		byRes := map[string]float64{}
+		for _, t := range enabledTiers {
+			r := strings.ToLower(strings.TrimSpace(t.Resolution))
+			if r != "" && t.Rate > 0 {
+				byRes[r] = t.Rate
+			}
+		}
+		if len(byRes) == 0 {
+			return ""
+		}
+		defaultRes := "768p"
+		if _, ok := byRes[defaultRes]; !ok {
+			if _, ok := byRes["1080p"]; ok {
+				defaultRes = "1080p"
+			} else {
+				for _, r := range resOrder {
+					if _, exists := byRes[r]; exists {
+						defaultRes = r
+						break
+					}
+				}
+			}
+		}
+		parts := make([]string, 0, len(byRes))
+		for _, r := range resOrder {
+			if r == defaultRes {
+				continue
+			}
+			rate, ok := byRes[r]
+			if !ok {
+				continue
+			}
+			parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("seconds") * %s)`, r, r, tkeAPIFormatPrice(rate, mult)))
+		}
+		parts = append(parts, fmt.Sprintf(`tier("base", u("seconds") * %s)`, tkeAPIFormatPrice(byRes[defaultRes], mult)))
+		return strings.Join(parts, " : ")
+
+	case "duration:standard":
+		if b.DurationRate <= 0 {
+			return ""
+		}
+		return fmt.Sprintf(`tier("seconds", u("seconds") * %s)`, tkeAPIFormatPrice(b.DurationRate, mult))
+
+	case "duration:volc_audio_gen":
+		if len(ext.PriceTable) == 0 {
+			return ""
+		}
+		div := 1.0
+		if strings.EqualFold(ext.DurationUnit, "minute") {
+			div = 60.0
+		}
+		textRate := ext.PriceTable["text"]
+		if textRate <= 0 {
+			textRate = b.DurationRate
+		}
+		if textRate <= 0 {
+			return ""
+		}
+		parts := make([]string, 0, 4)
+		for _, mode := range []string{"separate", "dubbing"} {
+			if r := ext.PriceTable[mode]; r > 0 {
+				parts = append(parts, fmt.Sprintf(`u("mode") == %q ? tier(%q, u("seconds") * %s)`, mode, mode, tkeAPIFormatPrice(r/div, mult)))
+			}
+		}
+		if r := ext.PriceTable["ref_video"]; r > 0 {
+			parts = append(parts, fmt.Sprintf(`u("mode") == "video_ref" ? tier("video_ref", u("seconds") * %s)`, tkeAPIFormatPrice(r/div, mult)))
+		}
+		parts = append(parts, fmt.Sprintf(`tier("text", u("seconds") * %s)`, tkeAPIFormatPrice(textRate/div, mult)))
+		return strings.Join(parts, " : ")
+
+	case "requests:volc_seedream_pro":
+		var baseRate, highRate float64
+		for _, t := range enabledTiers {
+			if t.Rate <= 0 {
+				continue
+			}
+			if t.MaxPixelsWan > 0 && t.MaxPixelsWan <= 261 {
+				if baseRate == 0 || t.Rate < baseRate {
+					baseRate = t.Rate
+				}
+			} else if t.MaxPixelsWan > 261 && t.MaxPixelsWan <= 500 {
+				highRate = t.Rate
+			} else if baseRate == 0 {
+				baseRate = t.Rate
+			}
+		}
+		if baseRate <= 0 {
+			return ""
+		}
+		if highRate > 0 && highRate != baseRate {
+			return fmt.Sprintf(`u("resolution") == "2k" ? tier("2k", u("image_count") * %s) : tier("base", u("image_count") * %s)`, tkeAPIFormatPrice(highRate, mult), tkeAPIFormatPrice(baseRate, mult))
+		}
+		return fmt.Sprintf(`tier("base", u("image_count") * %s)`, tkeAPIFormatPrice(baseRate, mult))
+
+	case "requests:per_image":
+		if b.FixedRate <= 0 {
+			return ""
+		}
+		return fmt.Sprintf(`tier("base", u("image_count") * %s)`, tkeAPIFormatPrice(b.FixedRate, mult))
+
+	case "requests:image_resolution", "requests:image_resolution_io":
+		byRes := map[string]float64{}
+		for _, t := range enabledTiers {
+			r := strings.ToLower(strings.TrimSpace(t.Resolution))
+			if r != "" && t.Rate > 0 {
+				byRes[r] = t.Rate
+			}
+		}
+		if len(byRes) == 0 {
+			return ""
+		}
+		countField := "image_count"
+		if _, hasCount := schema["count"]; hasCount {
+			countField = "count"
+		}
+		baseRes := "1k"
+		if _, ok := byRes[baseRes]; !ok {
+			for _, r := range []string{"1k", "2k", "4k"} {
+				if _, exists := byRes[r]; exists {
+					baseRes = r
+					break
+				}
+			}
+		}
+		parts := make([]string, 0, len(byRes))
+		for _, r := range []string{"4k", "2k", "1k"} {
+			if r == baseRes {
+				continue
+			}
+			rate, ok := byRes[r]
+			if !ok {
+				continue
+			}
+			parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("%s") * %s)`, r, r, countField, tkeAPIFormatPrice(rate, mult)))
+		}
+		parts = append(parts, fmt.Sprintf(`tier("%s", u("%s") * %s)`, baseRes, countField, tkeAPIFormatPrice(byRes[baseRes], mult)))
+		return strings.Join(parts, " : ")
+	}
+	return ""
+}
+
+func convertTkeAPIItemToOrdinaryCost(item tkeAPIMarketplaceItem, mult float64, now int64) (dto.ChannelProbedCostPrice, bool) {
+	b := item.Billing
+	switch b.BillingType + ":" + b.BillingRule {
+	case "tokens:standard", "tokens:glm_5_3", "tokens:kimi_chat", "tokens:claude":
+		if b.PromptRate <= 0 && b.CompletionRate <= 0 {
+			return dto.ChannelProbedCostPrice{}, false
+		}
+		cacheRead := b.CachedRate
+		if cacheRead <= 0 {
+			cacheRead = b.ClaudeCacheReadRate
+		}
+		cost := dto.ChannelProbedCostPrice{
+			InputPerM:     roundPrice6(b.PromptRate * mult),
+			OutputPerM:    roundPrice6(b.CompletionRate * mult),
+			CacheReadPerM: roundPrice6(cacheRead * mult),
+			Source:        "tkeapi_marketplace",
+			UpdatedAt:     now,
+		}
+		if b.ClaudeCacheCreationRate > 0 {
+			terms := []string{
+				fmt.Sprintf(`p * %s`, formatPriceNumber(cost.InputPerM)),
+				fmt.Sprintf(`c * %s`, formatPriceNumber(cost.OutputPerM)),
+			}
+			if cost.CacheReadPerM > 0 {
+				terms = append(terms, fmt.Sprintf(`cr * %s`, formatPriceNumber(cost.CacheReadPerM)))
+			}
+			terms = append(terms, fmt.Sprintf(`cc * %s`, tkeAPIFormatPrice(b.ClaudeCacheCreationRate, mult)))
+			expr := fmt.Sprintf(`tier("base", %s)`, strings.Join(terms, " + "))
+			if _, err := billingexpr.CompileFromCache(expr); err == nil {
+				cost.BillingExpr = expr
+			}
+		}
+		return cost, true
+
+	case "tokens:multimodal":
+		if b.PromptRate <= 0 {
+			return dto.ChannelProbedCostPrice{}, false
+		}
+		return dto.ChannelProbedCostPrice{
+			InputPerM: roundPrice6(b.PromptRate * mult),
+			Source:    "tkeapi_marketplace",
+			UpdatedAt: now,
+		}, true
+
+	case "tokens:tiered", "tokens:doubao_chat", "tokens:gpt_chat":
+		var rawTiers []tkeAPIPricingTier
+		if strings.TrimSpace(b.PricingTiers) != "" {
+			_ = common.UnmarshalJsonStr(b.PricingTiers, &rawTiers)
+		}
+		tiers := make([]tkeAPIPricingTier, 0, len(rawTiers))
+		for _, t := range rawTiers {
+			if t.Enabled != nil && !*t.Enabled {
+				continue
+			}
+			if t.PromptRate > 0 || t.CompletionRate > 0 {
+				tiers = append(tiers, t)
+			}
+		}
+		if len(tiers) == 0 {
+			if b.PromptRate <= 0 && b.CompletionRate <= 0 {
+				return dto.ChannelProbedCostPrice{}, false
+			}
+			return dto.ChannelProbedCostPrice{
+				InputPerM:     roundPrice6(b.PromptRate * mult),
+				OutputPerM:    roundPrice6(b.CompletionRate * mult),
+				CacheReadPerM: roundPrice6(b.CachedRate * mult),
+				Source:        "tkeapi_marketplace",
+				UpdatedAt:     now,
+			}, true
+		}
+		sort.SliceStable(tiers, func(i, j int) bool {
+			return tiers[i].MaxPromptTokens < tiers[j].MaxPromptTokens
+		})
+		cost := dto.ChannelProbedCostPrice{
+			InputPerM:     roundPrice6(tiers[0].PromptRate * mult),
+			OutputPerM:    roundPrice6(tiers[0].CompletionRate * mult),
+			CacheReadPerM: roundPrice6(tiers[0].CachedRate * mult),
+			Source:        "tkeapi_marketplace",
+			UpdatedAt:     now,
+		}
+		if len(tiers) > 1 {
+			parts := make([]string, 0, len(tiers))
+			for idx, t := range tiers {
+				terms := []string{
+					fmt.Sprintf(`p * %s`, tkeAPIFormatPrice(t.PromptRate, mult)),
+					fmt.Sprintf(`c * %s`, tkeAPIFormatPrice(t.CompletionRate, mult)),
+				}
+				if t.CachedRate > 0 {
+					terms = append(terms, fmt.Sprintf(`cr * %s`, tkeAPIFormatPrice(t.CachedRate, mult)))
+				}
+				label := fmt.Sprintf("tier_%d", idx+1)
+				if idx < len(tiers)-1 && t.MaxPromptTokens > 0 {
+					maxTokens := int64(math.Round(t.MaxPromptTokens * 1000))
+					parts = append(parts, fmt.Sprintf(`len <= %d ? tier(%q, %s)`, maxTokens, label, strings.Join(terms, " + ")))
+				} else {
+					parts = append(parts, fmt.Sprintf(`tier(%q, %s)`, label, strings.Join(terms, " + ")))
+				}
+			}
+			expr := strings.Join(parts, " : ")
+			if _, err := billingexpr.CompileFromCache(expr); err == nil {
+				cost.BillingExpr = expr
+			}
+		}
+		return cost, true
+
+	case "requests:characters":
+		if b.FixedRate <= 0 {
+			return dto.ChannelProbedCostPrice{}, false
+		}
+		// fixed_rate is CNY per 10k chars -> *100 converts to CNY per 1M chars
+		return dto.ChannelProbedCostPrice{
+			InputPerM: roundPrice6(b.FixedRate * 100.0 * mult),
+			Source:    "tkeapi_marketplace",
+			UpdatedAt: now,
+		}, true
+	}
+	return dto.ChannelProbedCostPrice{}, false
+}
+
+func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
+	if channel == nil {
+		return nil, false, nil
+	}
+	endpoint := pricingAPIRootURL(baseURL) + "/api/v1/marketplace/public"
+	headers := http.Header{}
+	headers.Set("Accept", "application/json")
+	if strings.TrimSpace(channel.Key) != "" {
+		headers.Set("Authorization", "Bearer "+strings.TrimSpace(channel.Key))
+	}
+	status, body, err := doChannelMaintenanceHTTP(ctx, channel, http.MethodGet, endpoint, headers, nil)
+	if err != nil || status != http.StatusOK {
+		return nil, false, err
+	}
+	var payload struct {
+		Models []tkeAPIMarketplaceItem `json:"models"`
+	}
+	if err := common.Unmarshal(body, &payload); err != nil || len(payload.Models) == 0 {
+		return nil, false, nil
+	}
+	cnyToUSD := tkeAPICNYToUSDFactor(channel.GetOtherSettings())
+	itemsByModel := make(map[string]tkeAPIMarketplaceItem, len(payload.Models)*2)
+	itemsByLower := make(map[string]tkeAPIMarketplaceItem, len(payload.Models)*2)
+	for _, item := range payload.Models {
+		for _, rawName := range []string{item.ModelID, item.Name} {
+			name := strings.TrimSpace(rawName)
+			if name == "" {
+				continue
+			}
+			if _, exists := itemsByModel[name]; !exists {
+				itemsByModel[name] = item
+			}
+			low := strings.ToLower(name)
+			if _, exists := itemsByLower[low]; !exists {
+				itemsByLower[low] = item
+			}
+		}
+	}
+	modelMapping := ""
+	if channel.ModelMapping != nil {
+		modelMapping = *channel.ModelMapping
+	}
+	now := common.GetTimestamp()
+	matched := map[string]dto.ChannelProbedCostPrice{}
+
+	if channel.Type == constant.ChannelTypeTaskPlugin {
+		plugin, ok := service.PluginOfChannel(channel)
+		if !ok || plugin == nil {
+			return nil, false, errors.New("task plugin is not loaded for this channel")
+		}
+		for _, modelName := range channel.GetModels() {
+			target := resolveMappedModelName(modelName, modelMapping)
+			item, found := itemsByModel[target]
+			if !found {
+				item, found = itemsByModel[modelName]
+			}
+			if !found {
+				item, found = itemsByLower[strings.ToLower(target)]
+			}
+			if !found {
+				item, found = itemsByLower[strings.ToLower(modelName)]
+			}
+			if !found {
+				continue
+			}
+			disc := 1.0
+			if item.GlobalDiscountEnabled == 1 && item.GlobalDiscount > 0 && !math.IsNaN(item.GlobalDiscount) && !math.IsInf(item.GlobalDiscount, 0) {
+				disc = item.GlobalDiscount
+			}
+			schema, _ := plugin.Meta.UsageForModel(modelName)
+			if len(schema) == 0 && target != modelName {
+				schema, _ = plugin.Meta.UsageForModel(target)
+			}
+			expr := convertTkeAPIItemToTaskExpr(item, disc*cnyToUSD, schema)
+			if expr == "" {
+				continue
+			}
+			if billing_setting.SmokeTestTaskExpr(expr, schema) == nil {
+				matched[modelName] = dto.ChannelProbedCostPrice{
+					BillingExpr: expr,
+					Source:      "tkeapi_marketplace",
+					UpdatedAt:   now,
+				}
+			}
+		}
+	} else {
+		for _, modelName := range channel.GetModels() {
+			target := resolveMappedModelName(modelName, modelMapping)
+			item, found := itemsByModel[target]
+			if !found {
+				item, found = itemsByModel[modelName]
+			}
+			if !found {
+				item, found = itemsByLower[strings.ToLower(target)]
+			}
+			if !found {
+				item, found = itemsByLower[strings.ToLower(modelName)]
+			}
+			if !found {
+				continue
+			}
+			disc := 1.0
+			if item.GlobalDiscountEnabled == 1 && item.GlobalDiscount > 0 && !math.IsNaN(item.GlobalDiscount) && !math.IsInf(item.GlobalDiscount, 0) {
+				disc = item.GlobalDiscount
+			}
+			if cost, ok := convertTkeAPIItemToOrdinaryCost(item, disc*cnyToUSD, now); ok {
+				matched[modelName] = cost
+			}
+		}
+	}
+	if len(matched) == 0 {
+		return nil, false, nil
+	}
+	return matched, true, nil
+}
+
+func imageResolutionExpr(res string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(res)) {
+	case "512":
+		return `param("resolution") == "512" || param("resolution") == "0.5k" || param("resolution") == "0.5K"`, true
+	case "768":
+		return `param("resolution") == "768" || param("resolution") == 768`, true
+	case "1k":
+		return `param("resolution") == "1024x1024" || (param("resolution") == nil && param("size") == "1024x1024") || param("resolution") == "1K" || (param("resolution") == nil && param("size") == "1K") || param("resolution") == "1k" || (param("resolution") == nil && param("size") == "1k")`, true
+	case "1.5k":
+		return `param("resolution") == "1.5K" || (param("resolution") == nil && param("size") == "1.5K") || param("resolution") == "1.5k" || (param("resolution") == nil && param("size") == "1.5k")`, true
+	case "2k":
+		return `param("resolution") == "2048x2048" || (param("resolution") == nil && param("size") == "2048x2048") || param("resolution") == "2K" || (param("resolution") == nil && param("size") == "2K") || param("resolution") == "2k" || (param("resolution") == nil && param("size") == "2k")`, true
+	case "3k":
+		return `param("resolution") == "3072x3072" || (param("resolution") == nil && param("size") == "3072x3072") || param("resolution") == "3K" || (param("resolution") == nil && param("size") == "3K") || param("resolution") == "3k" || (param("resolution") == nil && param("size") == "3k")`, true
+	case "4k":
+		return `param("resolution") == "4096x4096" || (param("resolution") == nil && param("size") == "4096x4096") || param("resolution") == "4K" || (param("resolution") == nil && param("size") == "4K") || param("resolution") == "4k" || (param("resolution") == nil && param("size") == "4k")`, true
+	case "8k":
+		return `param("resolution") == "8192x8192" || (param("resolution") == nil && param("size") == "8192x8192") || param("resolution") == "8K" || (param("resolution") == nil && param("size") == "8K") || param("resolution") == "8k" || (param("resolution") == nil && param("size") == "8k")`, true
+	default:
+		return "", false
+	}
+}
+
+func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, now int64) (dto.ChannelProbedCostPrice, bool) {
+	p := item.Price
+	if p == nil {
+		return dto.ChannelProbedCostPrice{}, false
+	}
+	unit := strings.ToLower(strings.TrimSpace(p.Unit))
+	if unit == "" && len(p.Tiers) > 0 {
+		unit = strings.ToLower(strings.TrimSpace(p.Tiers[0].Unit))
+	}
+
+	switch unit {
+	case "1m_tokens":
+		inVal, outVal, cacheVal, imgVal := p.Input, p.Output, p.Cache, p.Image
+		if inVal == 0 && outVal == 0 && len(p.Tiers) > 0 {
+			inVal = p.Tiers[0].Input
+			outVal = p.Tiers[0].Output
+			cacheVal = p.Tiers[0].Cache
+			imgVal = p.Tiers[0].Image
+		}
+		if inVal == 0 && outVal == 0 {
+			return dto.ChannelProbedCostPrice{}, false
+		}
+		inPerM := roundPrice6(inVal * groupRatio)
+		outPerM := roundPrice6(outVal * groupRatio)
+		cachePerM := roundPrice6(cacheVal * groupRatio)
+		imgPerM := roundPrice6(imgVal * groupRatio)
+		parts := []string{
+			fmt.Sprintf("p * %s", formatPriceNumber(inPerM)),
+			fmt.Sprintf("c * %s", formatPriceNumber(outPerM)),
+		}
+		if cachePerM > 0 {
+			parts = append(parts, fmt.Sprintf("cr * %s", formatPriceNumber(cachePerM)))
+		}
+		if imgPerM > 0 {
+			parts = append(parts, fmt.Sprintf("img * %s", formatPriceNumber(imgPerM)))
+		}
+		expr := fmt.Sprintf(`tier("token", %s)`, strings.Join(parts, " + "))
+		if billing_setting.SmokeTestExpr(expr) != nil {
+			return dto.ChannelProbedCostPrice{}, false
+		}
+		return dto.ChannelProbedCostPrice{
+			InputPerM:     inPerM,
+			OutputPerM:    outPerM,
+			CacheReadPerM: cachePerM,
+			BillingExpr:   expr,
+			Source:        "api_pricing",
+			UpdatedAt:     now,
+		}, true
+
+	case "image", "request":
+		isImage := unit == "image"
+		basePrice := p.Request
+		if basePrice <= 0 && item.ModelPrice > 0 {
+			basePrice = item.ModelPrice
+		}
+		if basePrice <= 0 {
+			for _, t := range p.Tiers {
+				if t.Request > 0 && (basePrice <= 0 || t.Request < basePrice) {
+					basePrice = t.Request
+				}
+			}
+		}
+		basePrice = roundPrice6(basePrice * groupRatio)
+		if basePrice <= 0 {
+			return dto.ChannelProbedCostPrice{}, false
+		}
+
+		type tierBranch struct {
+			key      string
+			cond     string
+			price    float64
+			priority int
+		}
+		seen := make(map[string]bool, len(p.Tiers))
+		branches := make([]tierBranch, 0, len(p.Tiers))
+		for _, t := range p.Tiers {
+			price := roundPrice6(t.Request * groupRatio)
+			if price <= 0 || math.Abs(price-basePrice) < 1e-9 {
+				continue
+			}
+			key := strings.ToLower(strings.TrimSpace(t.TierKey))
+			if key == "" {
+				key = strings.ToLower(strings.TrimSpace(t.Label))
+			}
+			if key == "" || seen[key] {
+				continue
+			}
+			var cond string
+			var priority int
+			if key == "v9-4k" {
+				if resCond, ok := imageResolutionExpr("4k"); ok {
+					cond = resCond
+					priority = 2
+				}
+			} else if res, qual, hasDash := strings.Cut(key, "-"); hasDash {
+				if resCond, ok := imageResolutionExpr(res); ok {
+					switch qual {
+					case "low", "medium", "high", "xhigh", "max":
+						cond = fmt.Sprintf(`(%s) && param("quality") == %q`, resCond, qual)
+						priority = 1
+					}
+				}
+			} else if resCond, ok := imageResolutionExpr(key); ok {
+				cond = resCond
+				priority = 2
+			}
+			if cond == "" {
+				continue
+			}
+			seen[key] = true
+			branches = append(branches, tierBranch{
+				key:      key,
+				cond:     cond,
+				price:    price,
+				priority: priority,
+			})
+		}
+
+		sort.Slice(branches, func(i, j int) bool {
+			if branches[i].priority != branches[j].priority {
+				return branches[i].priority < branches[j].priority
+			}
+			return branches[i].key < branches[j].key
+		})
+
+		fallbackTierName := "request"
+		if isImage {
+			fallbackTierName = "image"
+		}
+		expr := fmt.Sprintf(`tier(%q, fixed(%s))`, fallbackTierName, formatPriceNumber(basePrice))
+		for i := len(branches) - 1; i >= 0; i-- {
+			b := branches[i]
+			expr = fmt.Sprintf(`%s ? tier(%q, fixed(%s)) : %s`, b.cond, b.key, formatPriceNumber(b.price), expr)
+		}
+		if isImage {
+			if len(branches) > 0 {
+				expr = fmt.Sprintf("(%s) * image_count", expr)
+			} else {
+				expr = expr + " * image_count"
+			}
+		}
+		if billing_setting.SmokeTestExpr(expr) != nil {
+			return dto.ChannelProbedCostPrice{}, false
+		}
+		return dto.ChannelProbedCostPrice{
+			BillingExpr: expr,
+			Source:      "api_pricing",
+			UpdatedAt:   now,
+		}, true
+
+	default:
+		return dto.ChannelProbedCostPrice{}, false
+	}
 }
 
 func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
@@ -490,6 +1721,12 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 				}
 			}
 			continue
+		}
+		if item.Price != nil {
+			if cost, ok := buildNewAPIStructuredPriceCost(item, defaultGroupRatio, now); ok {
+				upstreamByModel[name] = cost
+				continue
+			}
 		}
 		if item.QuotaType == 1 && item.ModelPrice > 0 {
 			upstreamByModel[name] = dto.ChannelProbedCostPrice{
@@ -907,6 +2144,35 @@ func probeChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 		persistChannelOtherSettings(channel.Id, settings)
 		return result, nil
 	} else if channel.Type == constant.ChannelTypeTaskPlugin {
+		if matched, ok, mktErr := tryProbeMarketplacePricing(ctx, channel, baseURL); ok {
+			for k, v := range matched {
+				result.ProbedPrices[k] = scaleProbedCostPrice(v, factor)
+			}
+			result.Source = "api_marketplace"
+			result.ProbedCount = len(matched)
+			settings.ProbedCostPrices = result.ProbedPrices
+			settings.PriceLastSyncTime = common.GetTimestamp()
+			settings.PriceLastError = ""
+			persistChannelOtherSettings(channel.Id, settings)
+			return result, nil
+		} else if tkeMatched, tkeOK, tkeErr := tryProbeTkeAPIMarketplacePricing(ctx, channel, baseURL); tkeOK {
+			maps.Copy(result.ProbedPrices, tkeMatched)
+			result.Source = "tkeapi_marketplace"
+			result.ProbedCount = len(tkeMatched)
+			settings.UpstreamCurrency = "CNY"
+			settings.ProbedCostPrices = result.ProbedPrices
+			settings.PriceLastSyncTime = common.GetTimestamp()
+			settings.PriceLastError = ""
+			persistChannelOtherSettings(channel.Id, settings)
+			return result, nil
+		} else {
+			if mktErr != nil && probeErr == nil {
+				probeErr = mktErr
+			}
+			if tkeErr != nil && probeErr == nil {
+				probeErr = tkeErr
+			}
+		}
 		err := probeErr
 		if err == nil {
 			err = errors.New("upstream /api/pricing did not return compatible task-plugin pricing")
@@ -916,6 +2182,19 @@ func probeChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 		settings.PriceLastError = msg
 		persistChannelOtherSettings(channel.Id, settings)
 		return result, err
+	}
+
+	// Strategy 1b: tkeapi /api/v1/marketplace/public (ordinary / Type-60 channels)
+	if matched, ok, _ := tryProbeTkeAPIMarketplacePricing(ctx, channel, baseURL); ok {
+		maps.Copy(result.ProbedPrices, matched)
+		result.Source = "tkeapi_marketplace"
+		result.ProbedCount = len(matched)
+		settings.UpstreamCurrency = "CNY"
+		settings.ProbedCostPrices = result.ProbedPrices
+		settings.PriceLastSyncTime = common.GetTimestamp()
+		settings.PriceLastError = ""
+		persistChannelOtherSettings(channel.Id, settings)
+		return result, nil
 	}
 
 	// Strategy 2: OpenRouter / OpenAI-compatible /v1/models embedded pricing

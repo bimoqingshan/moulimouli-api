@@ -52,24 +52,69 @@ func clientV1GroupAllowed(allowedGroups []string, usableGroups map[string]string
 	return false
 }
 
+func endpointTypesToStrings(endpoints []constant.EndpointType) []string {
+	if len(endpoints) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(endpoints))
+	for _, ep := range endpoints {
+		s := strings.TrimSpace(string(ep))
+		if s == "" || slices.Contains(out, s) {
+			continue
+		}
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func formatClientV1CuratedModel(m service.ClientV1ModelConfigEntry) gin.H {
+	category := service.NormalizeClientV1Category(m.Category)
+	if category == "" {
+		category = service.InferClientV1ModelCategory(m.ModelID, nil, strings.Join(m.Tags, ","), false, false)
+	}
+	vendor := strings.TrimSpace(m.Vendor)
+	if vendor == "" {
+		vendor = service.InferClientV1ModelVendor(m.ModelID, "", "")
+	}
 	input := m.Input
 	if len(input) == 0 {
-		input = []string{"text"}
+		input = service.InferClientV1ModelInput(m.ModelID, category)
 	}
 	contextWindow := m.ContextWindow
 	if contextWindow <= 0 {
-		contextWindow = 128000
+		contextWindow = service.InferClientV1ContextWindow(m.ModelID)
+	}
+	reasoning := m.Reasoning
+	if !reasoning && category == "text" {
+		reasoning = service.InferClientV1ModelReasoning(m.ModelID, category)
 	}
 	out := gin.H{
 		"id":            m.ID,
 		"modelId":       m.ModelID,
 		"name":          m.Name,
 		"api":           m.API,
-		"reasoning":     m.Reasoning,
+		"category":      category,
+		"vendor":        vendor,
+		"reasoning":     reasoning,
 		"input":         input,
 		"cost":          gin.H{"input": m.Cost.Input, "output": m.Cost.Output, "cacheRead": m.Cost.CacheRead, "cacheWrite": m.Cost.CacheWrite},
 		"contextWindow": contextWindow,
+	}
+	if len(m.Tags) > 0 {
+		out["tags"] = m.Tags
+	}
+	if len(m.SupportedEndpoints) > 0 {
+		out["supportedEndpoints"] = m.SupportedEndpoints
+	}
+	mediaModes := m.MediaModes
+	if len(mediaModes) == 0 {
+		mediaModes = service.InferClientV1MediaModes(m.ModelID, category)
+	}
+	if len(mediaModes) > 0 {
+		out["mediaModes"] = mediaModes
 	}
 	if len(m.ReasoningLevels) > 0 {
 		out["reasoningLevels"] = m.ReasoningLevels
@@ -114,6 +159,10 @@ func buildClientV1ProvidersPayload(
 	}
 
 	if cfg.SyncPricingEnabled {
+		vendorNames := make(map[int]string)
+		for _, v := range model.GetVendors() {
+			vendorNames[v.ID] = v.Name
+		}
 		pricingList := model.GetPricing()
 		for _, item := range pricingList {
 			if _, exists := suppressedOrSeen[item.ModelName]; exists {
@@ -127,15 +176,39 @@ func buildClientV1ProvidersPayload(
 			if item.CompletionRatio <= 0 {
 				outputCost = inputCost
 			}
-			models = append(models, gin.H{
+			category := service.InferClientV1ModelCategory(
+				item.ModelName,
+				item.SupportedEndpointTypes,
+				item.Tags,
+				item.ImageRatio != nil,
+				item.AudioRatio != nil,
+			)
+			vendor := service.InferClientV1ModelVendor(item.ModelName, item.OwnerBy, vendorNames[item.VendorID])
+			tags := service.ParseClientV1Tags(item.Tags)
+			endpoints := endpointTypesToStrings(item.SupportedEndpointTypes)
+			mediaModes := service.InferClientV1MediaModes(item.ModelName, category)
+			entry := gin.H{
 				"id":            item.ModelName,
 				"modelId":       item.ModelName,
 				"name":          item.ModelName,
 				"api":           inferClientV1ApiProtocol(item.ModelName, item.SupportedEndpointTypes),
-				"input":         []string{"text"},
+				"category":      category,
+				"vendor":        vendor,
+				"reasoning":     service.InferClientV1ModelReasoning(item.ModelName, category),
+				"input":         service.InferClientV1ModelInput(item.ModelName, category),
 				"cost":          gin.H{"input": inputCost, "output": outputCost, "cacheRead": 0, "cacheWrite": 0},
-				"contextWindow": 128000,
-			})
+				"contextWindow": service.InferClientV1ContextWindow(item.ModelName),
+			}
+			if len(tags) > 0 {
+				entry["tags"] = tags
+			}
+			if len(endpoints) > 0 {
+				entry["supportedEndpoints"] = endpoints
+			}
+			if len(mediaModes) > 0 {
+				entry["mediaModes"] = mediaModes
+			}
+			models = append(models, entry)
 		}
 	}
 
@@ -147,14 +220,18 @@ func buildClientV1ProvidersPayload(
 		if fallback == "" {
 			fallback = "deepseek-chat"
 		}
+		fallbackCategory := service.InferClientV1ModelCategory(fallback, nil, "", false, false)
 		models = append(models, gin.H{
 			"id":            fallback,
 			"modelId":       fallback,
 			"name":          fallback,
 			"api":           "openai-completions",
-			"input":         []string{"text"},
+			"category":      fallbackCategory,
+			"vendor":        service.InferClientV1ModelVendor(fallback, "", ""),
+			"reasoning":     service.InferClientV1ModelReasoning(fallback, fallbackCategory),
+			"input":         service.InferClientV1ModelInput(fallback, fallbackCategory),
 			"cost":          gin.H{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-			"contextWindow": 128000,
+			"contextWindow": service.InferClientV1ContextWindow(fallback),
 		})
 	}
 
@@ -249,7 +326,16 @@ func ClientV1RelayBridgeMiddleware() gin.HandlerFunc {
 		}
 		_, user, ok := clientV1AuthenticateJWT(raw)
 		if !ok {
-			clientV1Fail(c, http.StatusUnauthorized, clientV1ErrUnauthorized, "unauthorized")
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"code":    clientV1ErrUnauthorized,
+				"message": "unauthorized",
+				"data":    nil,
+				"error": gin.H{
+					"message": "MouliMouli Cloud session expired or unauthorized",
+					"type":    "authentication_error",
+					"code":    "unauthorized",
+				},
+			})
 			return
 		}
 		token, err := getOrCreateClientV1Token(user.Id, user.Group)

@@ -21,7 +21,9 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
+import { modelHealth } from '@/features/performance-metrics/lib/route-metrics'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
+import { useRouteMetrics } from '@/features/performance-metrics/use-route-metrics'
 import { getUserLogs } from '@/features/usage-logs/api'
 import { LOG_TYPE_ENUM } from '@/features/usage-logs/constants'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -30,29 +32,13 @@ import { useAuthStore } from '@/stores/auth-store'
 import { getCatalogUpdates } from '../api'
 import { FILTER_ALL } from '../constants'
 import { discoveryModels, type DiscoveryMode } from '../lib/discovery'
+import { routeFamilies } from '../lib/route-families'
 import type { PricingModel } from '../types'
 
-export function useDiscovery(models: PricingModel[], group: string) {
-  const { t } = useTranslation()
-  const user = useAuthStore((s) => s.auth.user)
-  const account = `${user?.id ?? 'guest'}:${user?.group ?? ''}`
-  const [mode, setMode] = useState<DiscoveryMode>('all')
-  const key = `catalog-favorites:${user?.id ?? 'guest'}`
-  const [stored, setStored] = useState<{ key: string; items: string[] }>()
-  const favorites =
-    stored?.key === key
-      ? stored.items
-      : (JSON.parse(localStorage.getItem(key) ?? '[]') as string[])
-  const toggle = (name: string) => {
-    const items = favorites.includes(name)
-      ? favorites.filter((x) => x !== name)
-      : [name, ...favorites]
-    localStorage.setItem(key, JSON.stringify(items))
-    setStored({ key, items })
-  }
+export function useCatalogMetrics(account: string, enabled: boolean) {
   const metrics = useQuery({
     queryKey: ['catalog-perf-summary', 24, account],
-    enabled: models.length > 0 || ['hot', 'stable', 'fast'].includes(mode),
+    enabled,
     queryFn: async () =>
       requireServerSuccess(await getPerfMetricsSummary(24)).data,
     staleTime: 60000,
@@ -82,6 +68,50 @@ export function useDiscovery(models: PricingModel[], group: string) {
     }
     return map
   }, [metrics.data])
+  return { metrics, perfByModel }
+}
+
+export function useDiscovery(
+  models: PricingModel[],
+  group: string,
+  catalog = models
+) {
+  const { t } = useTranslation()
+  const user = useAuthStore((s) => s.auth.user)
+  const account = `${user?.id ?? 'guest'}:${user?.group ?? ''}`
+  const [mode, setMode] = useState<DiscoveryMode>('all')
+  const key = `catalog-favorites:${user?.id ?? 'guest'}`
+  const [stored, setStored] = useState<{ key: string; items: string[] }>()
+  const favorites =
+    stored?.key === key
+      ? stored.items
+      : (JSON.parse(localStorage.getItem(key) ?? '[]') as string[])
+  const toggle = (name: string) => {
+    const items = favorites.includes(name)
+      ? favorites.filter((x) => x !== name)
+      : [name, ...favorites]
+    localStorage.setItem(key, JSON.stringify(items))
+    setStored({ key, items })
+  }
+  const { metrics, state: metricState } = useRouteMetrics(catalog.length > 0)
+  const restrictedGroup = group === FILTER_ALL ? undefined : group
+  const perfByModel = useMemo(() => {
+    const index = new Map<string, PerfModelSummary>()
+    if (!metrics.data?.enabled) return index
+    for (const family of routeFamilies(catalog)) {
+      const health = modelHealth(
+        metrics.data,
+        family.model_name,
+        family.members,
+        restrictedGroup
+      )
+      if (!health) continue
+      for (const member of family.members) {
+        index.set(member.model_name, health)
+      }
+    }
+    return index
+  }, [catalog, metrics.data, restrictedGroup])
   const updates = useQuery({
     queryKey: ['catalog-updates', account],
     enabled: !!user && (mode === 'new' || mode === 'drops'),
@@ -107,13 +137,11 @@ export function useDiscovery(models: PricingModel[], group: string) {
   })
   const choices: [DiscoveryMode, string][] = [
     ['all', t('All')],
-    ['hot', t('Popular · 24h')],
+    ['hot', t('Popular today')],
     ['value', t('Lowest chat cost')],
     ['stable', t('Success rate')],
     ['fast', t('Low latency')],
     ['code', t('Coding')],
-    ['Image', t('Image')],
-    ['Video', t('Video')],
     ['favorites', t('Favorites')],
   ]
   if (user) {
@@ -134,7 +162,12 @@ export function useDiscovery(models: PricingModel[], group: string) {
   const results = discoveryModels(
     models,
     mode,
-    metrics.data?.models ?? [],
+    Array.from(perfByModel, ([name, perf]) => ({
+      ...perf,
+      model_name: name,
+      request_count:
+        mode === 'hot' ? perf.days?.at(-1)?.request_count : perf.request_count,
+    })),
     updates.data?.changes ?? [],
     mode === 'recent' ? (recent.data ?? []) : favorites,
     group === FILTER_ALL ? undefined : group
@@ -148,6 +181,10 @@ export function useDiscovery(models: PricingModel[], group: string) {
     results,
     query,
     perfByModel,
-    perfSummary: metrics.data,
+    metricState,
+    metrics,
+    perfSummary: {
+      summary: metrics.data?.enabled ? metrics.data.today : undefined,
+    },
   }
 }

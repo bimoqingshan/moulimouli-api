@@ -21,6 +21,7 @@ import { Gauge, HeartPulse, Timer } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getDashboardPerfMetricsSummary } from '@/features/performance-metrics/api'
@@ -48,6 +49,7 @@ export function PerformanceOverview() {
       ),
     staleTime: 60 * 1000,
     retry: false,
+    meta: { errorToast: false },
   })
 
   const models = useMemo(
@@ -59,16 +61,26 @@ export function PerformanceOverview() {
   const loading = metricsQuery.isLoading
   const hasData = models.length > 0
 
+  if (metricsQuery.isError) {
+    return (
+      <ErrorState
+        title={t('Failed to load')}
+        description={t('Performance metrics for the last 24 hours')}
+        onRetry={() => void metricsQuery.refetch()}
+        className='bg-card min-h-40 rounded-2xl border border-solid p-4'
+      />
+    )
+  }
   if (!loading && !hasData) {
     return (
-      <div className='text-muted-foreground overflow-hidden rounded-lg border px-4 py-3 text-center text-xs'>
+      <div className='text-muted-foreground bg-card min-w-0 overflow-hidden rounded-2xl border px-4 py-3 text-center text-xs'>
         {t('No performance data available')}
       </div>
     )
   }
 
   return (
-    <div className='overflow-hidden rounded-lg border'>
+    <div className='bg-card min-w-0 overflow-hidden rounded-2xl border'>
       <div className='flex flex-wrap items-center gap-x-5 gap-y-2.5 px-4 py-2.5 sm:px-5 sm:py-3'>
         {/* Title */}
         <div className='flex items-center gap-1.5'>
@@ -149,7 +161,7 @@ function InlineMetric(props: {
       <IconBadge tone={props.tone} size='xs'>
         <Icon />
       </IconBadge>
-      <span className='text-muted-foreground text-[11px]'>{props.label}</span>
+      <span className='text-muted-foreground text-xs'>{props.label}</span>
       <span
         className={cn(
           'font-mono text-xs font-semibold tabular-nums',
@@ -166,8 +178,8 @@ function ModelBadge(props: { model: PerfModelSummary }) {
   const model = props.model
 
   return (
-    <span className='bg-muted/50 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1'>
-      <span className='max-w-[10rem] truncate font-mono text-[11px]'>
+    <span className='bg-muted/50 inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5'>
+      <span className='min-w-0 font-mono text-xs wrap-anywhere'>
         {model.model_name}
       </span>
       <span
@@ -179,7 +191,7 @@ function ModelBadge(props: { model: PerfModelSummary }) {
       />
       <span
         className={cn(
-          'font-mono text-[11px] font-semibold tabular-nums',
+          'font-mono text-xs font-semibold tabular-nums',
           getSuccessRateTextClass(model.success_rate)
         )}
       >

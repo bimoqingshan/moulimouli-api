@@ -17,14 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate } from '@tanstack/react-router'
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronDown,
-  Cpu,
-  Monitor,
-  Sparkles,
-} from 'lucide-react'
+import { ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -40,13 +33,8 @@ import {
   type PublicProductItem,
   useProductsConfig,
 } from '@/features/products/api'
+import { ProductIcon } from '@/features/products/product-icon'
 import { cn } from '@/lib/utils'
-
-function ProductIcon(props: { icon: string }) {
-  if (props.icon === 'desktop') return <Monitor className='size-4' />
-  if (props.icon === 'aigc') return <Sparkles className='size-4' />
-  return <Cpu className='size-4' />
-}
 
 export function ProductsNavDropdown(props: { pathname: string }) {
   const { t, i18n } = useTranslation()
@@ -56,7 +44,9 @@ export function ProductsNavDropdown(props: { pathname: string }) {
   const lang = i18n.resolvedLanguage || i18n.language
 
   const items = (productsQuery.data?.products ?? [])
-    .filter((item) => item.enabled)
+    .filter(
+      (item) => item.enabled && (item.route?.trim() || item.externalUrl?.trim())
+    )
     .sort((a, b) => a.sortOrder - b.sortOrder)
 
   const handleSelect = (item: PublicProductItem) => {
@@ -74,7 +64,7 @@ export function ProductsNavDropdown(props: { pathname: string }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          'inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-sm font-normal transition-colors duration-200 outline-none',
+          'inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:bg-muted',
           isActive
             ? 'bg-muted text-foreground'
             : 'text-muted-foreground hover:text-foreground'
@@ -83,7 +73,11 @@ export function ProductsNavDropdown(props: { pathname: string }) {
         <span>{t('Products')}</span>
         <ChevronDown className='size-3.5 opacity-70' aria-hidden='true' />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align='start' sideOffset={10} className='w-80 p-2'>
+      <DropdownMenuContent
+        align='start'
+        sideOffset={10}
+        className='w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl p-2'
+      >
         {items.map((item) => (
           <DropdownMenuItem
             key={item.id}
@@ -91,25 +85,25 @@ export function ProductsNavDropdown(props: { pathname: string }) {
             className='flex cursor-pointer items-start gap-3 rounded-lg p-3'
           >
             <div className='bg-muted text-foreground mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md'>
-              <ProductIcon icon={item.icon} />
+              <ProductIcon icon={item.icon} className='size-4' />
             </div>
             <div className='min-w-0 flex-1'>
-              <div className='flex items-center gap-2'>
-                <span className='truncate text-sm font-medium'>
+              <div className='flex flex-wrap items-center gap-1.5'>
+                <span className='text-sm font-semibold wrap-anywhere'>
                   {getLocalizedProductName(item, lang)}
                 </span>
                 {item.badge && (
-                  <span className='bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px] leading-none font-medium'>
+                  <span className='bg-muted text-muted-foreground rounded-md px-2 py-1 text-[11px] leading-none font-medium'>
                     {t(item.badge)}
                   </span>
                 )}
                 {item.status === 'beta' && (
-                  <span className='border-border text-muted-foreground rounded-full border px-2 py-0.5 text-[11px] leading-none font-medium'>
+                  <span className='border-border text-muted-foreground rounded-md border px-2 py-1 text-[11px] leading-none font-medium'>
                     {t('Beta')}
                   </span>
                 )}
                 {item.status === 'coming-soon' && (
-                  <span className='border-border text-muted-foreground rounded-full border px-2 py-0.5 text-[11px] leading-none font-medium'>
+                  <span className='border-border text-muted-foreground rounded-md border px-2 py-1 text-[11px] leading-none font-medium'>
                     {t('Coming Soon')}
                   </span>
                 )}
@@ -126,10 +120,10 @@ export function ProductsNavDropdown(props: { pathname: string }) {
             </div>
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
+        {items.length > 0 && <DropdownMenuSeparator />}
         <DropdownMenuItem
           onClick={() => void navigate({ to: '/products' as '/' })}
-          className='flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-xs font-medium'
+          className='flex cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium'
         >
           <span>{t('View all products')}</span>
           <ArrowRight className='size-3.5' aria-hidden='true' />

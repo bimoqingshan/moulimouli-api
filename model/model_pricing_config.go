@@ -12,8 +12,10 @@ import (
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -369,8 +371,40 @@ type ModelPricingIssue struct {
 	Reason     string `json:"reason"`
 }
 
+// enabledTaskChannelPlugins mirrors task routing: gateways and task channels
+// bind providers explicitly, while legacy channels are claimed by type.
+func enabledTaskChannelPlugins(generation *jsplugin.RoutingGeneration) (map[int][]string, error) {
+	var channels []Channel
+	if err := DB.Select("id", "type", "setting").Where("status = ?", common.ChannelStatusEnabled).Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	byType := make(map[int][]string)
+	for _, plugin := range generation.Plugins() {
+		for _, channelType := range plugin.Meta.ChannelTypes {
+			byType[channelType] = append(byType[channelType], plugin.Meta.Key)
+		}
+	}
+	bindings := make(map[int][]string)
+	for _, channel := range channels {
+		if channel.Type != constant.ChannelTypeTaskPlugin && channel.Type != constant.ChannelTypeNewAPI {
+			bindings[channel.Id] = byType[channel.Type]
+			continue
+		}
+		if channel.Setting == nil || *channel.Setting == "" {
+			continue
+		}
+		// GetSetting clears malformed settings in the database. This check is read-only.
+		var setting dto.ChannelSettings
+		if err := common.UnmarshalJsonStr(*channel.Setting, &setting); err != nil {
+			return nil, fmt.Errorf("read task plugin bindings for channel %d: %w", channel.Id, err)
+		}
+		bindings[channel.Id] = setting.TaskPluginBindings()
+	}
+	return bindings, nil
+}
+
 // GetModelPricingIssues reads the provider variants of the pricing snapshot for
-// every model a live plugin declares and an enabled channel serves, and every
+// each plugin and model served together on an enabled channel, and every
 // model a saved provider price names. A channel serves a declared model under
 // its own spelling, a case variant or a channel alias. A provider of a served
 // model with neither an expression nor a per-call price is unconfigured, and
@@ -381,22 +415,35 @@ type ModelPricingIssue struct {
 // empty pluginKey covers every plugin.
 func GetModelPricingIssues(pluginKey string) ([]ModelPricingIssue, error) {
 	generation := jsplugin.DefaultRegistry.Generation()
-	served := make(map[string]bool)
-	for _, name := range GetEnabledModels() {
-		if declared, ok := generation.CanonicalModel(name); ok {
-			served[declared] = true
-		} else if target, ok := ResolveTaskModelAlias(generation, name); ok && target.Declared != "" {
-			served[target.Declared] = true
-		}
+	bindings, err := enabledTaskChannelPlugins(generation)
+	if err != nil {
+		return nil, err
 	}
+	var abilities []Ability
+	if err := DB.Distinct("channel_id", "model").Where("enabled = ?", true).Find(&abilities).Error; err != nil {
+		return nil, err
+	}
+	served := make(map[string]map[string]bool)
 	names := make(map[string]bool)
-	for _, plugin := range generation.Plugins() {
-		if pluginKey == "" || plugin.Meta.Key == pluginKey {
-			for _, name := range plugin.Meta.Models {
-				if served[name] {
-					names[name] = true
-				}
+	for _, ability := range abilities {
+		keys := bindings[ability.ChannelId]
+		if len(keys) == 0 || (pluginKey != "" && !slices.Contains(keys, pluginKey)) {
+			continue
+		}
+		name, ok := generation.CanonicalModel(ability.Model)
+		if !ok {
+			target, found := ResolveTaskModelAlias(generation, ability.Model)
+			if !found || target.Declared == "" {
+				continue
 			}
+			name = target.Declared
+		}
+		if served[name] == nil {
+			served[name] = make(map[string]bool)
+			names[name] = true
+		}
+		for _, key := range keys {
+			served[name][key] = true
 		}
 	}
 	// Models of the installed versions of plugins with saved prices that are
@@ -443,7 +490,7 @@ func GetModelPricingIssues(pluginKey string) ([]ModelPricingIssue, error) {
 				continue
 			case variant.Stale:
 				reason = ModelPricingIssueStale
-			case !served[entry.ModelName], variant.Compatible:
+			case !served[entry.ModelName][variant.PluginKey], variant.Compatible:
 				continue
 			// fixed() and chat prices mark ordinary channel pricing: the
 			// provider has no task price.

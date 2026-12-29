@@ -33,6 +33,15 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		}
 		if len(groups) > 0 {
 			item.EnableGroup = groups
+			if len(item.RoutePlugins) > 0 {
+				plugins := make(map[string]string)
+				for _, group := range groups {
+					if key, ok := item.RoutePlugins[group]; ok {
+						plugins[group] = key
+					}
+				}
+				item.RoutePlugins = plugins
+			}
 			filtered = append(filtered, item)
 		}
 	}

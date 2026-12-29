@@ -433,7 +433,7 @@ func applyTokenRouting(c *gin.Context, token *model.Token, routing model.TokenRo
 		}
 		pool = routing.Groups
 		if len(pool) == 0 {
-			pool = service.GetUserAutoGroup(userGroup)
+			pool = service.GetUserEffectiveAutoGroups(userGroup)
 		}
 	case routing.UsesAllGroups():
 		if len(routing.Groups) > 0 {
@@ -456,7 +456,10 @@ func applyTokenRouting(c *gin.Context, token *model.Token, routing model.TokenRo
 	if len(routing.Models) > 0 {
 		available := map[string][]string{}
 		for _, item := range model.GetPricing() {
-			available[item.ModelName] = item.EnableGroup
+			available[item.ModelName] = append(available[item.ModelName], item.EnableGroup...)
+			if root := model.RouteRoot(item.ModelName); root != "" && root != item.ModelName {
+				available[root] = append(available[root], item.EnableGroup...)
+			}
 		}
 		for name, groups := range routing.Models {
 			enabled, ok := available[name]

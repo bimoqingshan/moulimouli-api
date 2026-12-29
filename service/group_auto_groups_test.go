@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -91,9 +92,17 @@ func TestDefaultRoutingStrategyAndEffectiveAutoGroups(t *testing.T) {
 
 	require.NoError(t, setting.UpdateDefaultRoutingStrategy("cost"))
 	assert.Equal(t, []string{"svip", "default", "vip"}, GetRequestAutoGroups(ctx, "default"))
+	common.SetContextKey(ctx, constant.ContextKeyTokenRouting, model.TokenRouting{
+		Models: map[string][]string{"root": {"vip", "svip"}},
+	})
+	assert.Equal(t, "cost", EffectiveRequestRouting(ctx).Strategy)
+	pool := GetRequestAutoGroups(ctx, "default")
+	assert.Equal(t, []string{"vip", "svip"}, ModelRouteGroups(ctx, "root", pool))
+	assert.Equal(t, []string{"svip", "default", "vip"}, ModelRouteGroups(ctx, "other", pool))
 
 	// Explicit per-token custom group snapshots are never overridden by DefaultRoutingStrategy.
 	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip"})
+	assert.Empty(t, EffectiveRequestRouting(ctx).Strategy)
 	assert.Equal(t, []string{"vip"}, GetRequestAutoGroups(ctx, "default"))
 
 	// Pure route groups: no hidden member group redirection.
