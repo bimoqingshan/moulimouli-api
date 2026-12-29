@@ -81,6 +81,7 @@ func TestPricingAliasCarriesPluginUsageSchemaAndTailExpr(t *testing.T) {
 	mapping := `{"alias-model":"pricing-usage-model"}`
 	channel := &Channel{
 		Id:           910,
+		Setting:      common.GetPointer(`{"task_plugin_key":"pricing-usage-probe"}`),
 		Type:         constant.ChannelTypeTaskPlugin,
 		Key:          "key-910",
 		Status:       1,
@@ -116,6 +117,15 @@ func TestPricingAliasCarriesPluginUsageSchemaAndTailExpr(t *testing.T) {
 	assert.Equal(t, `u("seconds")`, pricing["alias-model"].BillingExpr)
 	assert.Equal(t, "tiered_expr", pricing["pricing-usage-model"].BillingMode)
 	assert.Equal(t, `u("seconds")`, pricing["pricing-usage-model"].BillingExpr)
+
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.plugin_billing_expr": `{"pricing-usage-probe::pricing-usage-model":"u(\"seconds\") * 3"}`,
+	}))
+	InvalidatePricingCache()
+	aliasRoutes := pricingByModel(GetPricing())["alias-model"].ChannelRoutes
+	require.Len(t, aliasRoutes, 1)
+	assert.Equal(t, pluginKey, aliasRoutes[0].PluginKey)
+	assert.Equal(t, `u("seconds") * 3`, aliasRoutes[0].BillingExpr)
 
 	ownMapping := `{"alias-own-expr":"pricing-usage-model"}`
 	own := &Channel{

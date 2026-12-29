@@ -35,6 +35,7 @@ import (
 const contextKeyTaskPluginEndpointModel = "task_plugin_endpoint_model_request"
 
 const contextKeyTaskPluginEndpointSelection = "task_plugin_endpoint_channel_selection"
+const contextKeyAudioRequestRejection = "audio_request_rejection"
 
 type taskPluginEndpointSelection struct {
 	Generation *pluginruntime.RoutingGeneration
@@ -523,18 +524,14 @@ func RouteTaskPluginEndpoint() gin.HandlerFunc {
 			pinEndpoint(c)
 			return
 		}
-		endpoint, found := lookupTaskPluginEndpoint(generation, c.Request.Method, c.Request.URL.Path, request.Model)
+		endpoint, found := service.LookupTaskPluginEndpoint(generation, c.Request.Method, c.Request.URL.Path, request.Model)
 		if !found {
 			c.Set(contextKeyTaskPluginEndpointModel, *request)
 			c.Next()
 			return
 		}
 
-		filter := dto.ChannelFilter{Kind: dto.FilterTaskPluginEndpoint, RequestPath: c.Request.URL.Path}
-		for _, candidate := range endpoint.Candidates {
-			filter.TaskPluginKeys = append(filter.TaskPluginKeys, candidate.Plugin.Meta.Key)
-			filter.TaskPluginChannelTypes = append(filter.TaskPluginChannelTypes, candidate.Plugin.Meta.ChannelTypes...)
-		}
+		filter := service.TaskPluginEndpointFilter(endpoint, c.Request.URL.Path)
 		constraints := service.GetChannelConstraints(c)
 		filterIndex := len(constraints.Filters)
 		constraints.AddFilter(filter)
@@ -564,27 +561,6 @@ func RouteTaskPluginEndpoint() gin.HandlerFunc {
 		}
 		pinEndpoint(c)
 	}
-}
-
-func lookupTaskPluginEndpoint(generation *pluginruntime.RoutingGeneration, method, path, modelName string) (pluginruntime.PinnedEndpoint, bool) {
-	lookupModel, pinModel, mappedModel := modelName, modelName, ""
-	if declared, ok := generation.CanonicalModel(modelName); ok {
-		lookupModel, pinModel = declared, declared
-	} else if target, ok := model.ResolveTaskModelAlias(generation, modelName); ok {
-		if target.Declared == "" {
-			return pluginruntime.PinnedEndpoint{}, false
-		}
-		lookupModel, pinModel, mappedModel = target.Declared, target.Alias, target.Declared
-	}
-	candidates := generation.LookupEndpointCandidates(method, path, lookupModel)
-	if len(candidates) == 0 {
-		return pluginruntime.PinnedEndpoint{}, false
-	}
-	binding := candidates[0]
-	return pluginruntime.PinnedEndpoint{
-		Generation: generation, Plugin: binding.Plugin, Protocol: binding.Protocol,
-		Operation: binding.Operation, Model: pinModel, MappedModel: mappedModel, Candidates: candidates,
-	}, true
 }
 
 // PinTaskPluginEndpoint decides shared-endpoint ownership without executing
@@ -618,7 +594,7 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		pinnedEndpoint, found := lookupTaskPluginEndpoint(generation, c.Request.Method, c.Request.URL.Path, claimedModel)
+		pinnedEndpoint, found := service.LookupTaskPluginEndpoint(generation, c.Request.Method, c.Request.URL.Path, claimedModel)
 		if !found {
 			c.Set(contextKeyTaskPluginEndpointModel, *modelRequest)
 			c.Next()
@@ -824,6 +800,13 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 		stream := false
 		if body, bodyOK := requestContext.Body.(map[string]any); bodyOK && body["kind"] == string(pluginruntime.BodyJSON) {
 			requestBody, _ := body["value"].(map[string]any)
+			if pinned.Protocol == pluginruntime.ProtocolOpenAIAudio {
+				format, _ := requestBody["stream_format"].(string)
+				if strings.EqualFold(strings.TrimSpace(format), "sse") {
+					abortWithOpenAiMessage(c, http.StatusBadRequest, "SSE streaming is not supported; poll GET /v1/audio/{id} for task completion", "stream_not_supported")
+					return
+				}
+			}
 			if streamValue, present := requestBody["stream"]; present {
 				stream, ok = streamValue.(bool)
 				if !ok {
@@ -856,7 +839,7 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 		var resolvedBodyText json.RawMessage
 		var failures []string
 		rejectedPlugins := make(map[string][]string)
-		for _, candidate := range candidates {
+		for index, candidate := range candidates {
 			candidateContext := protocolContext
 			candidateContext.Protocol = candidate.Protocol
 			candidateContext.Operation = candidate.Operation.Name
@@ -888,6 +871,15 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 			if detail != "" {
 				logger.LogWarn(c, common.LogText("task_plugin subsystem=endpoint event=prepare_rejected generation=%d plugin=%q stage=parse_request reason=%s err=%q elapsed_ms=%d",
 					pinned.Generation.Number, candidate.Plugin.Meta.Key, reason, detail, time.Since(hookStarted).Milliseconds()))
+				// Another decoder may accept the model without having a usable channel.
+				// Keep the selected channel's error until distribution tries the alternatives.
+				if pinned.Protocol == pluginruntime.ProtocolOpenAIAudio && callErr != nil {
+					value, _ := c.Get(contextKeyTaskPluginEndpointSelection)
+					selected, _ := value.(taskPluginEndpointSelection)
+					if owner, found := pinnedEndpointCandidateForChannel(c, selected.Channel, candidate.Plugin.Meta.Key); found && owner == index {
+						c.Set(contextKeyAudioRequestRejection, detail)
+					}
+				}
 				if _, seen := rejectedPlugins[detail]; !seen {
 					failures = append(failures, detail)
 				}

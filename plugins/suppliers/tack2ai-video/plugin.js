@@ -127,6 +127,10 @@ const PER_REQUEST_USAGE_SCHEMA = {
 };
 
 const TOTAL_SECONDS_USAGE_SCHEMA = {
+  reference_duration_source: {
+    enum: ["reserved", "reported", "declared"],
+    description: { en: "Reference duration source", zh: "参考时长来源" },
+  },
   seconds: {
     type: "number",
     unit: "second",
@@ -179,6 +183,10 @@ const TOKEN_VIDEO_USAGE_EXAMPLES = [
 ];
 
 const UPSCALE_USAGE_SCHEMA = {
+  duration_source: {
+    enum: ["reserved", "reported", "declared"],
+    description: { en: "Source duration origin", zh: "源视频时长来源" },
+  },
   seconds: {
     type: "number",
     unit: "second",
@@ -233,7 +241,7 @@ export const meta = {
     en: "Tack2AI video generation via unified Video API",
     zh: "源点视频生成统一协议适配",
   },
-  version: "2.1.1",
+  version: "2.1.2",
   author: { name: "MouliMouli" },
   baseUrl: "https://ai.tack2ai.cn",
   models: ALL_VIDEO_MODELS,
@@ -367,39 +375,48 @@ function smartMaxForModel(model) {
 
 function normalizeSeconds(req, model, forBilling) {
   const raw = rawDurationValue(req);
+  if (model === "Gemini Omni 1.2 Flash") {
+    if (raw === undefined || raw === null || raw === "") return 10;
+    if (Number(raw) !== 10 && Number(raw) !== 15) throw new Error("seconds must be 10 or 15");
+  }
   if (raw === undefined || raw === null || raw === "") return 5;
   const num = Number(raw);
   const smartMax = smartMaxForModel(model);
   if (num === -1 && smartMax > 0) {
     return forBilling ? smartMax : -1;
   }
-  if (!Number.isFinite(num) || num <= 0 || num > 3600) {
+  if (!Number.isFinite(num) || num < 1 || num > 3600) {
     throw new Error("seconds must be between 1 and 3600");
   }
   return Math.round(num);
 }
 
-function normalizeReferenceSeconds(req) {
+function maxReferenceSeconds(model) {
+  if (model === "wan3.0-video" || model === "wan3.0-video-prime") return 15;
+  if (model === "seedance-2.6 Special") return 30.2;
+  return 30;
+}
+
+function normalizeReferenceSeconds(req, model) {
+  if (!hasReferenceVideo(req)) return 0;
   const metadata = req.metadata && typeof req.metadata === "object" && !Array.isArray(req.metadata) ? req.metadata : {};
   const raw = req.reference_seconds !== undefined ? req.reference_seconds : metadata.reference_seconds;
-  if (raw !== undefined && raw !== null && raw !== "") {
-    const num = Number(raw);
-    if (!Number.isFinite(num) || num < 0 || num > 3600) {
-      throw new Error("reference_seconds must be between 0 and 3600");
-    }
-    return Math.round(num);
-  }
-  let sum = 0;
-  if (Array.isArray(req.videos)) {
-    for (const entry of req.videos) {
-      if (entry && typeof entry === "object" && entry.duration !== undefined && entry.duration !== null && entry.duration !== "") {
-        const d = Number(entry.duration);
-        if (Number.isFinite(d) && d > 0) sum += d;
-      }
+  let sum = Number(raw);
+  if (raw === undefined || raw === null || raw === "") {
+    const media = req.input && Array.isArray(req.input.media) ? req.input.media : null;
+    sum = 0;
+    for (const entry of media || req.videos || []) {
+      if (media && (!entry || entry.type !== "reference_video")) continue;
+      const d = Number(entry && entry.duration);
+      if (!Number.isFinite(d) || d <= 0) throw new Error("reference_seconds is required for reference videos");
+      sum += d;
     }
   }
-  if (sum <= 0) return 0;
-  return Math.min(3600, Math.round(sum));
+  const limit = maxReferenceSeconds(model);
+  if (!Number.isFinite(sum) || sum <= 0 || sum > limit) {
+    throw new Error("reference_seconds must be positive and at most " + limit);
+  }
+  return sum;
 }
 
 function collectInputMedia(req) {
@@ -480,14 +497,20 @@ function inferVideoMode(req, media) {
 }
 
 function hasReferenceVideo(req) {
-  if (Array.isArray(req.videos) && req.videos.length > 0) return true;
-  const media = req.input && typeof req.input === "object" && Array.isArray(req.input.media) ? req.input.media : [];
-  for (const item of media) {
-    if (item && typeof item === "object" && trimmed(item.type).toLowerCase() === "reference_video" && trimmed(item.url)) {
-      return true;
-    }
+  return collectInputMedia(req).some((item) => item.type === "reference_video");
+}
+
+const UPSCALE_MAX_SECONDS = 180;
+
+function upscaleSourceSeconds(req) {
+  const video = Array.isArray(req.videos) && req.videos[0];
+  const media = req.input && Array.isArray(req.input.media) && req.input.media[0];
+  const raw = req.source_seconds !== undefined ? req.source_seconds : rawDurationValue(req);
+  const seconds = Number(raw !== undefined ? raw : (video || media || {}).duration);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > UPSCALE_MAX_SECONDS) {
+    throw new Error("source_seconds is required for video upscaling and must be positive and at most 180");
   }
-  return false;
+  return seconds;
 }
 
 function extractUpscaleVideoURL(req) {
@@ -658,6 +681,14 @@ export function parseSubmitResponse(ctx, resp) {
   const body = resp && resp.body && typeof resp.body === "object" ? resp.body : {};
   const taskId = trimmed(body.id || body.task_id || body.taskId || (body.data && body.data.id));
   if (!taskId) throw new Error(errorMessage(body));
+  const model = currentModel(ctx);
+  if (isUpscaleModel(model)) {
+    return { taskId: taskId, taskData: body, state: { sourceSeconds: upscaleSourceSeconds(ctx.requestBody || {}) } };
+  }
+  if (isTotalSecondsModel(model)) {
+    const referenceSeconds = normalizeReferenceSeconds(ctx.requestBody || {}, model);
+    if (referenceSeconds > 0) return { taskId: taskId, taskData: body, state: { referenceSeconds } };
+  }
   return { taskId: taskId, taskData: body };
 }
 
@@ -665,22 +696,24 @@ export function extractUsage(ctx) {
   const req = ctx.requestBody || {};
   const model = currentModel(ctx);
   if (isUpscaleModel(model)) {
-    return {
-      seconds: normalizeSeconds(req, model, true),
-    };
+    upscaleSourceSeconds(req);
+    return { seconds: UPSCALE_MAX_SECONDS, duration_source: "reserved" };
   }
   if (isPerRequestModel(model)) {
     return {
       count: 1,
-      resolution: normalizeResolution(req),
+      resolution: upstreamResolution(req, model).toLowerCase(),
     };
   }
   if (isTotalSecondsModel(model)) {
-    return {
+    const hasReference = normalizeReferenceSeconds(req, model) > 0;
+    const usage = {
       seconds: normalizeSeconds(req, model, true),
-      reference_seconds: normalizeReferenceSeconds(req),
-      resolution: normalizeResolution(req),
+      reference_seconds: hasReference ? maxReferenceSeconds(model) : 0,
+      resolution: upstreamResolution(req, model).toLowerCase(),
     };
+    if (hasReference) usage.reference_duration_source = "reserved";
+    return usage;
   }
   if (isTokenVideoModel(model)) {
     const res = normalizeResolution(req);
@@ -694,7 +727,7 @@ export function extractUsage(ctx) {
   }
   return {
     seconds: normalizeSeconds(req, model, true),
-    resolution: normalizeResolution(req),
+    resolution: upstreamResolution(req, model).toLowerCase(),
     reference_video: hasReferenceVideo(req) ? "yes" : "no",
   };
 }
@@ -758,6 +791,16 @@ export function extractUsageOnComplete(task, taskResult, body) {
   }
   const payload = body && typeof body === "object" ? body : {};
   const billing = payload.billing && typeof payload.billing === "object" ? payload.billing : {};
+  if (isUpscaleModel(model)) {
+    for (const raw of [billing.billed_seconds, billing.source_seconds, billing.input_seconds, payload.source_seconds, payload.seconds, payload.duration]) {
+      const seconds = Number(raw);
+      if (Number.isFinite(seconds) && seconds > 0 && seconds <= UPSCALE_MAX_SECONDS) {
+        return { seconds: seconds, duration_source: "reported" };
+      }
+    }
+    const declared = task.state && task.state.sourceSeconds;
+    return declared ? { seconds: declared, duration_source: "declared" } : {};
+  }
   if (isTokenVideoModel(model)) {
     const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : {};
     const tokCandidates = [usage.completion_tokens, billing.completion_tokens];
@@ -771,24 +814,42 @@ export function extractUsageOnComplete(task, taskResult, body) {
     return {};
   }
   const facts = {};
-  const secCandidates = [billing.billed_seconds, billing.output_seconds, billing.raw_total_seconds, payload.seconds, payload.duration];
-  for (const raw of secCandidates) {
+  const totalBasis = model === "wan3.0-video" || model === "wan3.0-video-prime";
+  const secCandidates = [
+    [billing.output_seconds, false], [billing.billed_seconds, totalBasis],
+    [billing.raw_total_seconds, true], [payload.seconds, false], [payload.duration, false],
+  ];
+  let secondsIncludeInput = false;
+  for (const [raw, includesInput] of secCandidates) {
     if (raw === undefined || raw === null || raw === "") continue;
     const num = Number(raw);
     if (Number.isFinite(num) && num > 0 && num <= 3600) {
-      facts.seconds = Math.round(num);
+      facts.seconds = num;
+      secondsIncludeInput = includesInput;
       break;
     }
   }
   if (isTotalSecondsModel(model)) {
-    const refCandidates = [billing.input_seconds, payload.reference_seconds];
+    const declared = task.state && task.state.referenceSeconds;
+    if (declared) {
+      facts.reference_seconds = declared;
+      facts.reference_duration_source = "declared";
+    }
+    const refCandidates = [billing.input_seconds, billing.input_video_seconds, payload.reference_seconds];
     for (const raw of refCandidates) {
       if (raw === undefined || raw === null || raw === "") continue;
       const num = Number(raw);
       if (Number.isFinite(num) && num >= 0 && num <= 3600) {
-        facts.reference_seconds = Math.round(num);
+        facts.reference_seconds = num;
+        facts.reference_duration_source = "reported";
         break;
       }
+    }
+    // Never count the reference twice when WAN reports combined billed time.
+    if (secondsIncludeInput) {
+      const inputSeconds = Math.min(facts.seconds, facts.reference_seconds || 0);
+      facts.seconds -= inputSeconds;
+      facts.reference_seconds = inputSeconds;
     }
   }
   return facts;
@@ -804,6 +865,7 @@ export const protocols = {
         if (!extractUpscaleVideoURL(req)) {
           throw new Error("video_url or videos[0] is required for topaz-starlight2.6");
         }
+        upscaleSourceSeconds(req);
         return {
           kind: "submit",
           model: ctx.model,
@@ -814,7 +876,7 @@ export const protocols = {
       const draftTaskId = validateDraftOptions(req);
       if (!trimmed(req.prompt) && !draftTaskId) throw new Error("prompt is required");
       normalizeSeconds(req, ctx.model, false);
-      if (req.reference_seconds !== undefined) normalizeReferenceSeconds(req);
+      if (isTotalSecondsModel(ctx.model)) normalizeReferenceSeconds(req, ctx.model);
       const hasFrames =
         Boolean(trimmed(req.first_frame || req.first_frame_image || req.first_frame_url)) ||
         Boolean(trimmed(req.last_frame || req.last_frame_image || req.last_frame_url || req.image_tail)) ||

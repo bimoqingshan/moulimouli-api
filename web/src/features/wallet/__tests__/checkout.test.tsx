@@ -23,10 +23,12 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it, vi } from 'vitest'
+import i18next from 'i18next'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
@@ -46,7 +48,7 @@ const info = {
   pay_methods: [{ type: 'alipay', name: 'Alipay' }],
 }
 
-function renderWallet(fail?: string) {
+function renderWallet(fail?: string, payMethods = info.pay_methods) {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -57,8 +59,20 @@ function renderWallet(fail?: string) {
       fail = undefined
       return { data: { success: false, message: 'Temporarily unavailable' } }
     }
+    if (url.startsWith('/api/user/topup/self?')) {
+      const items = ['xunhupay', 'alipay'].map((method, id) => ({
+        id,
+        amount: 10,
+        money: 9.98,
+        status: 'success',
+        trade_no: `order-${id}`,
+        payment_method: method,
+        create_time: 1,
+      }))
+      return { data: { success: true, data: { items, total: items.length } } }
+    }
     const responses: Record<string, unknown> = {
-      '/api/user/topup/info': info,
+      '/api/user/topup/info': { ...info, pay_methods: payMethods },
       '/api/user/self': { quota: 500000, request_count: 0 },
       '/api/user/aff': 'invite',
       '/api/subscription/plans': [],
@@ -91,14 +105,71 @@ afterEach(() => {
   })
 })
 
+describe('XunHuPay display name', () => {
+  beforeEach(async () => {
+    i18next.addResourceBundle('zh', 'translation', zh.translation)
+    await i18next.changeLanguage('zh')
+  })
+
+  afterEach(async () => {
+    await i18next.changeLanguage('en')
+  })
+
+  it('preserves a custom label matching a translation key throughout checkout and history', async () => {
+    const user = userEvent.setup()
+    const post = renderWallet(undefined, [{ type: 'xunhupay', name: 'Alipay' }])
+    await screen.findByText('9.98')
+    await user.click(screen.getByRole('button', { name: 'Alipay' }))
+    const confirm = await screen.findByRole('alertdialog')
+    expect(within(confirm).getByText('Alipay')).toBeVisible()
+    post.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          mode: 'qr_code',
+          trade_no: 'order-0',
+          url: '/payment.png',
+          expires_at: Math.floor(Date.now() / 1000) + 300,
+        },
+      },
+    })
+    await user.click(within(confirm).getByRole('button', { name: '确认付款' }))
+    const qr = await screen.findByRole('dialog', { name: 'Alipay' })
+    expect(within(qr).getByRole('img', { name: '扫码支付' })).toBeVisible()
+    expect(post).toHaveBeenCalledWith(
+      '/api/user/xunhupay/pay',
+      { amount: 10 },
+      expect.anything()
+    )
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: '订单历史' }))
+    expect(
+      await screen.findByRole('article', { name: 'order-0' })
+    ).toHaveTextContent('Alipay')
+    expect(screen.getByRole('article', { name: 'order-1' })).toHaveTextContent(
+      '支付宝'
+    )
+  })
+
+  it.each(['XunHuPay', '', '  '])(
+    'localizes the default name for %j',
+    async (name) => {
+      renderWallet(undefined, [{ type: 'xunhupay', name }])
+      await screen.findByRole('spinbutton')
+      expect(screen.getByRole('button', { name: '虎皮椒' })).toBeVisible()
+    }
+  )
+})
+
 it('estimates purchasing power for a model outside the default group without a route picker', async () => {
   const user = userEvent.setup()
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  useAuthStore.getState().auth.setUser({ id: 1, role: 1, username: 'alice' })
+  const account = { id: 1, role: 1, username: 'alice', group: 'default' }
+  useAuthStore.getState().auth.setUser(account)
   client.setQueryData(STATUS_QUERY_KEY, { price: 1, quota_per_unit: 500000 })
-  client.setQueryData(['pricing'], {
+  client.setQueryData(['pricing', account.id, account.group], {
     data: [
       {
         model_name: 'example',

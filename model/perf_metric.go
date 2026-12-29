@@ -26,26 +26,63 @@ func (PerfMetric) TableName() string {
 	return "perf_metrics"
 }
 
+// PerfChannelMetric is the attributed part of a PerfMetric bucket. Existing
+// totals and samples recorded without a channel have no matching detail.
+type PerfChannelMetric struct {
+	ModelName      string `gorm:"size:128;primaryKey"`
+	Group          string `gorm:"column:group;size:64;primaryKey"`
+	BucketTs       int64  `gorm:"primaryKey;autoIncrement:false;index:idx_perf_channel_bucket_ts"`
+	ChannelID      int    `gorm:"primaryKey;autoIncrement:false"`
+	RequestCount   int64
+	SuccessCount   int64
+	TotalLatencyMs int64
+	TtftSumMs      int64
+	TtftCount      int64
+	OutputTokens   int64
+	GenerationMs   int64
+}
+
 func UpsertPerfMetric(metric *PerfMetric) error {
+	return UpsertPerfMetricForChannel(metric, 0)
+}
+
+// UpsertPerfMetricForChannel commits the total and its breakdown together.
+// Older readers keep using just the total and never count a channel twice.
+func UpsertPerfMetricForChannel(metric *PerfMetric, channelID int) error {
 	if metric == nil || metric.RequestCount == 0 {
 		return nil
 	}
-	return DB.Clauses(clause.OnConflict{
-		Columns: []clause.Column{
-			{Name: "model_name"},
-			{Name: "group"},
-			{Name: "bucket_ts"},
-		},
-		DoUpdates: clause.Assignments(map[string]any{
-			"request_count":    gorm.Expr("perf_metrics.request_count + ?", metric.RequestCount),
-			"success_count":    gorm.Expr("perf_metrics.success_count + ?", metric.SuccessCount),
-			"total_latency_ms": gorm.Expr("perf_metrics.total_latency_ms + ?", metric.TotalLatencyMs),
-			"ttft_sum_ms":      gorm.Expr("perf_metrics.ttft_sum_ms + ?", metric.TtftSumMs),
-			"ttft_count":       gorm.Expr("perf_metrics.ttft_count + ?", metric.TtftCount),
-			"output_tokens":    gorm.Expr("perf_metrics.output_tokens + ?", metric.OutputTokens),
-			"generation_ms":    gorm.Expr("perf_metrics.generation_ms + ?", metric.GenerationMs),
-		}),
-	}).Create(metric).Error
+	columns := []clause.Column{{Name: "model_name"}, {Name: "group"}, {Name: "bucket_ts"}}
+	total := clause.OnConflict{Columns: columns, DoUpdates: perfMetricIncrements("perf_metrics", metric)}
+	if channelID == 0 {
+		return DB.Clauses(total).Create(metric).Error
+	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(total).Create(metric).Error; err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   append(columns, clause.Column{Name: "channel_id"}),
+			DoUpdates: perfMetricIncrements("perf_channel_metrics", metric),
+		}).Create(&PerfChannelMetric{
+			ModelName: metric.ModelName, Group: metric.Group, BucketTs: metric.BucketTs, ChannelID: channelID,
+			RequestCount: metric.RequestCount, SuccessCount: metric.SuccessCount,
+			TotalLatencyMs: metric.TotalLatencyMs, TtftSumMs: metric.TtftSumMs, TtftCount: metric.TtftCount,
+			OutputTokens: metric.OutputTokens, GenerationMs: metric.GenerationMs,
+		}).Error
+	})
+}
+
+func perfMetricIncrements(table string, metric *PerfMetric) clause.Set {
+	return clause.Assignments(map[string]any{
+		"request_count":    gorm.Expr(table+".request_count + ?", metric.RequestCount),
+		"success_count":    gorm.Expr(table+".success_count + ?", metric.SuccessCount),
+		"total_latency_ms": gorm.Expr(table+".total_latency_ms + ?", metric.TotalLatencyMs),
+		"ttft_sum_ms":      gorm.Expr(table+".ttft_sum_ms + ?", metric.TtftSumMs),
+		"ttft_count":       gorm.Expr(table+".ttft_count + ?", metric.TtftCount),
+		"output_tokens":    gorm.Expr(table+".output_tokens + ?", metric.OutputTokens),
+		"generation_ms":    gorm.Expr(table+".generation_ms + ?", metric.GenerationMs),
+	})
 }
 
 func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64) ([]PerfMetric, error) {
@@ -59,14 +96,18 @@ func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64) 
 	return metrics, err
 }
 
-// Each row is already unique by model, group and bucket. Fetch the visible
-// window in one read instead of querying each model when its card opens.
-func GetRoutePerfMetrics(groups []string, startTs, endTs int64) ([]PerfMetric, error) {
+// Read both dimensions in one snapshot. Channel zero denotes the full total,
+// including historical samples that predate the channel breakdown.
+func GetRoutePerfMetrics(groups []string, startTs, endTs int64) ([]PerfChannelMetric, error) {
 	if len(groups) == 0 {
 		return nil, nil
 	}
-	var rows []PerfMetric
-	err := DB.Where(commonGroupCol+" IN ? AND bucket_ts >= ? AND bucket_ts <= ?", groups, startTs, endTs).Find(&rows).Error
+	columns := "model_name, " + commonGroupCol + ", bucket_ts, request_count, success_count, total_latency_ms, ttft_sum_ms, ttft_count, output_tokens, generation_ms"
+	window := commonGroupCol + " IN ? AND bucket_ts >= ? AND bucket_ts <= ?"
+	totals := DB.Model(&PerfMetric{}).Select("0 AS channel_id, "+columns).Where(window, groups, startTs, endTs)
+	channels := DB.Model(&PerfChannelMetric{}).Select("channel_id, "+columns).Where(window, groups, startTs, endTs)
+	var rows []PerfChannelMetric
+	err := DB.Raw("? UNION ALL ?", totals, channels).Scan(&rows).Error
 	return rows, err
 }
 
@@ -149,7 +190,12 @@ func DeletePerfMetricsBefore(cutoffTs int64) error {
 	if cutoffTs <= 0 {
 		return nil
 	}
-	return DB.Where("bucket_ts < ?", cutoffTs).Delete(&PerfMetric{}).Error
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("bucket_ts < ?", cutoffTs).Delete(&PerfMetric{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("bucket_ts < ?", cutoffTs).Delete(&PerfChannelMetric{}).Error
+	})
 }
 
 func PerfMetricStartTime(hours int) int64 {

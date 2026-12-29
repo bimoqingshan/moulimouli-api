@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { GroupRatioBadge } from '@/features/keys/components/auto-group-visuals'
 import {
+  groupSamples,
+  lineHealth,
   summarizeRoutes,
   type RouteMetricsIndex,
   type RouteMetricsState,
@@ -19,6 +21,7 @@ import { cn } from '@/lib/utils'
 
 import { getModelCategory } from '../lib/model-category'
 import type { RouteGroup } from '../lib/route-families'
+import type { ChannelRoute } from '../types'
 import { ModelPerfStrip } from './model-perf-strip'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
@@ -28,7 +31,7 @@ interface RouteGroupListProps {
   options: ModelPriceCellOptions
   metrics?: RouteMetricsIndex
   metricState?: RouteMetricsState
-  onDetails?: (name: string) => void
+  onDetails?: (name: string, channel?: ChannelRoute) => void
   onFavorite?: (name: string) => void
   favorites?: string[]
   lowestRatio?: number
@@ -87,11 +90,10 @@ export function RouteGroupList(props: RouteGroupListProps) {
             group && entries.length > 1
               ? summarizeRoutes(
                   props.root,
-                  entries.flatMap(
-                    ({ model }) =>
-                      props.metrics?.byModel
-                        .get(model.model_name)
-                        ?.get(group) ?? []
+                  groupSamples(
+                    props.metrics,
+                    group,
+                    entries.map(({ model }) => model)
                   )
                 )
               : undefined
@@ -160,10 +162,10 @@ export function RouteGroupList(props: RouteGroupListProps) {
                     ratio === props.lowestRatio
                   const id = model.model_name
                   const favored = props.favorites?.includes(id) ?? false
-                  const perf = props.metrics?.byModel.get(id)?.get(source)
+                  const perf = lineHealth(props.metrics, source, model)
                   return (
                     <li
-                      key={`${source}/${id}`}
+                      key={JSON.stringify([source, id, model.channel_id])}
                       className={cn(
                         grid,
                         'hover:bg-muted/30 focus-within:bg-muted/30 py-3.5 motion-safe:transition-colors'
@@ -182,6 +184,14 @@ export function RouteGroupList(props: RouteGroupListProps) {
                           <code className='min-w-0 text-[13px] leading-relaxed font-medium wrap-anywhere'>
                             {id}
                           </code>
+                          {model.channel_id !== undefined && (
+                            <span className='bg-muted text-muted-foreground shrink-0 rounded-md px-1.5 py-0.5 font-mono text-xs'>
+                              <span className='sr-only'>
+                                {t('Channel ID')}{' '}
+                              </span>
+                              #{model.channel_id}
+                            </span>
+                          )}
                           <CopyButton
                             value={id}
                             className='text-muted-foreground hover:text-brand-accent-ink size-9 rounded-lg @min-[48rem]:size-8'
@@ -189,15 +199,8 @@ export function RouteGroupList(props: RouteGroupListProps) {
                             tooltip={t('Copy model ID')}
                           />
                         </div>
-                        {(id === props.root ||
-                          model.route_constraint ||
-                          lowest) && (
+                        {(model.route_constraint || lowest) && (
                           <div className='text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs'>
-                            {id === props.root && (
-                              <span className='text-brand-accent-ink bg-brand-accent-wash rounded-md px-2 py-1 font-medium'>
-                                {t('Root model')}
-                              </span>
-                            )}
                             {lowest && (
                               <span className='font-medium text-emerald-700 dark:text-emerald-400'>
                                 {t('Lowest route price')}
@@ -285,7 +288,17 @@ export function RouteGroupList(props: RouteGroupListProps) {
                             variant='ghost'
                             className='hover:text-brand-accent-ink h-10 rounded-xl px-2.5 text-[13px] @min-[48rem]:h-9'
                             aria-haspopup='dialog'
-                            onClick={() => props.onDetails?.(id)}
+                            onClick={() =>
+                              props.onDetails?.(
+                                id,
+                                model.channel_id === undefined
+                                  ? undefined
+                                  : {
+                                      channel_id: model.channel_id,
+                                      group: source,
+                                    }
+                              )
+                            }
                           >
                             {t('Details')}
                           </Button>

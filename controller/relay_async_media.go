@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -29,8 +30,29 @@ import (
 var (
 	asyncRelayTimeout    = 10 * time.Minute
 	launchAsyncRelayTask = func(fn func()) { go fn() }
-	asyncRelayRunner     = Relay
+	asyncRelayRunner     = relayWithMetrics
 )
+
+// A 2xx reply is provisional until its payload is usable and the task's
+// terminal update wins. Only an attempt not already sampled by the retry loop
+// has a nonzero attemptStart.
+type asyncRelayMetrics struct {
+	sample       perfmetrics.Sample
+	eligible     bool
+	attemptStart time.Time
+}
+
+func (m asyncRelayMetrics) record(status model.TaskStatus) {
+	if !m.eligible {
+		return
+	}
+	sample := m.sample
+	sample.Success = sample.Success && status == model.TaskStatusSuccess
+	perfmetrics.Record(sample)
+	if !m.attemptStart.IsZero() {
+		service.RecordChannelRoutingOutcome(sample.Model, sample.ChannelID, sample.Success, time.Since(m.attemptStart).Milliseconds(), 0, false)
+	}
+}
 
 func maxAsyncRelayTaskDataBytes() int64 {
 	if constant.MaxFileDownloadMB > 0 {
@@ -158,10 +180,15 @@ func serveAsyncOrdinaryRelay(c *gin.Context, relayFormat types.RelayFormat, obje
 		defer cancel()
 		defer common.CleanupBodyStorage(bgCtx)
 		defer service.CleanupFileSources(bgCtx)
+		var metrics asyncRelayMetrics
+		var finalized bool
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				logger.LogError(bgTimeoutCtx, common.LogText("async relay task %s panicked: %v", bgTask.TaskID, recovered))
-				finalizeAsyncRelayFailure(&bgTask, model.TaskStatusInProgress, "internal_error", "Internal relay error")
+				finalized = finalizeAsyncRelayFailure(&bgTask, model.TaskStatusInProgress, "internal_error", "Internal relay error")
+			}
+			if finalized {
+				metrics.record(bgTask.Status)
 			}
 		}()
 
@@ -178,8 +205,8 @@ func serveAsyncOrdinaryRelay(c *gin.Context, relayFormat types.RelayFormat, obje
 			fromStatus = model.TaskStatusInProgress
 		}
 
-		asyncRelayRunner(bgCtx, relayFormat)
-		persistAsyncRelayOutcome(&bgTask, fromStatus, relayFormat, relayMode, audioFormat, recorder, upstreamAddresses)
+		asyncRelayRunner(bgCtx, relayFormat, &metrics)
+		finalized = persistAsyncRelayOutcome(&bgTask, fromStatus, relayFormat, relayMode, audioFormat, recorder, upstreamAddresses)
 	})
 
 	c.JSON(http.StatusOK, createResp)
@@ -210,13 +237,12 @@ func persistAsyncRelayOutcome(
 	audioFormat string,
 	recorder *httptest.ResponseRecorder,
 	upstreamAddresses []string,
-) {
+) bool {
 	statusCode := recorder.Code
 	bodyBytes := recorder.Body.Bytes()
 	if statusCode < http.StatusOK || statusCode >= http.StatusMultipleChoices {
 		errCode, errMsg := parseAsyncRelayErrorEnvelope(bodyBytes, statusCode, upstreamAddresses)
-		finalizeAsyncRelayFailure(task, fromStatus, errCode, errMsg)
-		return
+		return finalizeAsyncRelayFailure(task, fromStatus, errCode, errMsg)
 	}
 
 	maxBytes := maxAsyncRelayTaskDataBytes()
@@ -226,33 +252,31 @@ func persistAsyncRelayOutcome(
 	case types.RelayFormatOpenAIImage:
 		dataBytes, marshalErr = buildAsyncRelayImageData(bodyBytes)
 		if marshalErr != nil {
-			finalizeAsyncRelayFailure(task, fromStatus, "image_generation_failed", marshalErr.Error())
-			return
+			return finalizeAsyncRelayFailure(task, fromStatus, "image_generation_failed", marshalErr.Error())
 		}
 	case types.RelayFormatOpenAIAudio:
 		contentType := strings.TrimSpace(recorder.Header().Get("Content-Type"))
 		dataBytes, marshalErr = buildAsyncRelayAudioData(relayMode, audioFormat, contentType, bodyBytes)
 		if marshalErr != nil {
-			finalizeAsyncRelayFailure(task, fromStatus, "audio_generation_failed", marshalErr.Error())
-			return
+			return finalizeAsyncRelayFailure(task, fromStatus, "audio_generation_failed", marshalErr.Error())
 		}
 	default:
-		finalizeAsyncRelayFailure(task, fromStatus, "unsupported_relay_format", "Unsupported async relay format")
-		return
+		return finalizeAsyncRelayFailure(task, fromStatus, "unsupported_relay_format", "Unsupported async relay format")
 	}
 
 	if int64(len(dataBytes)) > maxBytes {
-		finalizeAsyncRelayFailure(task, fromStatus, "result_too_large", "Generated result exceeds maximum storage size")
-		return
+		return finalizeAsyncRelayFailure(task, fromStatus, "result_too_large", "Generated result exceeds maximum storage size")
 	}
 
 	task.Status = model.TaskStatusSuccess
 	task.Progress = "100%"
 	task.FinishTime = time.Now().Unix()
 	task.Data = json.RawMessage(dataBytes)
-	if _, err := task.UpdateWithStatus(fromStatus); err != nil {
+	won, err := task.UpdateWithStatus(fromStatus)
+	if err != nil {
 		logger.LogError(context.Background(), common.LogText("async relay task %s success update failed: %v", task.TaskID, err))
 	}
+	return won
 }
 
 func buildAsyncRelayImageData(bodyBytes []byte) ([]byte, error) {
@@ -367,7 +391,7 @@ func parseAsyncRelayErrorEnvelope(bodyBytes []byte, statusCode int, upstreamAddr
 	return code, message
 }
 
-func finalizeAsyncRelayFailure(task *model.Task, fromStatus model.TaskStatus, code, message string) {
+func finalizeAsyncRelayFailure(task *model.Task, fromStatus model.TaskStatus, code, message string) bool {
 	if strings.TrimSpace(message) == "" {
 		message = "task failed"
 	}
@@ -387,9 +411,11 @@ func finalizeAsyncRelayFailure(task *model.Task, fromStatus model.TaskStatus, co
 	if encoded, err := common.Marshal(payload); err == nil {
 		task.Data = json.RawMessage(encoded)
 	}
-	if _, err := task.UpdateWithStatus(fromStatus); err != nil {
+	won, err := task.UpdateWithStatus(fromStatus)
+	if err != nil {
 		logger.LogError(context.Background(), common.LogText("async relay task %s failure update failed: %v", task.TaskID, err))
 	}
+	return won
 }
 
 func respondAsyncRelayError(c *gin.Context, status int, errType, code, message string) {

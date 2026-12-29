@@ -208,9 +208,19 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
 			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Public"}`))
 			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"internal":2}`))
+			previous := config.GlobalConfig.ExportAllConfigs()["billing_setting.channel_billing_expr"]
+			t.Cleanup(func() {
+				require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.channel_billing_expr": previous}))
+			})
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.channel_billing_expr": `{"1":{"shared":"tier(\"base\", p * 1)"},"2":{"shared":"tier(\"base\", p * 3)"},"3":{"shared":"tier(\"internal\", p * 4)"}}`}))
+			channel := model.Channel{Id: 4, Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled}
+			channel.SetSetting(dto.ChannelSettings{TaskPluginKey: "internal-image"})
+			require.NoError(t, db.Create(&channel).Error)
 			require.NoError(t, db.Create(&[]model.Ability{
+				{Model: "image", Group: "default", ChannelId: 4, Enabled: true},
 				{Model: "shared", Group: "default", ChannelId: 1, Enabled: true},
-				{Model: "shared", Group: "internal", ChannelId: 1, Enabled: true},
+				{Model: "shared", Group: "default", ChannelId: 2, Enabled: true},
+				{Model: "shared", Group: "internal", ChannelId: 3, Enabled: true},
 				{Model: "private-only", Group: "internal", ChannelId: 1, Enabled: true},
 				{Model: "wildcard", Group: "all", ChannelId: 1, Enabled: true},
 				{Model: "wildcard", Group: "internal", ChannelId: 1, Enabled: true},
@@ -219,14 +229,25 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			t.Cleanup(model.InvalidatePricingCache)
 
 			guest := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))
+			require.Len(t, guest["image"].ChannelRoutes, 1)
+			assert.NotEmpty(t, guest["image"].ChannelRoutes[0].PluginKey)
+			assert.NotEqual(t, "internal-image", guest["image"].ChannelRoutes[0].PluginKey)
+			assert.Equal(t, "internal-image", pricingByModelName(model.GetPricing())["image"].ChannelRoutes[0].PluginKey)
 			assert.Equal(t, []string{"default"}, guest["shared"].EnableGroup)
+			assert.Equal(t, []model.PricingChannelRoute{
+				{Group: "default", ChannelID: 1, BillingExpr: `tier("base", p * 1)`},
+				{Group: "default", ChannelID: 2, BillingExpr: `tier("base", p * 3)`},
+			}, guest["shared"].ChannelRoutes)
+			assert.Empty(t, guest["shared"].RouteBillingExpr)
 			assert.Equal(t, []string{"all"}, guest["wildcard"].EnableGroup)
 			assert.NotContains(t, guest, "private-only")
 			member := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", "internal"))
 			assert.ElementsMatch(t, []string{"default", "internal"}, member["shared"].EnableGroup)
 			assert.Equal(t, []string{"internal"}, member["private-only"].EnableGroup)
+			assert.Len(t, member["shared"].ChannelRoutes, 3)
+			assert.Equal(t, `tier("internal", p * 4)`, member["shared"].RouteBillingExpr["internal"])
 
-			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
+			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}, &model.PerfChannelMetric{}))
 			ts := time.Now().Add(-time.Hour).Unix()
 			require.NoError(t, db.Create(&[]model.PerfMetric{
 				{ModelName: "shared", Group: "default", BucketTs: ts, RequestCount: 1, SuccessCount: 1},
@@ -268,6 +289,61 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 	}
 }
 
+func TestModelSquareSupplierPrivacy(t *testing.T) {
+	groups := map[string]string{"default": "Public"}
+	original := model.Pricing{
+		ModelName: "shared", EnableGroup: []string{"default"},
+		BillingPluginVariants: []model.PricingPluginVariant{
+			{PluginKey: "private-a", PluginName: "Private A", Icon: "provider-a.svg", BillingExpr: "1"},
+			{PluginKey: "private-b", PluginName: "Private B", Icon: "provider-b.svg", BillingExpr: "2"},
+		},
+		ChannelRoutes: []model.PricingChannelRoute{
+			{ChannelID: 24, Group: "default", PluginKey: "private-b"},
+			{ChannelID: 25, Group: "default", PluginKey: "private-a"},
+			{ChannelID: 26, Group: "default"},
+		},
+		RoutePlugins: map[string]string{"default": "private-b"},
+	}
+	for _, role := range []int{common.RoleGuestUser, common.RoleCommonUser, common.RoleAdminUser} {
+		visible := filterPricingByUsableGroups([]model.Pricing{original}, groups)
+		require.Len(t, visible, 1)
+		row := &visible[0]
+		maskPricingSuppliers(role, row)
+		if role == common.RoleAdminUser {
+			assert.Equal(t, "Private A", row.BillingPluginVariants[0].PluginName)
+			assert.Equal(t, "private-b", row.ChannelRoutes[0].PluginKey)
+			assert.Equal(t, "private-b", row.RoutePlugins["default"])
+			continue
+		}
+		raw, err := common.Marshal(row)
+		require.NoError(t, err)
+		assert.NotContains(t, strings.ToLower(string(raw)), "private")
+		assert.NotContains(t, string(raw), ".svg")
+		a, b := row.BillingPluginVariants[0], row.BillingPluginVariants[1]
+		assert.NotEmpty(t, a.PluginKey)
+		assert.NotEqual(t, a.PluginKey, b.PluginKey)
+		assert.Equal(t, "2", b.BillingExpr)
+		assert.Equal(t, b.PluginKey, row.ChannelRoutes[0].PluginKey)
+		assert.Equal(t, a.PluginKey, row.ChannelRoutes[1].PluginKey)
+		assert.Empty(t, row.ChannelRoutes[2].PluginKey)
+		assert.Equal(t, b.PluginKey, row.RoutePlugins["default"])
+	}
+
+	// A replacement at the same position must not look like a price change for the old supplier.
+	updated := original
+	updated.BillingPluginVariants = []model.PricingPluginVariant{
+		original.BillingPluginVariants[1], {PluginKey: "private-c", PluginName: "Private C"},
+	}
+	change := model.CatalogChange{Before: &original, After: &updated, PriceChanged: true}
+	visible, ok := change.ForGroups(groups)
+	require.True(t, ok)
+	maskPricingSuppliers(common.RoleCommonUser, visible.Before, visible.After)
+	before, after := visible.Before.BillingPluginVariants, visible.After.BillingPluginVariants
+	assert.Equal(t, before[1].PluginKey, after[0].PluginKey)
+	assert.NotEqual(t, before[0].PluginKey, after[1].PluginKey)
+	assert.Equal(t, "private-b", original.BillingPluginVariants[1].PluginKey)
+}
+
 func TestCatalogUpdatesCountVisibleFamiliesAndRoutes(t *testing.T) {
 	db := modelManagementDB(t, "sqlite", "")
 	originalGroups := setting.UserUsableGroups2JSONString()
@@ -298,8 +374,8 @@ func TestCatalogUpdatesCountVisibleFamiliesAndRoutes(t *testing.T) {
 	}
 	const path = "/api/pricing/updates"
 	// A hidden root leaves its two aliases independent in the model square.
-	assert.Equal(t, counts{Online: 3, Routes: 3}, modelSquareData[counts](t, GetCatalogUpdates, path, ""))
-	assert.Equal(t, counts{Online: 2, Routes: 5}, modelSquareData[counts](t, GetCatalogUpdates, path, "internal"))
+	assert.Equal(t, counts{Online: 3, Routes: 4}, modelSquareData[counts](t, GetCatalogUpdates, path, ""))
+	assert.Equal(t, counts{Online: 2, Routes: 6}, modelSquareData[counts](t, GetCatalogUpdates, path, "internal"))
 
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{}`))
 	assert.Equal(t, counts{}, modelSquareData[counts](t, GetCatalogUpdates, path, ""))

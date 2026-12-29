@@ -16,6 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from '@tanstack/react-router'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -140,6 +146,9 @@ describe('API key routing', () => {
     installApiFixtures(payloads)
     await renderCreateDrawer()
     expect(screen.getByText(/Smart Routing · Use one key/)).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'Edit routes in Smart Routing' })
+    ).not.toBeInTheDocument()
     expect(screen.queryByText('Group')).not.toBeInTheDocument()
     expect(screen.queryByText('All authorized groups')).not.toBeInTheDocument()
     expect(screen.queryByText('Auto group order')).not.toBeInTheDocument()
@@ -233,24 +242,34 @@ describe('API key routing', () => {
         defaultOptions: { queries: { retry: false } },
       })
       renderedDrawer = { queryClient }
+      const router = createRouter({
+        routeTree: createRootRoute(),
+        history: createMemoryHistory({ initialEntries: ['/keys/'] }),
+      })
       render(
         <QueryClientProvider client={queryClient}>
-          <I18nextProvider i18n={i18n}>
-            <ApiKeysProvider>
-              <ApiKeysMutateDrawer
-                open
-                currentRow={{ ...key, group: 'stale' }}
-                onOpenChange={() => undefined}
-              />
-            </ApiKeysProvider>
-          </I18nextProvider>
+          <RouterContextProvider router={router}>
+            <I18nextProvider i18n={i18n}>
+              <ApiKeysProvider>
+                <ApiKeysMutateDrawer
+                  open
+                  currentRow={{ ...key, group: 'stale' }}
+                  onOpenChange={() => undefined}
+                />
+              </ApiKeysProvider>
+            </I18nextProvider>
+          </RouterContextProvider>
         </QueryClientProvider>
       )
       await waitFor(() =>
         expect(findButton('Save changes', true)).toBeEnabled()
       )
       expect(screen.queryByText('Group')).not.toBeInTheDocument()
-      expect(screen.queryByText(/Smart Routing/)).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: 'Edit routes in Smart Routing' })
+      ).toHaveAttribute('href', '/smart-routing?keyId=5')
+      expect(screen.queryByText('original')).not.toBeInTheDocument()
+      expect(screen.queryByText('custom')).not.toBeInTheDocument()
       expect(screen.queryByText('Cross-group retry')).not.toBeInTheDocument()
       changeInput('Name', 'after')
       fireEvent.click(findButton('Save changes', true))
@@ -316,18 +335,24 @@ describe('API key expiry across editing sessions', () => {
         defaultOptions: { queries: { retry: false } },
       })
       renderedDrawer = { queryClient }
+      const router = createRouter({
+        routeTree: createRootRoute(),
+        history: createMemoryHistory({ initialEntries: ['/keys/'] }),
+      })
       const close = vi.fn()
       const tree = (currentRow: ApiKey, open: boolean) => (
         <QueryClientProvider client={queryClient}>
-          <I18nextProvider i18n={i18n}>
-            <ApiKeysProvider>
-              <ApiKeysMutateDrawer
-                open={open}
-                currentRow={currentRow}
-                onOpenChange={close}
-              />
-            </ApiKeysProvider>
-          </I18nextProvider>
+          <RouterContextProvider router={router}>
+            <I18nextProvider i18n={i18n}>
+              <ApiKeysProvider>
+                <ApiKeysMutateDrawer
+                  open={open}
+                  currentRow={currentRow}
+                  onOpenChange={close}
+                />
+              </ApiKeysProvider>
+            </I18nextProvider>
+          </RouterContextProvider>
         </QueryClientProvider>
       )
       const view = render(tree(first, true))

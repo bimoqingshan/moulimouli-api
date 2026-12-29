@@ -45,6 +45,10 @@ export function buildChatCompletionPayload(
     stream: config.stream,
   }
 
+  if (config.routingStrategy) {
+    payload.routing_strategy = config.routingStrategy
+  }
+
   if (parameterEnabled.temperature) {
     payload.temperature = config.temperature
   }

@@ -21,8 +21,11 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { useAuthStore } from '@/stores/auth-store'
+
 import { Playground } from '..'
-import { DEFAULT_GROUP } from '../constants'
+import { DEFAULT_GROUP, DEFAULT_PARAMETER_ENABLED } from '../constants'
+import { buildChatCompletionPayload, getInitialPlaygroundConfig } from '../lib'
 import { setPendingHomePrompt } from '../lib/storage/prompt-handoff'
 
 const sendChat = vi.hoisted(() => vi.fn())
@@ -32,6 +35,7 @@ vi.mock('../hooks/use-chat-handler', () => ({
 
 afterEach(() => {
   cleanup()
+  useAuthStore.getState().auth.setUser(null)
   setPendingHomePrompt('')
   localStorage.clear()
 })
@@ -77,7 +81,8 @@ it('edits a starter prompt in the existing draft and waits for an explicit submi
   expect(input).toHaveValue('')
 })
 
-it('lets users switch models without a group list or strategy controls', async () => {
+it('starts on smart balance and keeps the selected strategy when switching models without exposing groups', async () => {
+  useAuthStore.getState().auth.setUser({ id: 43, username: 'tester', role: 1 })
   const user = userEvent.setup()
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false } },
@@ -99,8 +104,47 @@ it('lets users switch models without a group list or strategy controls', async (
   await user.click(selectors[0])
   const option = await screen.findByRole('option', { name: 'second-model' })
   expect(screen.queryByText('Model Group')).toBeNull()
-  expect(screen.queryByText('Routing Strategy')).toBeNull()
+  expect(screen.queryByText(/Route-[BC]/)).toBeNull()
+  expect(screen.getByText('Routing Strategy')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Follow site default' })
+  ).toBeNull()
+  const balanced = screen.getByRole('button', { name: 'Smart balance' })
+  expect(balanced).toHaveAttribute('aria-pressed', 'true')
+  expect(
+    buildChatCompletionPayload(
+      [],
+      getInitialPlaygroundConfig(),
+      DEFAULT_PARAMETER_ENABLED
+    )
+  ).not.toHaveProperty('routing_strategy')
+  for (const label of ['Price first', 'Stability first', 'Speed first']) {
+    const choice = screen.getByRole('button', { name: label })
+    await user.click(choice)
+    expect(choice).toHaveAttribute('aria-pressed', 'true')
+    expect(balanced).toHaveAttribute('aria-pressed', 'false')
+  }
   await user.click(option)
   expect(selectors[0]).toHaveAccessibleName('second-model')
+  expect(
+    buildChatCompletionPayload(
+      [],
+      getInitialPlaygroundConfig(),
+      DEFAULT_PARAMETER_ENABLED
+    )
+  ).toMatchObject({
+    model: 'second-model',
+    group: 'auto',
+    routing_strategy: 'speed',
+  })
+  await user.click(selectors[0])
+  await user.click(await screen.findByRole('button', { name: 'Smart balance' }))
+  expect(
+    buildChatCompletionPayload(
+      [],
+      getInitialPlaygroundConfig(),
+      DEFAULT_PARAMETER_ENABLED
+    )
+  ).toMatchObject({ group: 'auto', routing_strategy: 'balanced' })
   client.clear()
 })

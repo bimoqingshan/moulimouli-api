@@ -31,6 +31,7 @@ import {
   Layers3,
   MessageSquareText,
   Network,
+  Route,
   Star,
   TrendingDown,
   Video,
@@ -238,19 +239,34 @@ export function CatalogHeader(props: CatalogHeaderProps) {
               </DocumentationLink>
             )}
             {showKeys && (
-              <Link
-                to='/keys'
-                title={t('Get API Key')}
-                preload={false}
-                onClick={promptForSignIn}
-                className={cn(
-                  buttonVariants(),
-                  'gateway-action size-9 max-w-full rounded-xl p-0 font-semibold wrap-anywhere whitespace-normal sm:h-auto sm:min-h-10 sm:w-auto sm:px-4 sm:py-2'
-                )}
-              >
-                <KeyRound aria-hidden='true' />
-                <span className='max-sm:sr-only'>{t('Get API Key')}</span>
-              </Link>
+              <>
+                <Link
+                  to='/smart-routing'
+                  title={t('Smart Routing')}
+                  preload={false}
+                  onClick={promptForSignIn}
+                  className={cn(
+                    buttonVariants({ variant: 'outline' }),
+                    'size-9 max-w-full rounded-xl p-0 wrap-anywhere whitespace-normal sm:h-auto sm:min-h-10 sm:w-auto sm:px-4 sm:py-2'
+                  )}
+                >
+                  <Route aria-hidden='true' />
+                  <span className='max-sm:sr-only'>{t('Smart Routing')}</span>
+                </Link>
+                <Link
+                  to='/keys'
+                  title={t('Get API Key')}
+                  preload={false}
+                  onClick={promptForSignIn}
+                  className={cn(
+                    buttonVariants(),
+                    'gateway-action size-9 max-w-full rounded-xl p-0 font-semibold wrap-anywhere whitespace-normal sm:h-auto sm:min-h-10 sm:w-auto sm:px-4 sm:py-2'
+                  )}
+                >
+                  <KeyRound aria-hidden='true' />
+                  <span className='max-sm:sr-only'>{t('Get API Key')}</span>
+                </Link>
+              </>
             )}
           </div>
         )}

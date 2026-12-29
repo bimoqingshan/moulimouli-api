@@ -2,6 +2,7 @@ package perfmetrics
 
 import (
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -22,7 +23,13 @@ func flushLoop() {
 	}
 }
 
+// A routes read must see either the hot counters or their committed rows
+// throughout the transfer. Recording new requests does not take this lock.
+var flushMu sync.RWMutex
+
 func flushCompletedBuckets() {
+	flushMu.Lock()
+	defer flushMu.Unlock()
 	currentBucket := bucketStart(time.Now().Unix())
 	hotBuckets.Range(func(key, value any) bool {
 		k := key.(bucketKey)
@@ -37,7 +44,7 @@ func flushCompletedBuckets() {
 			return true
 		}
 
-		err := model.UpsertPerfMetric(&model.PerfMetric{
+		err := model.UpsertPerfMetricForChannel(&model.PerfMetric{
 			ModelName:      k.model,
 			Group:          k.group,
 			BucketTs:       k.bucketTs,
@@ -48,7 +55,7 @@ func flushCompletedBuckets() {
 			TtftCount:      drained.ttftCount,
 			OutputTokens:   drained.outputTokens,
 			GenerationMs:   drained.generationMs,
-		})
+		}, k.channelID)
 		if err != nil {
 			bucket.addCounters(drained)
 			common.SysError(common.LogText("failed to flush perf metric bucket model=%s group=%s bucket=%d: %s", k.model, k.group, k.bucketTs, err.Error()))

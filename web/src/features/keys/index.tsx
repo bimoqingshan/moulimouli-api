@@ -16,9 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
+import { buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 import { ApiKeysDialogs } from './components/api-keys-dialogs'
 import { ApiKeysPrimaryButtons } from './components/api-keys-primary-buttons'
@@ -32,6 +35,15 @@ export function ApiKeys() {
       <SectionPageLayout fixedContent stackActionsOnMobile>
         <SectionPageLayout.Title>{t('API Keys')}</SectionPageLayout.Title>
         <SectionPageLayout.Actions>
+          <Link
+            to='/smart-routing'
+            className={cn(
+              buttonVariants({ variant: 'outline', size: 'sm' }),
+              'h-10 rounded-xl px-3 sm:px-4'
+            )}
+          >
+            {t('Smart Routing')}
+          </Link>
           <ApiKeysPrimaryButtons />
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>

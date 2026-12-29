@@ -81,6 +81,16 @@ func sameCatalogPrice(a, b Pricing) bool {
 	a.EnableGroup, b.EnableGroup = nil, nil
 	a.BillingUsageSchema, b.BillingUsageSchema = nil, nil
 	a.BillingUsageExamples, b.BillingUsageExamples = nil, nil
+	if len(a.ChannelRoutes) > 0 && len(b.ChannelRoutes) > 0 {
+		if !slices.Equal(a.ChannelRoutes, b.ChannelRoutes) {
+			return false
+		}
+	} else if !reflect.DeepEqual(a.RouteBillingExpr, b.RouteBillingExpr) {
+		return false
+	}
+	a.ChannelRoutes, b.ChannelRoutes = nil, nil
+	a.RouteBillingExpr, b.RouteBillingExpr = nil, nil
+	a.RoutePlugins, b.RoutePlugins = nil, nil
 	if len(a.BillingPluginVariants) != len(b.BillingPluginVariants) {
 		return false
 	}
@@ -162,7 +172,50 @@ func (change CatalogChange) ForGroups(groups map[string]string) (CatalogChange, 
 		change.PriceChanged = false
 		return change, change.Before != change.After
 	}
+	if change.PriceChanged {
+		change.PriceChanged = !sameCatalogPrice(*change.Before, *change.After)
+	}
 	return change, change.PriceChanged
+}
+
+// Keep per-route prices scoped to the same audience as the routes.
+func (p *Pricing) FilterRoutePrices() {
+	if len(p.ChannelRoutes) > 0 {
+		visible := make([]PricingChannelRoute, 0, len(p.ChannelRoutes))
+		for _, route := range p.ChannelRoutes {
+			if slices.Contains(p.EnableGroup, route.Group) {
+				visible = append(visible, route)
+			}
+		}
+		if len(visible) != len(p.ChannelRoutes) && len(p.BillingPluginVariants) > 0 {
+			variants := make([]PricingPluginVariant, 0, len(p.BillingPluginVariants))
+			for _, variant := range p.BillingPluginVariants {
+				if slices.ContainsFunc(visible, func(r PricingChannelRoute) bool { return r.PluginKey == variant.PluginKey }) {
+					variants = append(variants, variant)
+				}
+			}
+			p.BillingPluginVariants = variants
+		}
+		p.ChannelRoutes = visible
+	}
+	if len(p.RouteBillingExpr) > 0 {
+		prices := make(map[string]string, len(p.EnableGroup))
+		for _, group := range p.EnableGroup {
+			if expr, ok := p.RouteBillingExpr[group]; ok {
+				prices[group] = expr
+			}
+		}
+		p.RouteBillingExpr = prices
+	}
+	if len(p.RoutePlugins) > 0 {
+		plugins := make(map[string]string, len(p.EnableGroup))
+		for _, group := range p.EnableGroup {
+			if key, ok := p.RoutePlugins[group]; ok {
+				plugins[group] = key
+			}
+		}
+		p.RoutePlugins = plugins
+	}
 }
 
 func visibleCatalogPrice(price *Pricing, groups map[string]string) *Pricing {
@@ -179,5 +232,6 @@ func visibleCatalogPrice(price *Pricing, groups map[string]string) *Pricing {
 	if len(visible.EnableGroup) == 0 {
 		return nil
 	}
+	visible.FilterRoutePrices()
 	return &visible
 }

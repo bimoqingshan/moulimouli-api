@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Row, PaginationState } from '@tanstack/react-table'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -31,6 +31,7 @@ import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { cn } from '@/lib/utils'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
+import { channelLines, routePricing } from '../lib/route-families'
 import type { PricingModel, TokenUnit } from '../types'
 import { usePricingColumns } from './pricing-columns'
 
@@ -42,6 +43,7 @@ export interface PricingTableProps {
   tokenUnit?: TokenUnit
   showRechargePrice?: boolean
   selectedGroup?: string
+  showRouting?: boolean
   perfByModel?: ReadonlyMap<string, PerfModelSummary>
   metricState?: RouteMetricsState
   onModelClick?: (modelName: string) => void
@@ -72,12 +74,30 @@ export function PricingTable(props: PricingTableProps) {
     showRechargePrice,
     selectedGroup,
     onModelClick,
+    showRouting: props.showRouting,
     perfByModel: props.perfByModel,
     metricState: props.metricState,
   })
 
+  const examples = useMemo(
+    () =>
+      models.map((model) => {
+        if (!model.channel_routes) {
+          return selectedGroup ? routePricing(model, selectedGroup) : model
+        }
+        return (
+          channelLines(model, selectedGroup)[0] ?? {
+            ...model,
+            price_unset: true,
+            billing_expr: undefined,
+            billing_plugin_variants: undefined,
+          }
+        )
+      }),
+    [models, selectedGroup]
+  )
   const { table } = useDataTable({
-    data: models,
+    data: examples,
     columns,
     pageCount: Math.ceil(models.length / pagination.pageSize),
     pagination,

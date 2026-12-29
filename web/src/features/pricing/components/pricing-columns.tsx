@@ -16,7 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
 import type { CellContext, ColumnDef } from '@tanstack/react-table'
+import { ArrowUpRight } from 'lucide-react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -27,12 +29,12 @@ import {
 } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import type { RouteMetricsState } from '@/features/performance-metrics/lib/route-metrics'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { parseTags } from '../lib/filters'
-import { routePricing } from '../lib/route-families'
 import type { PricingModel } from '../types'
 import { CachedPriceCell } from './cached-price-cell'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
@@ -46,6 +48,7 @@ import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
 export type PricingColumnsOptions = ModelPriceCellOptions & {
   onModelClick?: (name: string) => void
+  showRouting?: boolean
   perfByModel?: ReadonlyMap<string, PerfModelSummary>
   metricState?: RouteMetricsState
 }
@@ -57,7 +60,7 @@ export function usePricingColumns(
 
   // flexRender mounts cell functions as components. Preserve keyboard focus
   // on the model name when new measurements refresh the other columns.
-  const { onModelClick } = options
+  const { onModelClick, showRouting } = options
   const modelCell = useCallback(
     ({ row }: CellContext<PricingModel, unknown>) => {
       const model = row.original
@@ -85,11 +88,29 @@ export function usePricingColumns(
                 {root}
               </span>
             )}
+            {showRouting && (
+              <Link
+                to='/smart-routing'
+                preload={false}
+                search={{ model: root }}
+                className='text-muted-foreground hover:text-brand-accent-ink inline-flex min-h-7 max-w-full items-center gap-1 rounded-md text-xs wrap-anywhere whitespace-normal hover:underline motion-safe:transition-colors'
+                onClick={(event) => {
+                  event.stopPropagation()
+                  promptForSignIn(event)
+                }}
+              >
+                {t('Smart Routing')}
+                <ArrowUpRight
+                  aria-hidden='true'
+                  className='size-3.5 shrink-0'
+                />
+              </Link>
+            )}
           </div>
         </div>
       )
     },
-    [onModelClick]
+    [onModelClick, showRouting, t]
   )
 
   return [
@@ -112,14 +133,7 @@ export function usePricingColumns(
         <DataTableColumnHeader column={column} title={t('Example price')} />
       ),
       cell: ({ row }) => (
-        <ModelPriceCell
-          model={
-            options.selectedGroup
-              ? routePricing(row.original, options.selectedGroup)
-              : row.original
-          }
-          options={options}
-        />
+        <ModelPriceCell model={row.original} options={options} />
       ),
       size: 180,
       enableSorting: false,

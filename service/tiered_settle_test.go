@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -811,6 +812,27 @@ func TestBuildTieredTokenParams_Claude_WithCache(t *testing.T) {
 	want := 4980.0
 	if math.Abs(got-want) > 0.01 {
 		t.Fatalf("quota = %f, want %f", got, want)
+	}
+}
+
+func TestSeedTTSBillableCharacters(t *testing.T) {
+	for _, tc := range []struct {
+		model, input string
+		want         int
+	}{
+		{"doubao-seed-tts-3.0", "你好，world!", 11},
+		{"doubao-seed-tts-3.0", "日本のアニメ", 8},
+		{"doubao-seed-tts-3.0", "1 β\n🙂", 5},
+		{"seed-tts-2.0", "你好，world!", 9},
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/speech", nil)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, tc.model)
+		req := &dto.AudioRequest{Model: tc.model, Input: tc.input}
+		info := relaycommon.GenRelayInfoOpenAIAudio(c, req)
+		count, err := CountRequestToken(c, req.GetTokenCountMeta(), info)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, count, "%s %q", tc.model, tc.input)
 	}
 }
 

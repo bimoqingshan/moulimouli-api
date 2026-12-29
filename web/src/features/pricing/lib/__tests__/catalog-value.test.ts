@@ -39,6 +39,50 @@ const model = {
   group_ratio: { default: 1, fast: 2 },
 }
 describe('catalog prices', () => {
+  it('ranks offers by the cheapest visible channel with its own group ratio', () => {
+    const shared = {
+      ...model,
+      channel_routes: [
+        {
+          channel_id: 22,
+          group: 'default',
+          billing_expr: 'tier("chat", p * 4 + c * 8)',
+        },
+        {
+          channel_id: 23,
+          group: 'fast',
+          billing_expr: 'tier("chat", p * 1 + c * 2)',
+        },
+        {
+          channel_id: 24,
+          group: 'fast',
+          billing_expr: 'tier("chat", p * 2 + c * 4)',
+        },
+        {
+          channel_id: 25,
+          group: 'hidden',
+          billing_expr: 'tier("chat", p * 0 + c * 0)',
+        },
+      ],
+    }
+    expect(unitPrice(shared)).toMatchObject({ group: 'fast', price: 0.004 })
+    expect(unitPrice(shared, 'default')).toMatchObject({
+      group: 'default',
+      price: 0.008,
+    })
+    expect(unitPrice(shared, 'hidden')).toBeUndefined()
+  })
+  it('applies the selected group to the request minimum when ranking a short chat', () => {
+    const price = unitPrice(
+      {
+        ...model,
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("standard", max(100, p * 0.01 + c * 0.04))',
+      },
+      'fast'
+    )
+    expect(price?.price).toBe(0.0002)
+  })
   it('uses the chosen group for a 1000+500 token chat and skips unpriced or conditional offers', () => {
     expect(unitPrice(model)?.price).toBe(0.004)
     expect(unitPrice(model, 'fast')?.price).toBe(0.008)

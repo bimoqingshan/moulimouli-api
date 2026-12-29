@@ -113,6 +113,13 @@ const paymentSchema = z.object({
     if (!trimmed) return true
     return /^https?:\/\//.test(trimmed)
   }, 'Provide a valid callback URL starting with http:// or https://'),
+  XunHuPayDisplayName: z
+    .string()
+    .trim()
+    .refine(
+      (value) => [...value].length <= 32,
+      'Use up to 32 characters for the payment display name.'
+    ),
   XunHuPayGateway: z.string().trim(),
   XunHuPayMode: z.string().trim(),
   XunHuPayPublicURL: z
@@ -544,6 +551,7 @@ export function PaymentSettingsSection({
     const updates: Array<{ key: string; value: string | number | boolean }> = []
 
     const xunHuPayOptions = {
+      XunHuPayDisplayName: 'payment_setting.xunhupay_display_name',
       XunHuPayGateway: 'payment_setting.xunhupay_gateway',
       XunHuPayMode: 'payment_setting.xunhupay_mode',
       XunHuPayPublicURL: 'payment_setting.xunhupay_public_url',
@@ -555,7 +563,7 @@ export function PaymentSettingsSection({
     ) as (keyof typeof xunHuPayOptions)[]) {
       const value = values[field]
       if (field === 'XunHuPayAppSecret' && !value) continue
-      if (value !== initialRef.current[field]) {
+      if (value !== initialRef.current[field].trim()) {
         updates.push({ key: xunHuPayOptions[field], value })
       }
     }
@@ -1467,6 +1475,24 @@ export function PaymentSettingsSection({
                   </p>
                 </div>
                 <div className='grid gap-6 md:grid-cols-2'>
+                  <FormField
+                    control={form.control}
+                    name='XunHuPayDisplayName'
+                    render={({ field }) => (
+                      <FormItem className='md:col-span-2'>
+                        <FormLabel>{t('Payment display name')}</FormLabel>
+                        <FormControl>
+                          <Input {...field} placeholder={t('XunHuPay')} />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Shown in the wallet and at checkout. Leave blank to use the default name.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                   <FormField
                     control={form.control}
                     name='XunHuPayAppID'

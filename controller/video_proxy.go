@@ -364,6 +364,13 @@ func AudioProxy(c *gin.Context) {
 		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "task_id is required")
 		return
 	}
+	asset := c.Query("asset")
+	switch asset {
+	case "", "video", "subtitles", "subtitles_source":
+	default:
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "Unknown audio asset")
+		return
+	}
 	index, ok := parseMediaArtifactIndex(c)
 	if !ok {
 		return
@@ -388,7 +395,7 @@ func AudioProxy(c *gin.Context) {
 		return
 	}
 	if task.Platform == constant.TaskPlatformAsyncAudio {
-		if index != 0 {
+		if asset != "" || index != 0 {
 			videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact index not found")
 			return
 		}
@@ -429,35 +436,9 @@ func AudioProxy(c *gin.Context) {
 		}
 		return
 	}
-	if !taskHasPluginExecution(task) {
+	if !taskHasPluginExecution(task) || (asset != "" && !strings.HasPrefix(task.PrivateData.Execution.RequestPath, "/v1/audio/")) {
 		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact not found")
 		return
-	}
-	if artifacts, projectionErr := projectTaskArtifacts(task); projectionErr == nil {
-		audioArtifacts := make([]relaychannel.TaskArtifact, 0, len(artifacts))
-		for _, artifact := range artifacts {
-			if artifact.Type == "audio" {
-				audioArtifacts = append(audioArtifacts, artifact)
-			}
-		}
-		if index < len(audioArtifacts) {
-			adaptor, adaptorErr := initTaskArtifactAdaptor(task)
-			if adaptorErr == nil {
-				if provider, ok := adaptor.(relaychannel.TaskContentRequestProvider); ok {
-					descriptor, buildErr := provider.BuildContentRequest(c.Request.Context(), task, audioArtifacts[index].Key, relaychannel.TaskArtifactClientRequest{
-						Method:  c.Request.Method,
-						Headers: taskArtifactClientHeaders(c.Request.Header),
-					})
-					if buildErr == nil {
-						if err := proxyTaskMedia(c, task, descriptor); err != nil {
-							writeTaskMediaProxyError(c, err)
-						}
-						return
-					}
-					logger.LogWarn(c.Request.Context(), common.LogText("Failed to resolve plugin audio content for task %s: %v", taskID, buildErr))
-				}
-			}
-		}
 	}
 	adaptor := relay.GetTaskAdaptor(task.Platform)
 	rawRenderer, ok := adaptor.(relaychannel.OpenAIAudioRawRenderer)
@@ -471,18 +452,29 @@ func AudioProxy(c *gin.Context) {
 		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
 		return
 	}
-	rawData, _ := rendered["data"].([]any)
-	if index >= len(rawData) {
+	var entry map[string]any
+	tracks, _ := rendered["data"].([]any)
+	switch asset {
+	case "":
+		if index < len(tracks) {
+			entry, _ = tracks[index].(map[string]any)
+		}
+	case "video":
+		if index == 0 && rendered["video_url"] != nil {
+			entry = map[string]any{"url": rendered["video_url"]}
+		}
+	case "subtitles", "subtitles_source":
+		files, _ := rendered[asset].([]any)
+		if index < len(files) {
+			entry, _ = files[index].(map[string]any)
+		}
+	}
+	if entry == nil {
 		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact index not found")
 		return
 	}
-	entry, ok := rawData[index].(map[string]any)
-	if !ok {
-		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
-		return
-	}
 	format, _ := entry["format"].(string)
-	if b64, _ := entry["b64_json"].(string); strings.TrimSpace(b64) != "" {
+	if b64, _ := entry["b64_json"].(string); asset == "" && strings.TrimSpace(b64) != "" {
 		raw := strings.TrimSpace(b64)
 		if strings.HasPrefix(raw, "data:") {
 			if err := writeVideoDataURL(c, raw); err != nil {
@@ -501,18 +493,65 @@ func AudioProxy(c *gin.Context) {
 		}
 		return
 	}
-	rawURL, _ := entry["url"].(string)
-	if strings.TrimSpace(rawURL) == "" {
-		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
-		return
+	descriptor, err := pluginAudioContentRequest(c, task, asset, index, len(tracks))
+	if err != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to resolve plugin audio content for task %s: %v", taskID, err))
 	}
-	if err := proxyTaskMedia(c, task, &relaychannel.TaskContentRequest{
-		URL:            strings.TrimSpace(rawURL),
-		Method:         c.Request.Method,
-		Credentialless: true,
-	}); err != nil {
+	if descriptor == nil {
+		rawURL, _ := entry["url"].(string)
+		if strings.TrimSpace(rawURL) == "" {
+			videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Audio artifact content unavailable")
+			return
+		}
+		descriptor = &relaychannel.TaskContentRequest{URL: strings.TrimSpace(rawURL), Method: c.Request.Method, Credentialless: true}
+	}
+	if err := proxyTaskMedia(c, task, descriptor); err != nil {
 		writeTaskMediaProxyError(c, err)
 	}
+}
+
+func pluginAudioContentRequest(c *gin.Context, task *model.Task, asset string, index, trackCount int) (*relaychannel.TaskContentRequest, error) {
+	artifacts, err := projectTaskArtifacts(task)
+	if err != nil {
+		return nil, err
+	}
+	var key string
+	audioCount := 0
+	for _, artifact := range artifacts {
+		switch asset {
+		case "":
+			if artifact.Type == "audio" {
+				if audioCount == index {
+					key = artifact.Key
+				}
+				audioCount++
+			}
+		case "video":
+			if artifact.Type == "video" && artifact.Key == "video" {
+				key = artifact.Key
+			}
+		case "subtitles", "subtitles_source":
+			if artifact.Type == "file" && artifact.Key == asset+"-"+strconv.Itoa(index) {
+				key = artifact.Key
+			}
+		}
+	}
+	// Inline tracks have no URL artifact, so a sparse list cannot be indexed
+	// by position. The rendered track already contains the exact fallback URL.
+	if key == "" || (asset == "" && audioCount != trackCount) {
+		return nil, nil
+	}
+	adaptor, err := initTaskArtifactAdaptor(task)
+	if err != nil {
+		return nil, err
+	}
+	provider, ok := adaptor.(relaychannel.TaskContentRequestProvider)
+	if !ok {
+		return nil, nil
+	}
+	return provider.BuildContentRequest(c.Request.Context(), task, key, relaychannel.TaskArtifactClientRequest{
+		Method: c.Request.Method, Headers: taskArtifactClientHeaders(c.Request.Header),
+	})
 }
 
 func writeImageOrDataURLBase64(c *gin.Context, raw string) error {

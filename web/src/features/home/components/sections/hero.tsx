@@ -17,13 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import {
-  ArrowRight,
-  BookOpen,
-  ChevronRight,
-  KeyRound,
-  Terminal,
-} from 'lucide-react'
+import { BookOpen, ChevronRight, KeyRound, Tag, Terminal } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -46,6 +40,14 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { NetworkTopology } from '../network-topology'
 import { ProviderStrip } from '../provider-strip'
+
+const heroActionLayout =
+  'h-auto min-h-16 min-w-0 max-w-40 flex-1 flex-col gap-1.5 rounded-xl px-1 py-2 text-center text-[13px] leading-tight font-semibold text-balance wrap-anywhere whitespace-normal has-data-[icon=inline-start]:pl-1 sm:min-h-12 sm:flex-row sm:gap-2 sm:text-[15px]'
+const primaryAction = cn(buttonVariants({ variant: 'brand' }), heroActionLayout)
+const secondaryAction = cn(
+  buttonVariants({ variant: 'outline' }),
+  heroActionLayout
+)
 
 export function Hero() {
   const { t, i18n } = useTranslation()
@@ -105,42 +107,27 @@ export function Hero() {
           <p className='text-muted-foreground mt-4 max-w-[30rem] text-[15px] leading-relaxed text-pretty sm:mt-6 sm:text-lg sm:leading-relaxed'>
             {t('Use one key for text, images, video, audio and music.')}
           </p>
-          <div className='relative z-10 mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:mt-8 lg:justify-start'>
+          <div className='relative z-10 mt-6 flex w-full justify-center gap-2 empty:hidden sm:mt-8 sm:gap-3 lg:justify-start'>
             {isApiKeyLinkEnabled(status) && (
               <Link
                 to='/keys'
                 preload={false}
                 onClick={promptForSignIn}
-                className={cn(
-                  buttonVariants({ size: 'lg' }),
-                  'gateway-action h-12 gap-2 rounded-xl px-4 text-[15px] font-semibold sm:px-6'
-                )}
+                className={primaryAction}
               >
-                <KeyRound className='size-4.5' aria-hidden='true' />
+                <KeyRound data-icon='inline-start' aria-hidden='true' />
                 {t('Get API Key')}
               </Link>
             )}
             {modules.pricing.enabled && (
-              <Link
-                to='/pricing'
-                className={cn(
-                  buttonVariants({ size: 'lg', variant: 'outline' }),
-                  'border-input bg-card h-12 gap-2 rounded-xl px-4 text-[15px] shadow-xs sm:px-6'
-                )}
-              >
+              <Link to='/pricing' className={secondaryAction}>
+                <Tag data-icon='inline-start' aria-hidden='true' />
                 {t('View Pricing')}
-                <ArrowRight
-                  aria-hidden='true'
-                  className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-1'
-                />
               </Link>
             )}
             {modules.docs && (
-              <DocumentationLink
-                className='text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center gap-2 px-2 text-sm font-medium motion-safe:transition-colors'
-                href={docsUrl}
-              >
-                <BookOpen className='size-4' aria-hidden='true' />
+              <DocumentationLink className={secondaryAction} href={docsUrl}>
+                <BookOpen data-icon='inline-start' aria-hidden='true' />
                 {t('Quick Integration')}
               </DocumentationLink>
             )}

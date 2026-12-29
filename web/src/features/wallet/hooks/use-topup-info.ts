@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { getTopupInfo } from '../api'
+import { PAYMENT_TYPES } from '../constants'
 import {
   generatePresetAmounts,
   mergePresetAmounts,
@@ -58,7 +59,8 @@ function parseJsonArray(data: unknown): unknown[] {
 
 function parsePaymentMethods(
   data: unknown,
-  stripeMinTopup: number
+  stripeMinTopup: number,
+  defaultXunHuPayName: string
 ): PaymentMethod[] {
   return parseJsonArray(data)
     .filter(
@@ -69,9 +71,14 @@ function parsePaymentMethods(
       const rawMinTopup = Number(item.min_topup)
       const normalizedMinTopup = Number.isFinite(rawMinTopup) ? rawMinTopup : 0
       const type = typeof item.type === 'string' ? item.type : ''
+      let name = typeof item.name === 'string' ? item.name : ''
+      if (type === PAYMENT_TYPES.XUNHUPAY) {
+        name = name.trim()
+        if (!name || name === 'XunHuPay') name = defaultXunHuPayName
+      }
 
       return {
-        name: typeof item.name === 'string' ? item.name : '',
+        name,
         type,
         color: typeof item.color === 'string' ? item.color : undefined,
         icon: typeof item.icon === 'string' ? item.icon : undefined,
@@ -187,11 +194,8 @@ export function useTopupInfo() {
         ...response.data,
         pay_methods: parsePaymentMethods(
           response.data.pay_methods,
-          response.data.stripe_min_topup
-        ).map((method) =>
-          method.type === 'xunhupay'
-            ? { ...method, name: t('XunHuPay') }
-            : method
+          response.data.stripe_min_topup,
+          t('XunHuPay')
         ),
         amount_options: parseAmountOptions(response.data.amount_options),
         discount: parseDiscountMap(response.data.discount),

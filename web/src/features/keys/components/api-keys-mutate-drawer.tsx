@@ -1,6 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, KeyRound, Settings2, WalletCards } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import {
+  ChevronDown,
+  KeyRound,
+  Route,
+  Settings2,
+  WalletCards,
+} from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +24,7 @@ import {
   sideDrawerSwitchItemClassName,
 } from '@/components/drawer-layout'
 import { MultiSelect } from '@/components/multi-select'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Collapsible,
   CollapsibleContent,
@@ -304,6 +311,20 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
+
+              {currentRow && (
+                <Link
+                  to='/smart-routing'
+                  search={{ keyId: currentRow.id }}
+                  className={cn(
+                    buttonVariants({ variant: 'outline' }),
+                    'h-auto min-h-10 whitespace-normal'
+                  )}
+                >
+                  <Route aria-hidden='true' />
+                  {t('Edit routes in Smart Routing')}
+                </Link>
+              )}
 
               <FormField
                 control={form.control}

@@ -36,12 +36,17 @@ func Init() {
 // RecordRelayResult samples one finished relay exactly once, at the request
 // boundary, regardless of how many channel attempts it took.
 func RecordRelayResult(ctx context.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIError) {
-	if info == nil {
-		return
+	if sample, ok := RelaySample(ctx, info, apiErr); ok {
+		Record(sample)
 	}
+}
+
+// RelaySample captures the selected channel and timings without publishing.
+// Async media can still fail validation after a successful HTTP response.
+func RelaySample(ctx context.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIError) (Sample, bool) {
 	outcome := ClassifyRelayOutcome(ctx, info, apiErr)
 	if outcome == OutcomeIgnored {
-		return
+		return Sample{}, false
 	}
 	now := time.Now()
 	hasTtft := info.IsStream && info.HasSendResponse()
@@ -57,16 +62,17 @@ func RecordRelayResult(ctx context.Context, info *relaycommon.RelayInfo, apiErr 
 	if generationMs <= 0 {
 		generationMs = latencyMs
 	}
-	Record(Sample{
+	return Sample{
 		Model:        info.OriginModelName,
 		Group:        info.UsingGroup,
+		ChannelID:    info.GetChannelID(),
 		LatencyMs:    latencyMs,
 		TtftMs:       ttftMs,
 		HasTtft:      hasTtft,
 		Success:      outcome == OutcomeSuccess,
 		OutputTokens: info.PerformanceOutputTokens,
 		GenerationMs: generationMs,
-	})
+	}, true
 }
 
 // RecordTaskResult samples one async task exactly once, at its terminal
@@ -86,9 +92,10 @@ func RecordTaskResult(task *model.Task, result *relaycommon.TaskInfo) {
 		endTs = time.Now().Unix()
 	}
 	sample := Sample{
-		Model:   modelName,
-		Group:   task.Group,
-		Success: task.Status == model.TaskStatusSuccess,
+		Model:     modelName,
+		Group:     task.Group,
+		ChannelID: task.ChannelId,
+		Success:   task.Status == model.TaskStatusSuccess,
 	}
 	if task.SubmitTime > 0 && endTs > task.SubmitTime {
 		sample.LatencyMs = (endTs - task.SubmitTime) * 1000
@@ -104,22 +111,25 @@ func RecordTaskResult(task *model.Task, result *relaycommon.TaskInfo) {
 	Record(sample)
 }
 
-// Immediate failures are submit failures, which are not health samples.
-func RecordImmediateTaskResult(info *relaycommon.RelayInfo, result *relaycommon.TaskInfo) {
-	if result == nil || result.Status != model.TaskStatusSuccess {
-		return
+// An immediate terminal task is durable and will never be polled. A rejected
+// submission without a task or a pending task is not a terminal sample.
+func RecordImmediateTaskResult(info *relaycommon.RelayInfo, result *relaycommon.TaskInfo) (Sample, bool) {
+	if result == nil || (result.Status != model.TaskStatusSuccess && result.Status != model.TaskStatusFailure) {
+		return Sample{}, false
 	}
 	sample := Sample{
 		Model:     info.OriginModelName,
 		Group:     info.UsingGroup,
+		ChannelID: info.GetChannelID(),
 		LatencyMs: time.Since(info.StartTime).Milliseconds(),
-		Success:   true,
+		Success:   result.Status == model.TaskStatusSuccess,
 	}
-	if tokens := int64(cmp.Or(result.TotalTokens, result.CompletionTokens)); tokens > 0 {
+	if tokens := int64(cmp.Or(result.TotalTokens, result.CompletionTokens)); sample.Success && tokens > 0 {
 		sample.OutputTokens = tokens
 		sample.GenerationMs = sample.LatencyMs
 	}
 	Record(sample)
+	return sample, true
 }
 
 func Record(sample Sample) {
@@ -135,9 +145,10 @@ func Record(sample Sample) {
 	}
 
 	key := bucketKey{
-		model:    sample.Model,
-		group:    sample.Group,
-		bucketTs: bucketStart(time.Now().Unix()),
+		model:     sample.Model,
+		group:     sample.Group,
+		channelID: sample.ChannelID,
+		bucketTs:  bucketStart(time.Now().Unix()),
 	}
 	actual, _ := hotBuckets.LoadOrStore(key, &atomicBucket{})
 	actual.(*atomicBucket).add(sample)
@@ -444,10 +455,7 @@ func buildQueryResult(modelName string, merged map[bucketKey]counters) QueryResu
 		if value.requestCount == 0 {
 			continue
 		}
-		if _, ok := groupBuckets[key.group]; !ok {
-			groupBuckets[key.group] = map[int64]counters{}
-		}
-		groupBuckets[key.group][key.bucketTs] = value
+		mergeModelBucket(groupBuckets, key.group, key.bucketTs, value)
 		mergeModelBucket(modelBuckets, modelName, key.bucketTs, value)
 	}
 

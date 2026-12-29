@@ -88,7 +88,19 @@ export type ProtocolClaim =
 /** One entry of the OpenAI ImageResponse `data` array rendered by protocols.openai_image.render. */
 export type ImageResponseEntry = {url?: string; b64_json?: string; revised_prompt?: string};
 /** One entry of the unified AudioGeneration `data` array rendered by protocols.openai_audio.render. */
-export type AudioResponseEntry = {url?: string; b64_json?: string; format?: string; duration_ms?: number; type?: string};
+export type AudioResponseEntry = {url?: string; b64_json?: string; format?: string; duration_ms?: number; type?: string; description?: string};
+export type AudioSubtitle = {format: string; url: string};
+/** The host replaces media and subtitle URLs with authenticated content links on retrieval. */
+export type AudioRenderResult = {
+  id?: string;
+  object?: string;
+  model?: string;
+  created_at?: number;
+  data: readonly AudioResponseEntry[];
+  video_url?: string;
+  subtitles?: readonly AudioSubtitle[];
+  subtitles_source?: readonly AudioSubtitle[];
+} & Record<string, unknown>;
 /** One track entry of the unified Music task `data` array rendered by protocols.openai_music.render. */
 export type MusicTrackEntry = {index: number; id?: string; title?: string; audio_url: string; image_url?: string; duration?: number; lyrics?: string};
 export type LocalizedText = string | ({ en: string } & Record<string, string>);
@@ -148,7 +160,7 @@ export declare const protocols: {
   /** Unified asynchronous Images API (`POST /v1/images/generations`, `POST /v1/images/edits`, `GET /v1/images/:task_id`, `GET|HEAD /v1/images/:task_id/content`). */
   openai_image?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): {created?: number; data: readonly ImageResponseEntry[]} & Record<string, unknown>};
   /** Unified asynchronous Audio API (`POST /v1/audio/generations`, `POST /v1/audio/speech`, `GET /v1/audio/:task_id`, `GET|HEAD /v1/audio/:task_id/content`). */
-  openai_audio?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): {id?: string; object?: string; model?: string; created_at?: number; data: readonly AudioResponseEntry[]} & Record<string, unknown>};
+  openai_audio?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): AudioRenderResult};
   /** Unified asynchronous Music API (`POST /v1/music`, `GET /v1/music/:task_id`, `GET|HEAD /v1/music/:task_id/content`). */
   openai_music?: {decodeRequest(ctx: ProtocolDecodeContext): SubmitIntent; render(ctx: unknown, task: TaskView): {data?: readonly MusicTrackEntry[]; error?: {code?: string; message?: string}} & Record<string, unknown>};
 };

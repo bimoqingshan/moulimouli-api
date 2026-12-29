@@ -6,6 +6,7 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -97,7 +98,16 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 	model := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
 	tkm := 0
 
-	if meta.TokenType == types.TokenTypeTextNumber {
+	if info.RelayMode == constant2.RelayModeAudioSpeech && model == "doubao-seed-tts-3.0" {
+		// Seed TTS 3.0 charges two characters per Han ideograph, including Japanese kanji.
+		// https://docs.volcengine.com/docs/doubao-voice/billing-instructions?lang=zh
+		for _, r := range meta.CombineText {
+			tkm++
+			if unicode.Is(unicode.Han, r) {
+				tkm++
+			}
+		}
+	} else if meta.TokenType == types.TokenTypeTextNumber {
 		tkm += utf8.RuneCountInString(meta.CombineText)
 	} else {
 		tkm += tokenkit.Count(model, meta.CombineText)

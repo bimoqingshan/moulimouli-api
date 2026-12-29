@@ -1,0 +1,12 @@
+# Import inside each public site block, before reverse_proxy:
+#     import Caddyfile.framing
+# net/http already removed Content-Length for chunked requests. End this
+# client connection after the response, independently of upstream keep-alive.
+@chunkedRequest header Transfer-Encoding chunked
+header @chunkedRequest Connection close
+
+@chunkedUpgrade {
+	header Transfer-Encoding chunked
+	header Upgrade *
+}
+respond @chunkedUpgrade 400

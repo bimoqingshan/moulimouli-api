@@ -83,7 +83,6 @@ export function RouteCatalog(props: RouteCatalogProps) {
         m.members.some((member) => member.model_name === initialModel)
       )?.model_name
   )
-  const [editing, setEditing] = useState<string>()
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: defaultPageSize,
@@ -120,14 +119,10 @@ export function RouteCatalog(props: RouteCatalogProps) {
       }
       const vendorMatch = provider.providerName.toLowerCase().includes(query)
       for (const m of provider.items) {
-        // Keep the row in place until its order is complete. Adding the first
-        // group can temporarily remove all samples or all but one route.
-        if (editing !== m.model_name) {
-          if (filters.scope === 'multiple' && m.routeCount < 2) continue
-          if (filters.scope === 'sampled' && !m.health?.request_count) continue
-          if (filters.scope === 'custom' && !m.override && !m.aliases.length) {
-            continue
-          }
+        if (filters.scope === 'multiple' && m.routeCount < 2) continue
+        if (filters.scope === 'sampled' && !m.health?.request_count) continue
+        if (filters.scope === 'custom' && !m.override && !m.aliases.length) {
+          continue
         }
         if (filters.modality !== 'all' && filters.modality !== m.modality) {
           continue
@@ -148,7 +143,7 @@ export function RouteCatalog(props: RouteCatalogProps) {
       }
     }
     return matches
-  }, [editing, filters, providers])
+  }, [filters, providers])
   const { table } = useDataTable({
     data: visible,
     columns: [],
@@ -157,7 +152,6 @@ export function RouteCatalog(props: RouteCatalogProps) {
     autoResetPageIndex: false,
     pagination,
     onPaginationChange: (updater) => {
-      setEditing(undefined)
       setExpanded(undefined)
       setPagination(updater)
       if (list.current) list.current.scrollTop = 0
@@ -178,7 +172,6 @@ export function RouteCatalog(props: RouteCatalogProps) {
     }
   }, [stacked, pagination.pageSize, table])
   function updateFilters(patch: Partial<RouteFilters>) {
-    setEditing(undefined)
     setFilters({ ...filters, ...patch })
     setPagination({ ...pagination, pageIndex: 0 })
     if (list.current) list.current.scrollTop = 0
@@ -235,25 +228,32 @@ export function RouteCatalog(props: RouteCatalogProps) {
             aria-label={t('Filters')}
             className='bg-muted/65 flex min-w-0 flex-wrap items-center gap-0.5 rounded-xl p-1 @max-[36rem]/catalog:w-full'
           >
-            {scopes.map(([id, label]) => (
-              <Button
-                key={id}
-                size='sm'
-                variant='ghost'
-                aria-pressed={id === filters.scope}
-                className='text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground h-auto min-h-8 max-w-full gap-1.5 rounded-lg px-2 text-xs whitespace-normal aria-pressed:shadow-xs @max-[36rem]/catalog:grow @min-[42rem]/catalog:px-3'
-                onClick={() =>
-                  updateFilters({ scope: filters.scope === id ? 'all' : id })
-                }
-              >
-                {label}
-                {id === 'custom' && (
-                  <span className='text-brand-accent-ink tabular-nums'>
-                    {formatNumber(customCount, locale)}
-                  </span>
-                )}
-              </Button>
-            ))}
+            {scopes
+              .filter(
+                ([id]) =>
+                  id !== 'custom' ||
+                  customCount > 0 ||
+                  filters.scope === 'custom'
+              )
+              .map(([id, label]) => (
+                <Button
+                  key={id}
+                  size='sm'
+                  variant='ghost'
+                  aria-pressed={id === filters.scope}
+                  className='text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground h-auto min-h-8 max-w-full gap-1.5 rounded-lg px-2 text-xs whitespace-normal aria-pressed:shadow-xs @max-[36rem]/catalog:grow @min-[42rem]/catalog:px-3'
+                  onClick={() =>
+                    updateFilters({ scope: filters.scope === id ? 'all' : id })
+                  }
+                >
+                  {label}
+                  {id === 'custom' && (
+                    <span className='text-brand-accent-ink tabular-nums'>
+                      {formatNumber(customCount, locale)}
+                    </span>
+                  )}
+                </Button>
+              ))}
           </div>
         </div>
         <div className='flex min-w-0 flex-wrap items-center gap-2'>
@@ -343,7 +343,7 @@ export function RouteCatalog(props: RouteCatalogProps) {
               <Button
                 size='sm'
                 variant='outline'
-                onClick={() => settings.changeRule(name, [])}
+                onClick={() => settings.resetRule(name)}
               >
                 {t('Reset')}
               </Button>
@@ -392,14 +392,7 @@ export function RouteCatalog(props: RouteCatalogProps) {
             key={model.model_name}
             model={model}
             open={expanded === model.model_name}
-            editing={editing === model.model_name}
-            onEdit={() =>
-              setEditing(
-                editing === model.model_name ? undefined : model.model_name
-              )
-            }
             onToggle={() => {
-              setEditing(undefined)
               setExpanded(
                 expanded === model.model_name ? undefined : model.model_name
               )

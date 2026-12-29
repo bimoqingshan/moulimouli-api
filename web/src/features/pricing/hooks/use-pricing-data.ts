@@ -21,14 +21,27 @@ import { useMemo } from 'react'
 
 import { useStatus } from '@/hooks/use-status'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getPricing } from '../api'
 
+function mergeCatalogEntries<T>(
+  previous: T[] | undefined,
+  current: T[] | undefined,
+  key: (item: T) => string
+) {
+  if (!previous || !current) return previous ?? current
+  const entries = new Map(previous.map((item) => [key(item), item]))
+  for (const item of current) entries.set(key(item), item)
+  return [...entries.values()]
+}
+
 export function usePricingData(enabled = true) {
   const { status } = useStatus()
+  const user = useAuthStore((s) => s.auth.user)
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['pricing'],
+    queryKey: user ? ['pricing', user.id, user.group] : ['pricing'],
     queryFn: async () => requireServerSuccess(await getPricing()),
     staleTime: 5 * 60 * 1000,
     enabled,
@@ -52,8 +65,23 @@ export function usePricingData(enabled = true) {
     const catalog = new Map<string, (typeof data.data)[number]>()
     for (const model of data.data) {
       const previous = catalog.get(model.model_name)
+      const channels = model.channel_routes?.filter(
+        (route) =>
+          model.enable_groups.includes(route.group) &&
+          Object.hasOwn(data.group_ratio, route.group)
+      )
       catalog.set(model.model_name, {
         ...(previous ?? model),
+        channel_routes: mergeCatalogEntries(
+          previous?.channel_routes,
+          channels,
+          (route) => `${route.channel_id}/${route.group}`
+        ),
+        billing_plugin_variants: mergeCatalogEntries(
+          previous?.billing_plugin_variants,
+          model.billing_plugin_variants,
+          (variant) => variant.plugin_key
+        ),
         enable_groups: [
           ...new Set([
             ...(previous?.enable_groups ?? []),

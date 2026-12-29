@@ -25,8 +25,10 @@ import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { Button } from '@/components/ui/button'
 import { ComboboxInput } from '@/components/ui/combobox-input'
+import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
+import { isApiKeyLinkEnabled } from '@/lib/nav-modules'
 
 import {
   LoadingSkeleton,
@@ -49,10 +51,12 @@ import {
   type ModelCategory,
 } from './lib/model-category'
 import { routeFamilies, matchingFamilies } from './lib/route-families'
+import type { ChannelRoute } from './types'
 
 export function Pricing() {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const { status } = useStatus()
   const router = useRouter()
   const navigate = useNavigate({ from: '/pricing/' })
   const { model: selectedModelName } = useSearch({ from: '/pricing/' })
@@ -138,8 +142,10 @@ export function Pricing() {
     setFamily(FILTER_ALL)
     setResolution(FILTER_ALL)
   }
+  const [initialChannel, setInitialChannel] = useState<ChannelRoute>()
   const handleModelClick = useCallback(
-    (model: string) => {
+    (model: string, channel?: ChannelRoute) => {
+      setInitialChannel(channel)
       void navigate({
         to: '/pricing',
         search: (prev) => ({ ...prev, model }),
@@ -207,6 +213,7 @@ export function Pricing() {
     if (viewMode === VIEW_MODES.CARD) {
       return (
         <ModelRoutes
+          showRouting={isApiKeyLinkEnabled(status)}
           favorites={discovery.favorites}
           onFavorite={discovery.toggle}
           models={filteredModels}
@@ -227,6 +234,7 @@ export function Pricing() {
 
     return (
       <PricingTable
+        showRouting={isApiKeyLinkEnabled(status)}
         models={Array.from(filteredFamilies, ([family, match]) => ({
           ...match,
           route_root: family.model_name,
@@ -394,6 +402,7 @@ export function Pricing() {
                 if (!open) closeModelDetails()
               }}
               model={selectedModel}
+              initialChannel={initialChannel}
               groupRatio={groupRatio || {}}
               usableGroup={usableGroup || {}}
               endpointMap={

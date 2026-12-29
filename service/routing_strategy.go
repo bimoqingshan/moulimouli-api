@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"slices"
+	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -38,9 +39,9 @@ func EffectiveRequestRouting(c *gin.Context) model.TokenRouting {
 // new samples arrive. Rebuild the allowed pool before applying that ranking.
 func scheduledModelGroups(c *gin.Context, name, userGroup string) []string {
 	groups, overridden := modelRoutePool(c, name, GetRequestAutoGroups(c, userGroup))
-	if order, ok := c.Get("familyRouteGroups:" + name); ok {
+	if value, ok := c.Get("familyRoute:" + name); ok {
 		selected := make([]string, 0, len(groups))
-		for _, group := range order.([]string) {
+		for _, group := range value.(familySelection).groups {
 			if slices.Contains(groups, group) {
 				selected = append(selected, group)
 			}
@@ -116,6 +117,14 @@ func routeScores(strategy, userGroup string, metrics []perfmetrics.GroupResult) 
 	return scores
 }
 
+func rankedStrategy(strategy string) bool {
+	switch strategy {
+	case "cost", "balanced", "stability", "speed":
+		return true
+	}
+	return false
+}
+
 func selectChannelWithStrategy(
 	c *gin.Context,
 	group string,
@@ -124,150 +133,160 @@ func selectChannelWithStrategy(
 	filters []dto.ChannelFilter,
 	strategy string,
 ) (*model.Channel, error) {
-	switch strategy {
-	case "balanced", "stability", "speed":
-	default:
+	if !rankedStrategy(strategy) {
 		return model.GetRandomSatisfiedChannel(group, modelName, retry, filters)
 	}
-
 	candidates, err := model.GetSatisfiedChannelCandidates(group, modelName, filters)
 	if err != nil || len(candidates) == 0 {
 		return nil, err
 	}
-
-	usedSlice := c.GetStringSlice("use_channel")
-	usedIDs := make(map[int]struct{}, len(usedSlice))
-	for _, raw := range usedSlice {
-		var id int
-		for i := range len(raw) {
-			ch := raw[i]
-			if ch < '0' || ch > '9' {
-				id = 0
-				break
-			}
-			id = id*10 + int(ch-'0')
-		}
-		if id > 0 {
-			usedIDs[id] = struct{}{}
+	// The family choice precedes plugin decoding. It is a preference, never
+	// a pin: membership, endpoint and accepted-plugin filters still apply.
+	var preferred int
+	if value, ok := c.Get("familyRoute:" + modelName); ok && retry == 0 {
+		plan := value.(familySelection)
+		if plan.groups[0] == group {
+			preferred = plan.channelID
 		}
 	}
-
-	untried := make([]*model.Channel, 0, len(candidates))
+	used := c.GetStringSlice("use_channel")
+	routes := make([]channelRoute, 0, len(candidates))
 	for _, ch := range candidates {
-		if _, used := usedIDs[ch.Id]; !used {
-			untried = append(untried, ch)
-		}
-	}
-	if len(untried) == 0 {
-		if retry > 0 {
-			return nil, nil
-		}
-		untried = candidates
-	}
-	if len(untried) == 1 {
-		return untried[0], nil
-	}
-
-	statsList := make([]ChannelRoutingStats, len(untried))
-	var fastestLat int64
-	for i, ch := range untried {
-		stats := GetChannelRoutingStats(modelName, ch.Id)
-		statsList[i] = stats
-		if stats.Requests == 0 || stats.SuccessRate <= 0 {
+		if len(used) != 0 && slices.Contains(used, strconv.Itoa(ch.Id)) {
 			continue
 		}
-		effLat := stats.AvgTtftMs
-		if effLat <= 0 {
-			effLat = stats.AvgLatencyMs
-		}
-		if effLat > 0 && (fastestLat == 0 || effLat < fastestLat) {
-			fastestLat = effLat
-		}
-	}
-
-	scores := make([]float64, len(untried))
-	topScore := math.Inf(-1)
-	for i, stats := range statsList {
-		var score float64
-		if stats.Requests == 0 {
-			switch strategy {
-			case "stability":
-				score = 80.0
-			case "speed":
-				score = 50.0
-			default: // balanced
-				score = 70.0
-			}
-		} else {
-			penalty := float64(min(stats.ConsecutiveFailures*15, 60))
-			effLat := stats.AvgTtftMs
-			if effLat <= 0 {
-				effLat = stats.AvgLatencyMs
-			}
-			switch strategy {
-			case "stability":
-				score = max(stats.SuccessRate-penalty, 0)
-			case "speed":
-				if stats.SuccessRate > 0 && effLat > 0 && fastestLat > 0 {
-					score = (100.0 * float64(fastestLat) / float64(effLat)) * math.Pow(0.5, float64(stats.ConsecutiveFailures))
-				} else {
-					score = -1.0
-				}
-			default: // balanced
-				health := max(stats.SuccessRate-penalty, 0)
-				speed := 0.0
-				if stats.SuccessRate > 0 && effLat > 0 && fastestLat > 0 {
-					speed = 100.0 * float64(fastestLat) / float64(effLat)
-				}
-				score = 0.6*health + 0.4*speed
-			}
-		}
-		scores[i] = score
-		if score > topScore {
-			topScore = score
-		}
-	}
-
-	topTier := make([]*model.Channel, 0, len(untried))
-	var topPriority int64
-	hasPriority := false
-	for i, ch := range untried {
-		if topScore-scores[i] > 0.5 {
-			continue
-		}
-		priority := ch.GetPriority()
-		if !hasPriority || priority > topPriority {
-			topPriority = priority
-			hasPriority = true
-			topTier = topTier[:0]
-			topTier = append(topTier, ch)
-		} else if priority == topPriority {
-			topTier = append(topTier, ch)
-		}
-	}
-	if len(topTier) == 1 {
-		return topTier[0], nil
-	}
-
-	sumWeight := 0
-	for _, ch := range topTier {
-		sumWeight += ch.GetWeight()
-	}
-	smoothingFactor := 1
-	smoothingAdjustment := 0
-	if sumWeight == 0 {
-		sumWeight = len(topTier) * 100
-		smoothingAdjustment = 100
-	} else if sumWeight/len(topTier) < 10 {
-		smoothingFactor = 100
-	}
-	totalWeight := sumWeight * smoothingFactor
-	randomWeight := rand.Intn(totalWeight)
-	for _, ch := range topTier {
-		randomWeight -= ch.GetWeight()*smoothingFactor + smoothingAdjustment
-		if randomWeight < 0 {
+		if ch.Id == preferred {
 			return ch, nil
 		}
+		routes = append(routes, channelRoute{name: modelName, group: group, channel: ch})
 	}
-	return topTier[0], nil
+	switch len(routes) {
+	case 0:
+		return nil, nil
+	case 1:
+		return routes[0].channel, nil
+	}
+	var p *model.Pricing
+	if strategy == "cost" || strategy == "balanced" {
+		prices := model.GetPricing()
+		for i := range prices {
+			if prices[i].ModelName == modelName {
+				p = &prices[i]
+				break
+			}
+		}
+	}
+	for i := range routes {
+		routes[i].measure(c, p, strategy, filters)
+	}
+	rankChannelRoutes(routes, strategy)
+	return chooseTopRoute(routes, strategy).channel, nil
+}
+
+// Use the same reference prices and per-channel observations to rank aliases
+// and providers. Group history cannot distinguish providers in one group.
+func rankChannelRoutes(routes []channelRoute, strategy string) {
+	if !rankedStrategy(strategy) {
+		return
+	}
+	cheapest := math.Inf(1)
+	var fastest int64
+	for _, r := range routes {
+		cheapest = min(cheapest, r.cost)
+		latency := r.stats.effectiveLatency()
+		if r.stats.SuccessRate > 0 && latency > 0 && (fastest == 0 || latency < fastest) {
+			fastest = latency
+		}
+	}
+	for i, r := range routes {
+		score := -r.cost
+		if strategy != "cost" {
+			score = r.stats.score(strategy, fastest)
+			if strategy == "balanced" {
+				price := 1.0
+				if r.cost > 0 && !math.IsInf(cheapest, 1) {
+					price = cheapest / r.cost
+				}
+				score = 60*price + 0.4*score
+			}
+		}
+		routes[i].score = score
+	}
+	slices.SortStableFunc(routes, func(a, b channelRoute) int { return cmp.Compare(b.score, a.score) })
+}
+
+func (s ChannelRoutingStats) effectiveLatency() int64 {
+	if s.AvgTtftMs > 0 {
+		return s.AvgTtftMs
+	}
+	return s.AvgLatencyMs
+}
+
+func (s ChannelRoutingStats) score(strategy string, fastest int64) float64 {
+	if s.Requests == 0 {
+		switch strategy {
+		case "stability":
+			return 80
+		case "speed":
+			return 50
+		default:
+			return 70
+		}
+	}
+	health := max(s.SuccessRate-float64(min(s.ConsecutiveFailures*15, 60)), 0)
+	if strategy == "stability" {
+		return health
+	}
+	speed := 0.0
+	if latency := s.effectiveLatency(); s.SuccessRate > 0 && latency > 0 {
+		speed = 100 * float64(fastest) / float64(latency)
+	}
+	if strategy == "speed" {
+		if speed == 0 {
+			return -1
+		}
+		return math.Ldexp(speed, -s.ConsecutiveFailures)
+	}
+	return 0.6*health + 0.4*speed
+}
+
+// Performance samples allow a half-point tie. A price difference is always
+// significant for cost, even when one request costs a fraction of a cent.
+func chooseTopRoute(routes []channelRoute, strategy string) channelRoute {
+	tolerance := 0.5
+	if strategy == "cost" {
+		tolerance = 0
+	}
+	priority := routes[0].channel.GetPriority()
+	var top []channelRoute
+	for _, route := range routes {
+		if route.score < routes[0].score-tolerance {
+			break
+		}
+		if p := route.channel.GetPriority(); p > priority {
+			priority = p
+			top = top[:0]
+		}
+		if route.channel.GetPriority() == priority {
+			top = append(top, route)
+		}
+	}
+	if len(top) == 1 {
+		return top[0]
+	}
+	weight := 0
+	for _, route := range top {
+		weight += route.channel.GetWeight()
+	}
+	if weight == 0 {
+		return top[rand.Intn(len(top))]
+	}
+	draw := rand.Intn(weight)
+	for _, route := range top {
+		draw -= route.channel.GetWeight()
+		if draw < 0 {
+			return route
+		}
+	}
+	return top[0]
 }

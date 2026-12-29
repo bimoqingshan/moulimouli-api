@@ -159,6 +159,10 @@ export function PlaygroundInput({
             models={models}
             modelValue={modelValue}
             onModelChange={onModelChange}
+            routingStrategy={config.routingStrategy}
+            onRoutingStrategyChange={(strategy) =>
+              onConfigChange('routingStrategy', strategy)
+            }
             onStop={onStop}
             text={text}
             tools={

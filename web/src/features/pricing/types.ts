@@ -55,7 +55,15 @@ export type BillingPluginVariant = {
   billing_usage_examples?: BillingUsageExample[]
 }
 
+export type ChannelRoute = {
+  channel_id: number
+  group: string
+  billing_expr?: string
+  plugin_key?: string
+}
+
 export type PricingModel = {
+  channel_routes?: ChannelRoute[]
   route_root?: string
   route_order?: number
   route_constraint?:
@@ -63,6 +71,7 @@ export type PricingModel = {
     | 'text_video'
     | 'long_video'
     | 'min_five_seconds'
+  route_billing_expr?: Record<string, string>
   route_plugins?: Record<string, string>
   price_unset?: boolean
   billing_plugin_variants?: BillingPluginVariant[]

@@ -142,6 +142,10 @@ func Distribute() func(c *gin.Context) {
 				}
 				message := selectErr.Message
 				if selectErr.NoAvailableChannel {
+					if detail := c.GetString(contextKeyAudioRequestRejection); selectErr.StatusCode == http.StatusServiceUnavailable && detail != "" {
+						abortWithOpenAiMessage(c, http.StatusBadRequest, detail, types.ErrorCodeInvalidRequest)
+						return
+					}
 					message = noAvailableChannelMessage(c, usingGroup, modelRequest.Model, selectErr.MessageID)
 				} else if selectErr.MessageID != "" {
 					message = i18n.T(c, selectErr.MessageID, selectErr.Params)

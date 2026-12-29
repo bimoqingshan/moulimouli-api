@@ -28,6 +28,38 @@ func GetChannelConstraints(c *gin.Context) *dto.ChannelConstraints {
 	return constraints
 }
 
+// LookupTaskPluginEndpoint resolves the same model spelling and provider candidates
+// both before a family rewrite and when binding the selected concrete model.
+func LookupTaskPluginEndpoint(generation *jsplugin.RoutingGeneration, method, path, modelName string) (jsplugin.PinnedEndpoint, bool) {
+	lookupModel, pinModel, mappedModel := modelName, modelName, ""
+	if declared, ok := generation.CanonicalModel(modelName); ok {
+		lookupModel, pinModel = declared, declared
+	} else if target, ok := model.ResolveTaskModelAlias(generation, modelName); ok {
+		if target.Declared == "" {
+			return jsplugin.PinnedEndpoint{}, false
+		}
+		lookupModel, pinModel, mappedModel = target.Declared, target.Alias, target.Declared
+	}
+	candidates := generation.LookupEndpointCandidates(method, path, lookupModel)
+	if len(candidates) == 0 {
+		return jsplugin.PinnedEndpoint{}, false
+	}
+	binding := candidates[0]
+	return jsplugin.PinnedEndpoint{
+		Generation: generation, Plugin: binding.Plugin, Protocol: binding.Protocol,
+		Operation: binding.Operation, Model: pinModel, MappedModel: mappedModel, Candidates: candidates,
+	}, true
+}
+
+func TaskPluginEndpointFilter(endpoint jsplugin.PinnedEndpoint, path string) dto.ChannelFilter {
+	filter := dto.ChannelFilter{Kind: dto.FilterTaskPluginEndpoint, RequestPath: path}
+	for _, candidate := range endpoint.Candidates {
+		filter.TaskPluginKeys = append(filter.TaskPluginKeys, candidate.Plugin.Meta.Key)
+		filter.TaskPluginChannelTypes = append(filter.TaskPluginChannelTypes, candidate.Plugin.Meta.ChannelTypes...)
+	}
+	return filter
+}
+
 func AppendTaskPluginIdentityFilter(c *gin.Context, pluginKey string) {
 	if c == nil {
 		return

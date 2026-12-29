@@ -48,12 +48,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { isRouteGroup, memberGroupLabel } from '@/lib/member-group'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { getChannels, searchChannels, getGroups } from '../api'
+import { getChannels, searchChannels } from '../api'
 import {
   DEFAULT_PAGE_SIZE,
   CHANNEL_STATUS,
@@ -149,7 +148,6 @@ export function ChannelsTable() {
         },
       },
       { columnId: 'type', searchKey: 'type', type: 'array' },
-      { columnId: 'group', searchKey: 'group', type: 'array' },
       { columnId: 'model', searchKey: 'model', type: 'string' },
     ],
   })
@@ -177,8 +175,6 @@ export function ChannelsTable() {
     () => (columnFilters.find((f) => f.id === 'type')?.value as string[]) || [],
     [columnFilters]
   )
-  const groupFilter =
-    (columnFilters.find((f) => f.id === 'group')?.value as string[]) || []
   const {
     value: modelFilter,
     inputValue: modelFilterInput,
@@ -217,31 +213,12 @@ export function ChannelsTable() {
     }
   }
 
-  // Fetch groups for filter
-  const { data: groupsData } = useQuery({
-    queryKey: ['groups'],
-    queryFn: async () => requireServerSuccess(await getGroups()),
-  })
-
-  const groupOptions = useMemo(
-    () =>
-      (groupsData?.data || []).filter(isRouteGroup).map((g) => ({
-        label: memberGroupLabel(g, t),
-        value: g,
-      })),
-    [groupsData, t]
-  )
-
   // Fetch channels data
   // eslint-disable-next-line @tanstack/query/exhaustive-deps
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: channelsQueryKeys.list({
       keyword: globalFilter,
       model: modelFilter,
-      group:
-        groupFilter.length > 0 && !groupFilter.includes('all')
-          ? groupFilter[0]
-          : undefined,
       status:
         statusFilter.length > 0 && !statusFilter.includes('all')
           ? statusFilter[0]
@@ -262,10 +239,6 @@ export function ChannelsTable() {
           await searchChannels({
             keyword: globalFilter,
             model: modelFilter,
-            group:
-              groupFilter.length > 0 && !groupFilter.includes('all')
-                ? groupFilter[0]
-                : undefined,
             status:
               statusFilter.length > 0 && !statusFilter.includes('all')
                 ? statusFilter[0]
@@ -284,10 +257,6 @@ export function ChannelsTable() {
       } else {
         return requireServerSuccess(
           await getChannels({
-            group:
-              groupFilter.length > 0 && !groupFilter.includes('all')
-                ? groupFilter[0]
-                : undefined,
             status:
               statusFilter.length > 0 && !statusFilter.includes('all')
                 ? statusFilter[0]
@@ -493,14 +462,6 @@ export function ChannelsTable() {
     ]
   }, [t, typeCounts, typeFilter])
 
-  const groupFilterOptions = [
-    { label: t('All Groups'), value: 'all' },
-    ...groupOptions.map((option) => ({
-      ...option,
-      label: sensitiveVisible ? option.label : '••••',
-    })),
-  ]
-
   return (
     <ChannelPriorityContext.Provider value={dragControls}>
       {priorityActionContainer &&
@@ -576,12 +537,6 @@ export function ChannelsTable() {
                 columnId: 'type',
                 title: t('Type'),
                 options: typeFilterOptions,
-                singleSelect: true,
-              },
-              {
-                columnId: 'group',
-                title: t('Group'),
-                options: groupFilterOptions,
                 singleSelect: true,
               },
             ],

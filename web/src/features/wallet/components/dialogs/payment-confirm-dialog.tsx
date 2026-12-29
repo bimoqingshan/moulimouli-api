@@ -156,7 +156,9 @@ export function PaymentConfirmDialog({
                   paymentMethod?.icon,
                   paymentMethod?.name
                 )}
-                <span className='font-medium'>{paymentMethod?.name}</span>
+                <span className='font-medium wrap-anywhere'>
+                  {paymentMethod?.name}
+                </span>
               </div>
             </div>
           </div>

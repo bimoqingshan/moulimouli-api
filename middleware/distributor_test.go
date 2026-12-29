@@ -11,7 +11,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -19,7 +18,9 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -708,12 +709,11 @@ func TestRouteFamilyDistribution(t *testing.T) {
 	common.MemoryCacheEnabled = true
 	model.InitChannelCache()
 	model.RefreshPricing()
-	now := time.Now().Unix()
-	require.NoError(t, db.Create(&[]model.PerfMetric{
-		{ModelName: "family", Group: "default", BucketTs: now, RequestCount: 1, SuccessCount: 1, TotalLatencyMs: 1000},
-		{ModelName: "family-alt", Group: "other", BucketTs: now, RequestCount: 2, SuccessCount: 1, TotalLatencyMs: 100},
-		{ModelName: "family-alt", Group: "other", BucketTs: now - 8*86400, RequestCount: 500, SuccessCount: 0},
-	}).Error)
+	service.ResetChannelRoutingMetrics()
+	t.Cleanup(service.ResetChannelRoutingMetrics)
+	service.RecordChannelRoutingOutcome("family", 8810, true, 1000, 0, false)
+	service.RecordChannelRoutingOutcome("family-alt", 8811, false, 100, 0, false)
+	service.RecordChannelRoutingOutcome("family-alt", 8811, true, 100, 0, false)
 	for _, tc := range []struct {
 		mode, request, expected, group string
 		rules                          map[string][]string
@@ -777,4 +777,66 @@ func TestRouteFamilyDistribution(t *testing.T) {
 	assert.Equal(t, []string{"family-alt"}, form.Value["model"])
 	require.Len(t, form.File["image"], 1)
 	assert.Equal(t, int64(12), form.File["image"][0].Size)
+
+	t.Run("same group mixed providers", func(t *testing.T) {
+		saved := map[string]string{}
+		require.NoError(t, config.GlobalConfig.SaveToDB(func(k, v string) error { saved[k] = v; return nil }))
+		t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
+
+		const path = "/v1/images/generations"
+		const key = "family-image"
+		source := taskProtocolPluginSource(key, "1.0.0", `["family-alt"]`, path, `return {model: ctx.model, requestBody: {normalized: true}};`)
+		source = strings.Replace(source, "fetchMode:", fmt.Sprintf(`channelTypes: [%d], upstreams: ["new_api"], usageSchema: {image_count: {type: "number", unit: "count", description: {en: "Image generation unit price", zh: "图片生成单价"}}}, fetchMode:`, constant.ChannelTypeAli), 1)
+		_, err := jsplugin.DefaultRegistry.Register(source, jsplugin.Options{})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, jsplugin.DefaultRegistry.Unregister(key)) })
+		for i := range 2 {
+			ch := &model.Channel{Id: 8820 + i, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "family mixed", Group: "default", Models: "family-alt", Priority: common.GetPointer(int64(100 - i))}
+			if i == 1 {
+				ch.Type = constant.ChannelTypeTaskPlugin
+				ch.SetSetting(dto.ChannelSettings{TaskPluginKey: key})
+			}
+			require.NoError(t, db.Create(ch).Error)
+			require.NoError(t, ch.AddAbilities(db))
+		}
+		for _, tc := range []struct {
+			channelType int
+			ordinary    string
+			wantID      int
+			wantPlugin  string
+		}{
+			{constant.ChannelTypeTaskPlugin, "0.002", 8821, key},
+			{constant.ChannelTypeTaskPlugin, "0.0005", 8820, ""},
+			{constant.ChannelTypeNewAPI, "0.002", 8821, key},
+			{constant.ChannelTypeAli, "0.002", 8821, key},
+		} {
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 8821).Update("type", tc.channelType).Error)
+			model.InitChannelCache()
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"billing_setting.billing_mode":         `{"family-alt":"tiered_expr"}`,
+				"billing_setting.billing_expr":         `{"family-alt":"tier(\"base\", fixed(0.01)) * image_count"}`,
+				"billing_setting.channel_billing_expr": fmt.Sprintf(`{"8820":{"family-alt":"tier(\"image\", fixed(%s)) * image_count"}}`, tc.ordinary),
+				"billing_setting.plugin_billing_expr":  `{"family-image::family-alt":"tier(\"image\", u(\"image_count\") * 0.001)"}`,
+			}))
+			model.RefreshPricing()
+			for _, requested := range []string{"family", "family-alt"} {
+				router := gin.New()
+				router.POST(path, func(c *gin.Context) {
+					common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+					common.SetContextKey(c, constant.ContextKeyUsingGroup, "auto")
+					common.SetContextKey(c, constant.ContextKeyTokenRouting, model.TokenRouting{Strategy: "cost", Models: map[string][]string{"family-alt": {"default"}}})
+				}, RouteModelFamily(), RouteTaskPluginEndpoint(), PrepareTaskPluginEndpoint(), Distribute(), func(c *gin.Context) {
+					assert.Equal(t, tc.wantID, common.GetContextKeyInt(c, constant.ContextKeyChannelId))
+					assert.Equal(t, tc.wantPlugin, c.GetString("task_plugin_key"))
+					assert.Equal(t, "family-alt", common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+					c.Status(http.StatusNoContent)
+				})
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(fmt.Sprintf(`{"model":%q,"prompt":"orange"}`, requested)))
+				req.Header.Set("Content-Type", "application/json")
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+				assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			}
+		}
+	})
 }

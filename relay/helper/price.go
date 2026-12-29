@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
@@ -344,8 +345,32 @@ func resolveBillingModelName(origin string) string {
 	return matched
 }
 
+// Recalculate before reserving a retry, even if both routes have ratio 1.
+// A retry staying on the same tariff retains its frozen price and inputs.
+func RepriceSelectedChannel(c *gin.Context, info *relaycommon.RelayInfo) error {
+	snap := info.TieredBillingSnapshot
+	if snap == nil {
+		return nil
+	}
+	id := common.GetContextKeyInt(c, constant.ContextKeyChannelId)
+	if id == info.BillingChannelID {
+		return nil
+	}
+	_, oldOverride := billing_setting.GetChannelBillingExpr(info.BillingChannelID, snap.ModelName)
+	_, newOverride := billing_setting.GetChannelBillingExpr(id, snap.ModelName)
+	if !oldOverride && !newOverride {
+		return nil
+	}
+	_, err := modelPriceHelperTiered(c, info, snap.ModelName, snap.EstimatedPromptTokens, info.PriceData.GroupRatioInfo)
+	return err
+}
+
 func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billingModelName string, promptTokens int, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {
-	exprStr, ok := billing_setting.GetBillingExpr(billingModelName)
+	channelID := common.GetContextKeyInt(c, constant.ContextKeyChannelId)
+	exprStr, ok := billing_setting.GetChannelBillingExpr(channelID, billingModelName)
+	if !ok {
+		exprStr, ok = billing_setting.GetBillingExpr(billingModelName)
+	}
 	if !ok {
 		return hosttypes.PriceData{}, fmt.Errorf("model %s is configured as tiered_expr but has no billing expression", billingModelName)
 	}
@@ -443,6 +468,7 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billing
 		QuotaPerUnit:              common.QuotaPerUnit,
 		ExprVersion:               billingexpr.ExprVersion(exprStr),
 	}
+	info.BillingChannelID = channelID
 	info.TieredBillingSnapshot = snapshot
 	info.BillingRequestInput = &requestInput
 

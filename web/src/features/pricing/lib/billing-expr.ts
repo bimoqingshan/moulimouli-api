@@ -274,6 +274,9 @@ export type TierCondition = {
 export type ParsedTier = {
   billingUnit?: 'token' | 'request'
   fixedPrice?: number
+  referenceImagePrice?: number
+  firstReferenceFree?: boolean
+  minimumCharge?: number
   conditionText?: string
   label: string
   conditions: TierCondition[]
@@ -324,6 +327,106 @@ export function parseTiersFromExpr(exprStr: string): ParsedTier[] {
   const canonical = readTokenTierChain(compiled.ast)
   if (canonical) return canonical.map(mapTokenTier)
   return readTimeTokenPricing(exprStr)?.tiers.map(mapTokenTier) ?? []
+}
+
+// Restrict display-only parsing to the complete image pricing template emitted
+// by the channel sync. Its membership lists and null coalescing are outside
+// the simulator grammar. Never infer a price from a partial match.
+function referenceImageTiers(source: string): ParsedTier[] {
+  const tiers: ParsedTier[] = []
+  const branches = source.split(':')
+  for (const [index, branch] of branches.entries()) {
+    const parts = branch.trim().split(/\s+\?\s+/)
+    const fallback = index === branches.length - 1
+    if (parts.length !== (fallback ? 1 : 2)) return []
+    if (!fallback) {
+      const choices = parts[0].split(/\s+\|\|\s+/)
+      for (const choice of choices) {
+        const selector = choice
+          .replace(
+            /^\(param\("resolution"\) == nil && param\("size"\) (.+)\)$/,
+            '$1'
+          )
+          .replace(/^param\("resolution"\) /, '')
+        if (
+          selector === choice ||
+          !/^(?:== "[0-9.]+[kK]"|in \["[0-9.kKx]+"(?:,"[0-9.kKx]+")*\])$/.test(
+            selector
+          )
+        ) {
+          return []
+        }
+      }
+    }
+    const match = parts
+      .at(-1)
+      ?.match(
+        /^tier\("([0-9.]+k|image)", \(image_count \* (\d+(?:\.\d+)?) \+ max\(0, \(param\("reference_image_count"\) \?\? 0\.0\) - ([01])\) \* (\d+(?:\.\d+)?)\) \* 1000000\)$/
+      )
+    if (!match || fallback !== (match[1] === 'image')) return []
+    const fixedPrice = Number(match[2])
+    const firstReferenceFree = match[3] === '1'
+    const referenceImagePrice = Number(match[4])
+    if (!Number.isFinite(fixedPrice) || !Number.isFinite(referenceImagePrice)) {
+      return []
+    }
+    if (
+      tiers.length &&
+      (tiers[0].referenceImagePrice !== referenceImagePrice ||
+        tiers[0].firstReferenceFree !== firstReferenceFree)
+    ) {
+      return []
+    }
+    tiers.push({
+      label: match[1],
+      conditions: [],
+      imageCount: true,
+      billingUnit: 'request',
+      fixedPrice,
+      firstReferenceFree,
+      referenceImagePrice,
+    })
+  }
+  return tiers
+}
+
+// Pricing displays can show per-input charges and a request floor together
+// with unit prices. The legacy converter/editor cannot round-trip these terms.
+export function parseDisplayTiersFromExpr(source: string): ParsedTier[] {
+  if (source.includes('reference_image_count')) {
+    return source.length <= 65536 ? referenceImageTiers(source) : []
+  }
+  const compiled = compileBillingExpression(source)
+  if (compiled.status !== 'ready') return []
+  const node = compiled.ast
+  if (node.kind === 'call' && node.name === 'tier') {
+    const body = node.args[1]
+    if (
+      body.kind === 'call' &&
+      body.name === 'max' &&
+      body.args[0].kind === 'literal' &&
+      typeof body.args[0].value === 'number' &&
+      body.args[0].value >= 0
+    ) {
+      const linear = readTokenTierChain({
+        ...node,
+        args: [node.args[0], body.args[1]],
+      })
+      if (
+        linear?.length === 1 &&
+        linear[0].prices.p !== undefined &&
+        linear[0].prices.c !== undefined
+      ) {
+        return [
+          {
+            ...mapTokenTier(linear[0]),
+            minimumCharge: body.args[0].value / 1_000_000,
+          },
+        ]
+      }
+    }
+  }
+  return parseTiersFromExpr(source)
 }
 
 /** Current-time selection is exclusively for summaries; detail and log callers retain all rows. */

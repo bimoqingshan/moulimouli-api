@@ -823,3 +823,31 @@ func TestHasModelBillingConfigIncludesPluginBillingExpr(t *testing.T) {
 	assert.False(t, HasModelBillingConfig("blank-video"))
 	assert.False(t, HasModelBillingConfig("unconfigured-video"))
 }
+
+func TestChannelPriceRetryAtSameGroupRatio(t *testing.T) {
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(k, v string) error { saved[k] = v; return nil }))
+	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":         `{"shared":"tiered_expr"}`,
+		"billing_setting.billing_expr":         `{"shared":"tier(\"main\", p * 1 + c * 2)"}`,
+		"billing_setting.channel_billing_expr": `{"24":{"shared":"tier(\"alternate\", p * 6 + c * 12)"}}`,
+		"group_ratio_setting.group_ratio":      `{"default":1,"Route-B":1}`,
+	}))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	c.Set("channel_id", 22)
+	info := &relaycommon.RelayInfo{UsingGroup: "default", UserGroup: "default", OriginModelName: "shared"}
+	price, err := ModelPriceHelper(c, info, 1000, &types.TokenCountMeta{})
+	require.NoError(t, err)
+	assert.Equal(t, 500, price.QuotaToPreConsume)
+	for _, tc := range []struct{ id, reserve, charge int }{{24, 3000, 4200}, {22, 500, 700}} {
+		c.Set("channel_id", tc.id)
+		require.NoError(t, RepriceSelectedChannel(c, info))
+		assert.Equal(t, tc.reserve, info.TieredBillingSnapshot.EstimatedQuotaAfterGroup)
+		ok, charged, result := service.TryTieredSettle(info, billingexpr.TokenParams{P: 1000, C: 200, Len: 1000})
+		require.True(t, ok)
+		require.NotNil(t, result)
+		assert.Equal(t, tc.charge, charged)
+	}
+}

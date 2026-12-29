@@ -162,6 +162,12 @@ it('opens a shared model ID and closes to the same filtered catalog on Escape', 
   expect(
     within(drawer).getByRole('link', { name: 'Get API Key' })
   ).toHaveAttribute('href', '/keys')
+  expect(
+    within(drawer).getByRole('link', { name: 'Smart Routing' })
+  ).toHaveAttribute(
+    'href',
+    `/smart-routing?model=${encodeURIComponent(chatId)}`
+  )
   expect(within(drawer).getByRole('link', { name: 'Try now' })).toHaveAttribute(
     'href',
     `/playground?model=${encodeURIComponent(chatId)}`
@@ -194,6 +200,9 @@ it('keeps the selected category through back and forward and links media to task
   act(() => router.history.forward())
   const drawer = await screen.findByRole('dialog', { name: videoId })
   expect(within(drawer).queryByRole('link', { name: 'Get API Key' })).toBeNull()
+  expect(
+    within(drawer).queryByRole('link', { name: 'Smart Routing' })
+  ).toBeNull()
   expect(within(drawer).queryByRole('link', { name: 'Try now' })).toBeNull()
   await user.click(within(drawer).getByRole('tab', { name: 'API' }))
   expect(
@@ -252,12 +261,21 @@ it('returns focus to model search after clearing a query with no results', async
   expect(await screen.findAllByRole('article')).toHaveLength(2)
 })
 
-it('keeps legacy group links usable without exposing filters, groups or routing settings', async () => {
+it('links to smart routing for the selected model and ignores legacy group filters', async () => {
   const user = userEvent.setup()
   renderPricing('/pricing?group=other')
   const row = await screen.findByRole('article', { name: chatId })
   expect(screen.queryByText('Advanced routing filters')).toBeNull()
-  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
+  expect(
+    within(row).getByRole('link', { name: 'Smart Routing' })
+  ).toHaveAttribute(
+    'href',
+    `/smart-routing?model=${encodeURIComponent(chatId)}`
+  )
+  expect(screen.getByTitle('Smart Routing')).toHaveAttribute(
+    'href',
+    '/smart-routing'
+  )
   await user.click(within(row).getByRole('button', { name: 'View details' }))
   const dialog = within(await screen.findByRole('dialog', { name: chatId }))
   expect(dialog.queryByText('Groups')).toBeNull()
@@ -272,7 +290,12 @@ it('opens a selected table model from the keyboard without navigating twice', as
   const user = userEvent.setup()
   const router = renderPricing('/pricing?view=table')
   const model = await screen.findByRole('button', { name: chatId })
-  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
+  const table = within(screen.getByRole('table'))
+  expect(
+    table
+      .getAllByRole('link', { name: 'Smart Routing' })
+      .map((link) => link.getAttribute('href'))
+  ).toContain(`/smart-routing?model=${encodeURIComponent(chatId)}`)
   model.focus()
   clients[0].setQueryData(['route-metrics', 'guest', ''], {
     enabled: true,
@@ -355,6 +378,7 @@ it('respects hidden console and documentation links in the catalog and the model
   await user.click(within(model).getByRole('button', { name: 'View details' }))
   const dialog = within(await screen.findByRole('dialog', { name: chatId }))
   expect(dialog.queryByRole('link', { name: 'Get API Key' })).toBeNull()
+  expect(dialog.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
   await user.click(dialog.getByRole('tab', { name: 'API' }))
   expect(dialog.queryByRole('link', { name: 'API Reference' })).toBeNull()
 })

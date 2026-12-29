@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
@@ -33,19 +34,48 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		}
 		if len(groups) > 0 {
 			item.EnableGroup = groups
-			if len(item.RoutePlugins) > 0 {
-				plugins := make(map[string]string)
-				for _, group := range groups {
-					if key, ok := item.RoutePlugins[group]; ok {
-						plugins[group] = key
-					}
-				}
-				item.RoutePlugins = plugins
-			}
+			item.FilterRoutePrices()
 			filtered = append(filtered, item)
 		}
 	}
 	return filtered
+}
+
+// Run after group filtering, which already copies ChannelRoutes and RoutePlugins.
+// Both sides of a catalog change need the same aliases to compare matching prices.
+func maskPricingSuppliers(role int, prices ...*model.Pricing) {
+	if role >= common.RoleAdminUser {
+		// Admin usage logs match their task plugin key against the price schema.
+		return
+	}
+	aliases := map[string]string{"": ""}
+	publicKey := func(key string) string {
+		if alias, ok := aliases[key]; ok {
+			return alias
+		}
+		alias := "price-" + strconv.Itoa(len(aliases))
+		aliases[key] = alias
+		return alias
+	}
+	for _, price := range prices {
+		if price == nil {
+			continue
+		}
+		price.BillingPluginVariants = slices.Clone(price.BillingPluginVariants)
+		for i := range price.BillingPluginVariants {
+			variant := &price.BillingPluginVariants[i]
+			variant.PluginKey = publicKey(variant.PluginKey)
+			variant.PluginName = "#" + strconv.Itoa(i+1)
+			variant.Icon = ""
+		}
+		for i := range price.ChannelRoutes {
+			route := &price.ChannelRoutes[i]
+			route.PluginKey = publicKey(route.PluginKey)
+		}
+		for group, key := range price.RoutePlugins {
+			price.RoutePlugins[group] = publicKey(key)
+		}
+	}
 }
 
 func pricingRatios(userGroup string, usableGroup map[string]string) map[string]float64 {
@@ -76,9 +106,8 @@ func modelSquareCounts(pricing []model.Pricing) (families, routes int) {
 		if item.RouteRoot == "" || item.RouteRoot == item.ModelName || !visible[item.RouteRoot] {
 			families++
 		}
-		// GetPricing already deduplicates channels by model ID and group.
-		for _, group := range item.EnableGroup {
-			if group != "auto" {
+		for _, route := range item.ChannelRoutes {
+			if route.Group != "auto" {
 				routes++
 			}
 		}
@@ -92,9 +121,11 @@ func GetCatalogUpdates(c *gin.Context) {
 	current := filterPricingByUsableGroups(model.GetPricing(), groups)
 	online, routes := modelSquareCounts(current)
 	changes := make([]model.CatalogChange, 0)
+	role := c.GetInt("role")
 	for _, item := range model.CatalogChanges() {
 		change, visible := item.ForGroups(groups)
 		if visible {
+			maskPricingSuppliers(role, change.After, change.Before)
 			changes = append(changes, change)
 		}
 	}
@@ -110,6 +141,10 @@ func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	role := c.GetInt("role")
+	for i := range pricing {
+		maskPricingSuppliers(role, &pricing[i])
+	}
 	groupRatio := pricingRatios(userGroup, usableGroup)
 	c.JSON(200, gin.H{
 		"success":            true,

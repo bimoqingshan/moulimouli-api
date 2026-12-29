@@ -32,6 +32,7 @@ type PaymentValues = PaymentProps['defaultValues']
 
 const defaults: PaymentValues = {
   PayAddress: 'https://pay.example.com',
+  XunHuPayDisplayName: '',
   XunHuPayGateway: 'https://api.xunhupay.com',
   XunHuPayMode: 'qr_code',
   XunHuPayPublicURL: '',
@@ -115,6 +116,60 @@ async function openEpayTab(values: Partial<PaymentValues> = {}) {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+it('saves only the trimmed XunHuPay name and counts Unicode code points', async () => {
+  const request = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = await openEpayTab({ XunHuPayAppID: ' merchant ' })
+  await user.click(screen.getByRole('tab', { name: 'XunHuPay' }))
+  const input = screen.getByRole('textbox', { name: 'Payment display name' })
+  expect(input).toHaveAttribute('placeholder', 'XunHuPay')
+  expect(input).toHaveAccessibleDescription(
+    'Shown in the wallet and at checkout. Leave blank to use the default name.'
+  )
+  const name = `${'支'.repeat(31)}🧾`
+  const save = screen.getByRole('button', { name: 'Save all settings' })
+  await user.click(input)
+  await user.paste(`${name}付`)
+  await user.click(save)
+  expect(
+    await screen.findByText(
+      'Use up to 32 characters for the payment display name.'
+    )
+  ).toBeVisible()
+  expect(input).toHaveAttribute('aria-invalid', 'true')
+  expect(request).not.toHaveBeenCalled()
+  await user.clear(input)
+  await user.paste(`  ${name}  `)
+  await user.click(save)
+  await waitFor(() => expect(request).toHaveBeenCalledOnce())
+  expect(request).toHaveBeenCalledWith('/api/option/', {
+    key: 'payment_setting.xunhupay_display_name',
+    value: name,
+  })
+})
+
+it('clears an existing XunHuPay name without changing the payment credentials', async () => {
+  const request = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = await openEpayTab({
+    XunHuPayDisplayName: 'Wallet checkout',
+    XunHuPayAppID: 'merchant',
+  })
+  await user.click(screen.getByRole('tab', { name: 'XunHuPay' }))
+  const input = screen.getByRole('textbox', { name: 'Payment display name' })
+  expect(input).toHaveValue('Wallet checkout')
+  await user.clear(input)
+  await user.type(input, '   ')
+  await user.click(screen.getByRole('button', { name: 'Save all settings' }))
+  await waitFor(() => expect(request).toHaveBeenCalledOnce())
+  expect(request).toHaveBeenCalledWith('/api/option/', {
+    key: 'payment_setting.xunhupay_display_name',
+    value: '',
+  })
+})
 
 it('saves the XunHuPay gateway settings without overwriting a saved secret', async () => {
   const request = vi

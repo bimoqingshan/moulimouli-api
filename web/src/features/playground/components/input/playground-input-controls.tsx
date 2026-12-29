@@ -21,10 +21,11 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PromptInputButton } from '@/components/ai-elements/prompt-input'
-import { ModelSelector } from '@/components/model-group-selector'
+import { ModelGroupSelector } from '@/components/model-group-selector'
+import { useStatus } from '@/hooks/use-status'
 
 import { getInputControlState } from '../../lib'
-import type { ModelOption } from '../../types'
+import type { ModelOption, PlaygroundRoutingStrategy } from '../../types'
 
 type PlaygroundInputControlsProps = {
   disabled?: boolean
@@ -33,6 +34,8 @@ type PlaygroundInputControlsProps = {
   models: ModelOption[]
   modelValue: string
   onModelChange: (value: string) => void
+  routingStrategy?: PlaygroundRoutingStrategy
+  onRoutingStrategyChange: (strategy: PlaygroundRoutingStrategy) => void
   onStop?: () => void
   text: string
   tools: ReactNode
@@ -45,11 +48,14 @@ export function PlaygroundInputControls({
   models,
   modelValue,
   onModelChange,
+  routingStrategy,
+  onRoutingStrategyChange,
   onStop,
   text,
   tools,
 }: PlaygroundInputControlsProps) {
   const { t } = useTranslation()
+  const { status } = useStatus()
   const { canSubmit, isSelectorDisabled, shouldShowStop } =
     getInputControlState({
       disabled,
@@ -61,10 +67,16 @@ export function PlaygroundInputControls({
     })
 
   const renderSelector = () => (
-    <ModelSelector
+    <ModelGroupSelector
       selectedModel={modelValue}
       models={models}
       onModelChange={onModelChange}
+      routingStrategy={routingStrategy}
+      defaultRoutingStrategy={
+        status?.default_routing_strategy ||
+        status?.data?.default_routing_strategy
+      }
+      onRoutingStrategyChange={onRoutingStrategyChange}
       disabled={isSelectorDisabled}
     />
   )

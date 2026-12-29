@@ -1281,6 +1281,7 @@ func (a *TaskAdaptor) ConvertToOpenAIAudio(task *model.Task) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		contentURL := "/v1/audio/" + url.PathEscape(host.ID) + "/content"
 		if rawData, ok := rendered["data"].([]any); ok {
 			for i, entry := range rawData {
 				item, isMap := entry.(map[string]any)
@@ -1290,9 +1291,30 @@ func (a *TaskAdaptor) ConvertToOpenAIAudio(task *model.Task) ([]byte, error) {
 				if _, hasIdx := item["index"]; !hasIdx {
 					item["index"] = i
 				}
-				item["audio_url"] = fmt.Sprintf("/v1/audio/%s/content?index=%d", url.PathEscape(host.ID), i)
+				item["audio_url"] = fmt.Sprintf("%s?index=%d", contentURL, i)
 				delete(item, "url")
 				delete(item, "b64_json")
+			}
+		}
+		if rendered["video_url"] != nil {
+			rendered["video_url"] = contentURL + "?asset=video"
+		}
+		for _, asset := range []string{"subtitles", "subtitles_source"} {
+			if rendered[asset] == nil {
+				continue
+			}
+			files, ok := rendered[asset].([]any)
+			if !ok {
+				return nil, fmt.Errorf("invalid audio %s list", asset)
+			}
+			for i, file := range files {
+				item, ok := file.(map[string]any)
+				if !ok {
+					return nil, fmt.Errorf("invalid audio %s entry", asset)
+				}
+				if item["url"] != nil {
+					item["url"] = fmt.Sprintf("%s?asset=%s&index=%d", contentURL, asset, i)
+				}
 			}
 		}
 	} else {

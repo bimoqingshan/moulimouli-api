@@ -33,7 +33,13 @@ func TestClassifyRelayOutcome(t *testing.T) {
 		{"upstream context limit returned as 500", context.Background(), types.InitOpenAIError("context_length_exceeded", 500), OutcomeIgnored},
 		{"local rate limit", context.Background(), types.NewErrorWithStatusCode(errors.New("limited"), types.ErrorCodeInvalidRequest, 429), OutcomeIgnored},
 		{"upstream rate limit", context.Background(), types.InitOpenAIError("rate_limit_exceeded", 429), OutcomeFailure},
-		{"local quota", context.Background(), types.NewError(errors.New("quota"), types.ErrorCodeInsufficientUserQuota), OutcomeIgnored},
+		{"local quota", context.Background(), types.NewErrorWithStatusCode(errors.New("quota"), types.ErrorCodeInsufficientUserQuota, 403), OutcomeIgnored},
+		{"local token quota", context.Background(), types.NewErrorWithStatusCode(errors.New("quota"), types.ErrorCodePreConsumeTokenQuotaFailed, 403), OutcomeIgnored},
+		{"local attachment read during token estimation", context.Background(), types.NewError(errors.New("error getting file type"), types.ErrorCodeCountTokenFailed), OutcomeIgnored},
+		{"upstream token counting failure", context.Background(), types.InitOpenAIError(types.ErrorCodeCountTokenFailed, 500), OutcomeFailure},
+		{"local request policy rejection", context.Background(), types.NewErrorWithStatusCode(errors.New("blocked"), types.ErrorCodeRequestRejected, 400), OutcomeIgnored},
+		{"local policy execution failure", context.Background(), types.NewError(errors.New("plugin failed"), types.ErrorCodeRequestPluginFailed), OutcomeFailure},
+		{"model pricing failure", context.Background(), types.NewErrorWithStatusCode(errors.New("missing price"), types.ErrorCodeModelPriceError, 400), OutcomeFailure},
 		{"local violation fee", context.Background(), types.NewError(errors.New("csam"), types.ErrorCodeViolationFeeGrokCSAM), OutcomeIgnored},
 		{"upstream quota", context.Background(), types.InitOpenAIError("insufficient_quota", 429), OutcomeFailure},
 		{"upstream gateway quota", context.Background(), types.InitOpenAIError(types.ErrorCodeInsufficientUserQuota, 403), OutcomeFailure},
@@ -49,6 +55,23 @@ func TestClassifyRelayOutcome(t *testing.T) {
 		})
 	}
 	assert.Equal(t, OutcomeIgnored, ClassifyRelayOutcome(context.Background(), &relaycommon.RelayInfo{PerformanceBusinessRejection: true}, nil))
+}
+
+func TestRecordRelayResultExcludesPreflightRejections(t *testing.T) {
+	hotBuckets.Clear()
+	t.Cleanup(hotBuckets.Clear)
+	info := &relaycommon.RelayInfo{OriginModelName: "chat-model", UsingGroup: "auto", StartTime: time.Now()}
+	for _, code := range []types.ErrorCode{types.ErrorCodeInsufficientUserQuota, types.ErrorCodePreConsumeTokenQuotaFailed, types.ErrorCodeCountTokenFailed} {
+		RecordRelayResult(t.Context(), info, types.NewError(errors.New("preflight failed"), code))
+	}
+	require.Empty(t, mergedHotBuckets())
+
+	info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 17}
+	RecordRelayResult(t.Context(), info, nil)
+	RecordRelayResult(t.Context(), info, types.InitOpenAIError("insufficient_quota", 429))
+	got := mergedHotBuckets()[bucketKey{model: "chat-model", group: "auto", channelID: 17}]
+	assert.Equal(t, int64(2), got.requestCount)
+	assert.Equal(t, int64(1), got.successCount)
 }
 
 func TestStreamOutcomeClassification(t *testing.T) {
@@ -125,6 +148,7 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	RecordTaskResult(&model.Task{
 		Status:     model.TaskStatusSuccess,
 		Group:      "a",
+		ChannelId:  18,
 		SubmitTime: now - 120,
 		StartTime:  now - 100,
 		FinishTime: now,
@@ -133,6 +157,7 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	RecordTaskResult(&model.Task{
 		Status:     model.TaskStatusFailure,
 		Group:      "a",
+		ChannelId:  18,
 		SubmitTime: now - 60,
 		FinishTime: now,
 		Properties: model.Properties{OriginModelName: "video-model"},
@@ -140,7 +165,7 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	RecordTaskResult(&model.Task{Status: model.TaskStatusSuccess, FinishTime: now}, nil)
 
 	assert.Equal(t, map[bucketKey]counters{
-		{model: "video-model", group: "a"}: {
+		{model: "video-model", group: "a", channelID: 18}: {
 			requestCount:   2,
 			successCount:   1,
 			totalLatencyMs: 180000,
@@ -150,26 +175,28 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	}, mergedHotBuckets())
 }
 
-// Immediate submit results: only successes are sampled, timed from relay start.
-func TestRecordImmediateTaskResultSamplesSuccessOnly(t *testing.T) {
+func TestRecordImmediateTaskResultSamplesOnlyTerminalStates(t *testing.T) {
 	hotBuckets.Clear()
 	t.Cleanup(func() { hotBuckets.Clear() })
 	info := &relaycommon.RelayInfo{OriginModelName: "image-model", UsingGroup: "a", StartTime: time.Now().Add(-2 * time.Second)}
-	RecordImmediateTaskResult(info, &relaycommon.TaskInfo{Status: model.TaskStatusSuccess, TotalTokens: 4096})
-	RecordImmediateTaskResult(info, relaycommon.FailTaskInfo("boom"))
+	info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 19}
+	success, ok := RecordImmediateTaskResult(info, &relaycommon.TaskInfo{Status: model.TaskStatusSuccess, TotalTokens: 4096})
+	require.True(t, ok)
+	failure, ok := RecordImmediateTaskResult(info, &relaycommon.TaskInfo{Status: model.TaskStatusFailure, TotalTokens: 4096})
+	require.True(t, ok)
 	RecordImmediateTaskResult(info, &relaycommon.TaskInfo{Status: model.TaskStatusInProgress})
 	RecordImmediateTaskResult(info, nil)
 
 	merged := mergedHotBuckets()
 	require.Len(t, merged, 1)
-	got := merged[bucketKey{model: "image-model", group: "a"}]
-	assert.GreaterOrEqual(t, got.totalLatencyMs, int64(2000))
+	got := merged[bucketKey{model: "image-model", group: "a", channelID: 19}]
+	assert.GreaterOrEqual(t, success.LatencyMs, int64(2000))
 	assert.Equal(t, counters{
-		requestCount:   1,
+		requestCount:   2,
 		successCount:   1,
-		totalLatencyMs: got.totalLatencyMs,
+		totalLatencyMs: success.LatencyMs + failure.LatencyMs,
 		outputTokens:   4096,
-		generationMs:   got.totalLatencyMs,
+		generationMs:   success.LatencyMs,
 	}, got)
 }
 
@@ -213,8 +240,6 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-			require.NoError(t, db.Migrator().DropTable(&model.PerfMetric{}))
-			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
 			versionQuery := "SELECT version()"
 			if dialect.name == "sqlite" {
 				versionQuery = "SELECT sqlite_version()"
@@ -226,6 +251,25 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			now := time.Now()
 			start, _ := queryWindow(now, 24)
 			hour := now.Unix() - now.Unix()%3600 - 3600
+			for _, path := range []string{"fresh", "upgrade"} {
+				t.Run(path, func(t *testing.T) {
+					require.NoError(t, db.Migrator().DropTable(&model.PerfChannelMetric{}, &model.PerfMetric{}))
+					if path == "upgrade" {
+						require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
+						require.NoError(t, model.UpsertPerfMetric(&model.PerfMetric{
+							ModelName: "shared", Group: "a", BucketTs: hour, RequestCount: 2, SuccessCount: 1, TotalLatencyMs: 60,
+						}))
+					}
+					require.NoError(t, db.AutoMigrate(&model.PerfMetric{}, &model.PerfChannelMetric{}))
+					require.NoError(t, model.UpsertPerfMetricForChannel(&model.PerfMetric{
+						ModelName: "shared", Group: "a", BucketTs: hour, RequestCount: 1, SuccessCount: 1,
+						TotalLatencyMs: 100, TtftSumMs: 10, TtftCount: 1, OutputTokens: 50, GenerationMs: 500,
+					}, 11))
+					require.NoError(t, db.AutoMigrate(&model.PerfMetric{}, &model.PerfChannelMetric{}))
+					checkChannelMetrics(t, hour, path == "upgrade")
+				})
+			}
+
 			// Historical counters remain usable without reclassification or migration.
 			for _, row := range []model.PerfMetric{
 				{ModelName: "test-model", Group: "a", BucketTs: hour, RequestCount: 100, SuccessCount: 100, TotalLatencyMs: 100000, TtftCount: 100, TtftSumMs: 10000, OutputTokens: 200, GenerationMs: 40000},
@@ -403,4 +447,60 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			})
 		})
 	}
+}
+
+func checkChannelMetrics(t *testing.T, hour int64, upgraded bool) {
+	t.Helper()
+	t.Cleanup(hotBuckets.Clear)
+	for key, sample := range map[bucketKey]Sample{
+		{model: "shared", group: "a", bucketTs: hour, channelID: 11}:       {LatencyMs: 300, HasTtft: true, TtftMs: 30},
+		{model: "shared", group: "a", bucketTs: hour, channelID: 12}:       {LatencyMs: 50, Success: true},
+		{model: "shared", group: "private", bucketTs: hour, channelID: 13}: {LatencyMs: 1000, Success: true},
+	} {
+		b := &atomicBucket{}
+		b.add(sample)
+		hotBuckets.Store(key, b)
+	}
+	groups := []string{"a"}
+	before, err := QueryRoutes(groups)
+	require.NoError(t, err)
+	expected := []RouteSummary{
+		{ModelName: "shared", Group: "a", ChannelID: 11, RequestCount: 2, SuccessRate: 50, AvgLatencyMs: 200,
+			AvgTtftMs: 20, AvgTps: 100, Days: [7]*RouteDay{6: {RequestCount: 2, SuccessRate: 50}}},
+		{ModelName: "shared", Group: "a", ChannelID: 12, RequestCount: 1, SuccessRate: 100, AvgLatencyMs: 50,
+			Days: [7]*RouteDay{6: {RequestCount: 1, SuccessRate: 100}}},
+	}
+	wantCount, wantRate, wantLatency := int64(3), 66.67, int64(150)
+	if upgraded {
+		wantCount, wantRate, wantLatency = 5, 60, 102
+		history := RouteSummary{ModelName: "shared", Group: "a", RequestCount: 2, SuccessRate: 50, AvgLatencyMs: 30,
+			Days: [7]*RouteDay{6: {RequestCount: 2, SuccessRate: 50}}}
+		expected = append([]RouteSummary{history}, expected...)
+	}
+	assert.Equal(t, expected, before.Routes)
+	params := QueryParams{Model: "shared", Group: "a", Hours: 24, AllowedGroups: groups}
+	detail, err := Query(params)
+	require.NoError(t, err)
+	require.Len(t, detail.Groups, 1)
+	assert.Equal(t, wantLatency, detail.Groups[0].AvgLatencyMs)
+	assert.InDelta(t, wantRate, detail.Groups[0].SuccessRate, 0.005)
+
+	flushCompletedBuckets()
+	flushCompletedBuckets()
+	hotBuckets.Clear()
+	flushed, err := QueryRoutes(groups)
+	require.NoError(t, err)
+	assert.Equal(t, expected, flushed.Routes)
+	after, err := Query(params)
+	require.NoError(t, err)
+	assert.Equal(t, detail.Groups, after.Groups)
+	summary, err := QuerySummaryAll(24, groups)
+	require.NoError(t, err)
+	require.Len(t, summary.Models, 1)
+	assert.Equal(t, wantCount, summary.Models[0].RequestCount)
+	assert.Equal(t, wantRate, summary.Models[0].SuccessRate)
+	require.NoError(t, model.DeletePerfMetricsBefore(hour+1))
+	empty, err := QueryRoutes([]string{"a", "private"})
+	require.NoError(t, err)
+	assert.Empty(t, empty.Routes)
 }

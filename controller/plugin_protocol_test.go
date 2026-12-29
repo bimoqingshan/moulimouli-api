@@ -19,12 +19,15 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/relay"
 	taskjsplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -2309,6 +2312,110 @@ func TestAudioAndMusicProtocolBridge(t *testing.T) {
 	})
 }
 
+func TestAsyncMediaTerminalMetrics(t *testing.T) {
+	prevDB, prevLogDB, prevRedis := model.DB, model.LOG_DB, common.RedisEnabled
+	mainDBType, logDBType := common.MainDatabaseType(), common.LogDatabaseType()
+	prevLaunch, prevLog, prevPrices := launchAsyncRelayTask, common.LogConsumeEnabled, ratio_setting.ModelPrice2JSONString()
+	prevRetries, prevErrorLog := common.RetryTimes, constant.ErrorLogEnabled
+	quota := operation_setting.GetQuotaSetting()
+	prevFree := quota.EnableFreeModelPreConsume
+	t.Cleanup(func() {
+		common.RetryTimes, constant.ErrorLogEnabled = prevRetries, prevErrorLog
+		quota.EnableFreeModelPreConsume = prevFree
+		model.DB, model.LOG_DB, common.RedisEnabled = prevDB, prevLogDB, prevRedis
+		common.SetDatabaseTypes(mainDBType, logDBType)
+		launchAsyncRelayTask, common.LogConsumeEnabled = prevLaunch, prevLog
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prevPrices))
+	})
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Task{}, &model.PerfMetric{}, &model.PerfChannelMetric{}))
+	launchAsyncRelayTask = func(fn func()) { fn() }
+	common.RetryTimes, constant.ErrorLogEnabled = 0, false
+	quota.EnableFreeModelPreConsume = false
+	common.LogConsumeEnabled = false
+	service.InitHttpClient()
+	name := "media-" + model.GenerateTaskID()
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(fmt.Sprintf(`{"%s":0}`, name)))
+	for _, tc := range []struct {
+		channel int
+		status  int
+		body    string
+		want    model.TaskStatus
+		loseCAS bool
+	}{
+		{11, 200, `{"data":[{"b64_json":"QUJD"}]}`, model.TaskStatusSuccess, false},
+		{12, 200, `{"data":[{"revised_prompt":"a cat"}]}`, model.TaskStatusFailure, false},
+		{13, 200, `{"data":[{"b64_json":"QUJD"}]}`, model.TaskStatusFailure, true},
+		{14, 502, `{"error":{"type":"server_error","message":"unavailable"}}`, model.TaskStatusFailure, false},
+		{15, 400, `{"error":{"type":"invalid_request_error","message":"bad format"}}`, model.TaskStatusFailure, false},
+		{16, 502, `{"error":{"type":"server_error","message":"unavailable"}}`, model.TaskStatusFailure, true},
+	} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tc.loseCAS {
+				result := db.Model(&model.Task{}).Where("channel_id = ? AND status = ?", tc.channel, model.TaskStatusInProgress).Update("status", model.TaskStatusFailure)
+				assert.NoError(t, result.Error)
+				assert.EqualValues(t, 1, result.RowsAffected)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		t.Cleanup(upstream.Close)
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(fmt.Sprintf(`{"model":"%s","prompt":"cat"}`, name)))
+		c.Request.Header.Set("Content-Type", "application/json")
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, name)
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyChannelId, tc.channel)
+		common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, upstream.URL)
+		RelayAsyncImage(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		var task model.Task
+		require.NoError(t, db.Where("channel_id = ?", tc.channel).First(&task).Error)
+		require.Equal(t, tc.want, task.Status, task.FailReason)
+	}
+
+	for _, tc := range []struct {
+		channel   int
+		immediate *relaycommon.TaskInfo
+	}{
+		{21, &relaycommon.TaskInfo{Status: model.TaskStatusSuccess}},
+		{22, relaycommon.FailTaskInfo("no image")},
+		{23, nil},
+	} {
+		info := taskSubmissionRelayInfo(&taskSubmissionTestBilling{events: &[]string{}})
+		info.OriginModelName, info.StartTime = name, time.Now()
+		info.PublicTaskID, info.ChannelId = model.GenerateTaskID(), tc.channel
+		info.LockedChannel.(*model.Channel).Id = tc.channel
+		_, taskErr := executeTaskSubmissionWith(taskSubmissionTestContext(), info, func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+			return &relay.TaskSubmitResult{Platform: "sync-images", UpstreamTaskID: info.PublicTaskID, Immediate: tc.immediate}, nil
+		})
+		require.Nil(t, taskErr)
+	}
+
+	metrics, err := perfmetrics.QueryRoutes([]string{"default"})
+	require.NoError(t, err)
+	routes := map[int]perfmetrics.RouteSummary{}
+	for _, route := range metrics.Routes {
+		if route.ModelName == name {
+			routes[route.ChannelID] = route
+		}
+	}
+	require.Len(t, routes, 5)
+	for channel, successes := range map[int]int64{11: 1, 12: 0, 14: 0, 21: 1, 22: 0} {
+		stats := service.GetChannelRoutingStats(name, channel)
+		assert.EqualValues(t, 1, stats.Requests, channel)
+		assert.Equal(t, successes, stats.Successes, channel)
+		assert.EqualValues(t, 1, routes[channel].RequestCount, channel)
+		assert.EqualValues(t, 100*successes, routes[channel].SuccessRate, channel)
+	}
+	for _, channel := range []int{13, 15, 16, 23} {
+		assert.Zero(t, service.GetChannelRoutingStats(name, channel).Requests, channel)
+	}
+}
+
 func TestAsyncOrdinaryRelayImageAndAudio(t *testing.T) {
 	database := setupTaskSubmissionDatabase(t, true, &[]string{})
 	prevLaunch := launchAsyncRelayTask
@@ -2331,7 +2438,7 @@ func TestAsyncOrdinaryRelayImageAndAudio(t *testing.T) {
 	})
 
 	t.Run("image async submit retrieve and proxy base64", func(t *testing.T) {
-		asyncRelayRunner = func(bg *gin.Context, format types.RelayFormat) {
+		asyncRelayRunner = func(bg *gin.Context, format types.RelayFormat, _ *asyncRelayMetrics) {
 			assert.Equal(t, types.RelayFormat(types.RelayFormatOpenAIImage), format)
 			bg.JSON(http.StatusOK, gin.H{
 				"created": 1760000000,
@@ -2393,7 +2500,7 @@ func TestAsyncOrdinaryRelayImageAndAudio(t *testing.T) {
 	})
 
 	t.Run("audio speech async submit retrieve and proxy", func(t *testing.T) {
-		asyncRelayRunner = func(bg *gin.Context, format types.RelayFormat) {
+		asyncRelayRunner = func(bg *gin.Context, format types.RelayFormat, _ *asyncRelayMetrics) {
 			assert.Equal(t, types.RelayFormat(types.RelayFormatOpenAIAudio), format)
 			bg.Data(http.StatusOK, "audio/mpeg", []byte("MP3DATA"))
 		}
@@ -2436,7 +2543,7 @@ func TestAsyncOrdinaryRelayImageAndAudio(t *testing.T) {
 	})
 
 	t.Run("audio transcription async submit retrieve and proxy", func(t *testing.T) {
-		asyncRelayRunner = func(bg *gin.Context, _ types.RelayFormat) {
+		asyncRelayRunner = func(bg *gin.Context, _ types.RelayFormat, _ *asyncRelayMetrics) {
 			bg.JSON(http.StatusOK, gin.H{"text": "good morning"})
 		}
 		var buf bytes.Buffer
@@ -2484,7 +2591,7 @@ func TestAsyncOrdinaryRelayImageAndAudio(t *testing.T) {
 	})
 
 	t.Run("failure envelope is captured on task", func(t *testing.T) {
-		asyncRelayRunner = func(bg *gin.Context, _ types.RelayFormat) {
+		asyncRelayRunner = func(bg *gin.Context, _ types.RelayFormat, _ *asyncRelayMetrics) {
 			bg.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"code": "upstream_down", "message": "upstream unavailable"}})
 		}
 		recorder := httptest.NewRecorder()

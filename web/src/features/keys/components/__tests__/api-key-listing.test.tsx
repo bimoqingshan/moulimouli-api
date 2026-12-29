@@ -50,11 +50,10 @@ import {
   useSystemConfigStore,
 } from '@/stores/system-config-store'
 
+import { ApiKeys } from '../../index'
 import { apiKeySchema, type ApiKey } from '../../types'
 import { ApiKeyQuotaCell } from '../api-key-quota-cell'
 import { useApiKeysColumns } from '../api-keys-columns'
-import { ApiKeysProvider } from '../api-keys-provider'
-import { ApiKeysTable } from '../api-keys-table'
 
 const now = 1_700_000_000_000
 const key = apiKeySchema.parse({
@@ -296,10 +295,10 @@ it('keeps a long amount within its column while showing the full amount in detai
 
 function KeysPage() {
   return (
-    <ApiKeysProvider>
-      <ApiKeysTable />
+    <>
+      <ApiKeys />
       <Toaster />
-    </ApiKeysProvider>
+    </>
   )
 }
 
@@ -417,6 +416,25 @@ it.each([
     expect(post).not.toHaveBeenCalled()
   }
 )
+
+it('links to the selected key’s smart routing from the row menu without reading the full key', async () => {
+  const { post, put } = await renderKeysPage(1, {
+    id: 42,
+    group: 'legacy-group',
+  })
+  expect(screen.getByRole('link', { name: 'Smart Routing' })).toHaveAttribute(
+    'href',
+    '/smart-routing'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+  const editRoute = await screen.findByRole('menuitem', {
+    name: 'Edit routes in Smart Routing',
+  })
+  expect(editRoute).toHaveAttribute('href', '/smart-routing?keyId=42')
+  expect(screen.queryByText('legacy-group')).not.toBeInTheDocument()
+  expect(post).not.toHaveBeenCalled()
+  expect(put).not.toHaveBeenCalled()
+})
 
 it('keeps expired status when the server refuses reactivation', async () => {
   const { put, post } = await renderKeysPage(3)

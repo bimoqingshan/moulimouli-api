@@ -1,6 +1,8 @@
 const TOKEN_VIDEO_MODELS = [
   "doubao-seedance-2-6-261215",
   "doubao-seedance-2-6-flash-261215",
+  "doubao-seedance-2-6-tj",
+  "doubao-seedance-2-6-flash-tj",
   "doubao-seedance-2-5-260628",
   "doubao-seedance-2-5-flash-261115",
   "doubao-seedance-2-0-260128",
@@ -36,18 +38,21 @@ const TOKEN_VIDEO_MODELS = [
 ];
 
 const REF_FLAG_SECONDS_MODELS = [
-  "doubao-seedance-2-6-tj",
-  "doubao-seedance-2-6-flash-tj",
+  "doubao-seedance-2-6-stj",
+  "doubao-seedance-2-6-flash-stj",
+];
+
+const KLING4_MODELS = [
   "kling-4.0",
   "kling-4.0-flash",
   "kling-4.0-261101",
 ];
 
+const HAPPYWAN_PRIME_MODELS = ["happywan-prime", "happywan-prime-tj"];
+
 const IO_SECONDS_MODELS = [
   "happywan",
-  "happywan-prime",
   "happywan-tj",
-  "happywan-prime-tj",
   "wan3.0-video",
   "wan3.0-video-tj",
   "wan3.0-video-prime",
@@ -61,9 +66,9 @@ const IO_SECONDS_MODELS = [
   "muse-video-2.0",
 ];
 
+const MINIMAX_H3_MODELS = ["MiniMax-H3", "MiniMax-H3-Max"];
+
 const SECONDS_RES_MODELS = [
-  "MiniMax-H3",
-  "MiniMax-H3-Max",
   "kling-4-5-preview",
   "magi-2",
   "magi-2-sand",
@@ -74,7 +79,10 @@ const SECONDS_RES_MODELS = [
 const ALL_VIDEO_MODELS = [].concat(
   TOKEN_VIDEO_MODELS,
   REF_FLAG_SECONDS_MODELS,
+  KLING4_MODELS,
+  HAPPYWAN_PRIME_MODELS,
   IO_SECONDS_MODELS,
+  MINIMAX_H3_MODELS,
   SECONDS_RES_MODELS,
 );
 
@@ -159,6 +167,27 @@ const SECONDS_RES_USAGE_SCHEMA = {
   },
 };
 
+const KLING4_USAGE_SCHEMA = Object.assign({}, REF_FLAG_SECONDS_USAGE_SCHEMA, {
+  reference_seconds: IO_SECONDS_USAGE_SCHEMA.reference_seconds,
+});
+
+const HAPPYWAN_PRIME_USAGE_SCHEMA = Object.assign({}, IO_SECONDS_USAGE_SCHEMA, {
+  dynamic_range: {
+    enum: ["sdr", "hdr"],
+    enumLabels: { sdr: "SDR", hdr: "HDR" },
+    description: { en: "Output video dynamic range", zh: "输出视频动态范围" },
+  },
+});
+
+const MINIMAX_H3_USAGE_SCHEMA = Object.assign({}, SECONDS_RES_USAGE_SCHEMA, {
+  extra_images: {
+    type: "number",
+    unit: "count",
+    unitLabel: { en: "image", zh: "张" },
+    description: { en: "Additional reference image unit price", zh: "额外参考图单价" },
+  },
+});
+
 const DEFAULT_USAGE_SCHEMA = {
   count: {
     type: "number",
@@ -186,7 +215,7 @@ export const meta = {
     en: "KeMei video generation via unified Video API",
     zh: "可美视频生成统一协议适配",
   },
-  version: "1.0.3",
+  version: "1.0.4",
   author: { name: "MouliMouli" },
   baseUrl: "https://token.xinhankr.com",
   models: ALL_VIDEO_MODELS,
@@ -196,7 +225,10 @@ export const meta = {
   usageProfiles: [
     { models: TOKEN_VIDEO_MODELS, schema: TOKEN_VIDEO_USAGE_SCHEMA, examples: TOKEN_VIDEO_USAGE_EXAMPLES },
     { models: REF_FLAG_SECONDS_MODELS, schema: REF_FLAG_SECONDS_USAGE_SCHEMA },
+    { models: KLING4_MODELS, schema: KLING4_USAGE_SCHEMA },
+    { models: HAPPYWAN_PRIME_MODELS, schema: HAPPYWAN_PRIME_USAGE_SCHEMA },
     { models: IO_SECONDS_MODELS, schema: IO_SECONDS_USAGE_SCHEMA },
+    { models: MINIMAX_H3_MODELS, schema: MINIMAX_H3_USAGE_SCHEMA },
     { models: SECONDS_RES_MODELS, schema: SECONDS_RES_USAGE_SCHEMA },
   ],
 };
@@ -234,6 +266,7 @@ function supportsSmartDuration(model) {
 
 function maxDurationForModel(model) {
   const m = trimmed(model).toLowerCase();
+  if (m.indexOf("happywan") === 0) return 45;
   if (m.indexOf("2-0") >= 0 || m.indexOf("2.0") >= 0) return 15;
   return 30;
 }
@@ -254,7 +287,7 @@ function defaultResolutionForModel(model) {
   return "720p";
 }
 
-function normalizeResolution(req, model) {
+function requestedResolution(req, model) {
   const metadata = req.metadata && typeof req.metadata === "object" && !Array.isArray(req.metadata) ? req.metadata : {};
   const raw = trimmed(req.resolution || metadata.resolution).toLowerCase();
   if (raw === "4k" || raw === "2160p") return "4k";
@@ -273,12 +306,26 @@ function normalizeResolution(req, model) {
   return defaultResolutionForModel(model);
 }
 
-function clampTokenResolution(resolution) {
-  if (resolution === "4k" || resolution === "1080p" || resolution === "720p" || resolution === "480p") {
-    return resolution;
+function normalizeResolution(req, model) {
+  const resolution = requestedResolution(req, model);
+  // An unsupported upstream resolution cannot be priced as a different tier.
+  if (hasModel(TOKEN_VIDEO_MODELS, model) || hasModel(REF_FLAG_SECONDS_MODELS, model) || hasModel(KLING4_MODELS, model)) {
+    if (resolution === "2k" || resolution === "768p") throw new Error("unsupported resolution for " + model);
+    if (model.indexOf("doubao-seedance-2-6") === 0) {
+      const flash = model.indexOf("-flash-") >= 0;
+      if ((resolution === "4k" && flash) || (resolution === "480p" && (!flash || model.endsWith("-stj")))) {
+        throw new Error("unsupported resolution for " + model);
+      }
+    }
   }
-  if (resolution === "2k") return "1080p";
-  return "720p";
+  return resolution;
+}
+
+function happyWanDynamicRange(req, resolution) {
+  const value = trimmed(req.dynamic_range || (req.metadata && req.metadata.dynamic_range) || "sdr").toLowerCase();
+  if (value === "hdr" && resolution !== "4k") throw new Error("HappyWan Prime HDR requires 4k resolution");
+  if (value !== "sdr" && value !== "hdr") throw new Error("dynamic_range must be sdr or hdr");
+  return value;
 }
 
 function normalizeDuration(req, model) {
@@ -291,8 +338,8 @@ function normalizeDuration(req, model) {
     if (!supportsSmartDuration(model)) throw new Error("smart duration (-1) is not supported by " + model);
     return -1;
   }
-  if (num <= 0 || num > 3600) throw new Error("seconds must be between 1 and 3600");
-  return Math.round(num);
+  if (!Number.isInteger(num) || num < 1 || num > 3600) throw new Error("seconds must be an integer between 1 and 3600");
+  return num;
 }
 
 function billableDuration(req, model) {
@@ -308,19 +355,19 @@ function normalizeReferenceSeconds(req) {
     if (!Number.isFinite(num) || num < 0 || num > 3600) {
       throw new Error("reference_seconds must be between 0 and 3600");
     }
-    return Math.round(num);
+    return num;
   }
   let sum = 0;
   if (Array.isArray(req.videos)) {
     for (const entry of req.videos) {
-      if (entry && typeof entry === "object" && entry.duration !== undefined && entry.duration !== null && entry.duration !== "") {
+      if (entry && typeof entry === "object" && trimmed(entry.url) && entry.duration !== undefined && entry.duration !== null && entry.duration !== "") {
         const d = Number(entry.duration);
         if (Number.isFinite(d) && d > 0) sum += d;
       }
     }
   }
   if (sum <= 0) return 0;
-  return Math.min(3600, Math.round(sum));
+  return Math.min(3600, sum);
 }
 
 function estimateTokens(seconds, refSeconds, resolution) {
@@ -466,6 +513,7 @@ export function buildSubmitRequest(ctx) {
     duration: normalizeDuration(req, model),
     resolution: normalizeResolution(req, model),
   };
+  if (hasModel(HAPPYWAN_PRIME_MODELS, model)) body.dynamic_range = happyWanDynamicRange(req, body.resolution);
   if (prompt) body.prompt = prompt;
   if (trimmed(req.negative_prompt)) body.negative_prompt = trimmed(req.negative_prompt);
   if (isWxHSize(req.size)) body.size = trimmed(req.size);
@@ -505,7 +553,16 @@ export function parseSubmitResponse(ctx, resp) {
   const body = resp && resp.body && typeof resp.body === "object" ? resp.body : {};
   const taskId = trimmed(body.task_id || body.id || (body.data && (body.data.task_id || body.data.id)));
   if (!taskId) throw new Error(errorMessage(body));
-  return { taskId: taskId, taskData: body };
+  const result = { taskId: taskId, taskData: body };
+  const model = currentModel(ctx);
+  if (hasModel(KLING4_MODELS, model) && collectMedia(ctx.requestBody || {}).videos.length > 0) {
+    // Polling has no request body. Either measured duration may arrive on its own.
+    result.state = {
+      outputSeconds: billableDuration(ctx.requestBody, model),
+      inputSeconds: normalizeReferenceSeconds(ctx.requestBody),
+    };
+  }
+  return result;
 }
 
 export function extractUsage(ctx) {
@@ -513,45 +570,39 @@ export function extractUsage(ctx) {
   const model = currentModel(ctx);
   const resolution = normalizeResolution(req, model);
   const seconds = billableDuration(req, model);
-  const refSeconds = normalizeReferenceSeconds(req);
   const collected = collectMedia(req);
-  const videoInput = collected.videos.length > 0 ? "video" : "none";
+  const muse = model.indexOf("muse-video-2") === 0;
+  const hasVideo = collected.videos.length > 0 || (muse && Boolean(req.previous_video));
+  const videoInput = hasVideo ? "video" : "none";
+  const refSeconds = hasVideo ? normalizeReferenceSeconds(req) : 0;
 
   if (hasModel(TOKEN_VIDEO_MODELS, model)) {
-    const tokenRes = clampTokenResolution(resolution);
     return {
-      tokens: estimateTokens(seconds, refSeconds, tokenRes),
-      resolution: tokenRes,
+      tokens: estimateTokens(seconds, refSeconds, resolution),
+      resolution: resolution,
       video_input: videoInput,
     };
   }
+  const facts = { seconds: seconds, resolution: resolution };
+  if (hasModel(MINIMAX_H3_MODELS, model)) {
+    facts.extra_images = Math.max(0, collected.images.length - 5);
+    return facts;
+  }
+  if (hasModel(SECONDS_RES_MODELS, model)) return facts;
   if (hasModel(REF_FLAG_SECONDS_MODELS, model)) {
-    const clampedRes = clampTokenResolution(resolution);
-    return {
-      seconds: seconds,
-      resolution: clampedRes,
-      video_input: videoInput,
-    };
+    facts.video_input = videoInput;
+    return facts;
   }
-  if (hasModel(IO_SECONDS_MODELS, model)) {
-    return {
-      seconds: seconds,
-      reference_seconds: refSeconds,
-      resolution: resolution,
-      video_input: videoInput,
-    };
+  if (hasModel(KLING4_MODELS, model) || hasModel(IO_SECONDS_MODELS, model) || hasModel(HAPPYWAN_PRIME_MODELS, model)) {
+    facts.video_input = videoInput;
+    facts.reference_seconds = muse ? Math.ceil(refSeconds) : refSeconds;
+    // KeMei bills Kling 4 video input for at least the output duration.
+    if (hasModel(KLING4_MODELS, model) && hasVideo) facts.reference_seconds = Math.max(seconds, refSeconds);
+    if (hasModel(HAPPYWAN_PRIME_MODELS, model)) facts.dynamic_range = happyWanDynamicRange(req, resolution);
+    return facts;
   }
-  if (hasModel(SECONDS_RES_MODELS, model)) {
-    return {
-      seconds: seconds,
-      resolution: resolution,
-    };
-  }
-  return {
-    count: 1,
-    seconds: seconds,
-    resolution: resolution,
-  };
+  facts.count = 1;
+  return facts;
 }
 
 export function buildQueryRequest(ctx) {
@@ -599,10 +650,10 @@ export function buildContentRequest(ctx) {
 }
 
 export function extractUsageOnComplete(task, taskResult, body) {
-  const model = trimmed(task && (task.upstreamModel || task.model));
+  const model = currentModel(task);
   const payload = body && typeof body === "object" ? body : {};
+  const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : {};
   if (hasModel(TOKEN_VIDEO_MODELS, model)) {
-    const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : {};
     const rawTokens = usage.completion_tokens !== undefined ? usage.completion_tokens : usage.total_tokens;
     const tokens = Number(rawTokens);
     if (rawTokens !== undefined && rawTokens !== null && Number.isInteger(tokens) && tokens >= 1 && tokens <= MAX_TOKEN_FACT) {
@@ -611,25 +662,20 @@ export function extractUsageOnComplete(task, taskResult, body) {
     return {};
   }
   const facts = {};
-  const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : {};
-  const rawSeconds =
-    usage.output_duration !== undefined
-      ? usage.output_duration
-      : payload.duration !== undefined
-        ? payload.duration
-        : payload.seconds;
-  const seconds = Number(rawSeconds);
-  if (rawSeconds !== undefined && rawSeconds !== null && rawSeconds !== "" && Number.isFinite(seconds) && seconds > 0 && seconds <= 3600) {
-    facts.seconds = Math.round(seconds);
+  const muse = model.indexOf("muse-video-2") === 0;
+  // usage.duration may already include input time. Only apply the output component here.
+  const seconds = Number(usage.output_video_duration ?? usage.output_duration ?? payload.duration ?? payload.seconds);
+  if (Number.isFinite(seconds) && seconds > 0 && seconds <= 3600) {
+    facts.seconds = muse ? Math.ceil(seconds) : seconds;
   }
-  if (hasModel(IO_SECONDS_MODELS, model)) {
-    const rawRef =
-      usage.input_video_duration !== undefined
-        ? usage.input_video_duration
-        : payload.reference_seconds;
+  if (hasModel(IO_SECONDS_MODELS, model) || hasModel(HAPPYWAN_PRIME_MODELS, model) || hasModel(KLING4_MODELS, model)) {
+    const rawRef = usage.input_video_duration ?? payload.reference_seconds;
     const refSec = Number(rawRef);
     if (rawRef !== undefined && rawRef !== null && rawRef !== "" && Number.isFinite(refSec) && refSec >= 0 && refSec <= 3600) {
-      facts.reference_seconds = Math.round(refSec);
+      facts.reference_seconds = muse ? Math.ceil(refSec) : refSec;
+    }
+    if (hasModel(KLING4_MODELS, model) && task.state) {
+      facts.reference_seconds = Math.max(facts.seconds ?? task.state.outputSeconds, facts.reference_seconds ?? task.state.inputSeconds);
     }
   }
   return facts;

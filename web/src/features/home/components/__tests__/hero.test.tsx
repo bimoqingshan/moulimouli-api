@@ -97,6 +97,33 @@ afterEach(() => {
 })
 
 describe('gateway overview', () => {
+  it('shares the hero row equally and stacks each icon above its label on narrow screens', async () => {
+    renderHomeAgent(true, Hero)
+    const actions = [
+      await screen.findByRole('link', { name: 'Get API Key' }),
+      screen.getByRole('link', { name: 'View Pricing' }),
+      screen.getByRole('link', { name: 'Quick Integration' }),
+    ]
+    for (const action of actions) {
+      expect(action).toHaveClass('flex-1', 'min-w-0', 'max-w-40', 'h-auto')
+      expect(action).toHaveClass(
+        'flex-col',
+        'min-h-16',
+        'sm:flex-row',
+        'sm:min-h-12'
+      )
+      expect(action).toHaveClass('whitespace-normal', 'font-semibold')
+      expect(action.querySelector('svg')).toHaveAttribute(
+        'data-icon',
+        'inline-start'
+      )
+    }
+    expect(actions[0]).toHaveClass('gateway-action')
+    for (const action of actions.slice(1)) {
+      expect(action).toHaveClass('border-input', 'bg-card')
+    }
+  })
+
   it('keeps all six endpoint keys touch-sized and announces a changed path even without docs', async () => {
     const user = userEvent.setup()
     renderHomeAgent(true, Hero, true, { HeaderNavModules: { docs: false } })

@@ -116,6 +116,51 @@ test.each([
 )
 
 describe('expression price summaries', () => {
+  test('shows the request minimum separately from token and cache prices', () => {
+    const model = pricingModel({
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'tier("standard", max(89.2857142857, p * 0.0285714286 + c * 0.1142857143 + cr * 0.0005714286))',
+    })
+    const summary = getDynamicPricingSummary(model, { tokenUnit: 'M' })
+    expect(summary?.primaryEntries).toMatchObject([
+      { field: 'inputPrice', value: 0.0285714286 },
+      { field: 'outputPrice', value: 0.1142857143 },
+      {
+        shortLabel: 'Minimum charge',
+        unit: 'request',
+        value: 0.0000892857142857,
+      },
+    ])
+    expect(summary?.secondaryEntries[0].value).toBe(0.0005714286)
+    expect(summary?.isMixedBilling).toBeUndefined()
+    const thousand = getDynamicPricingSummary(model, { tokenUnit: 'K' })
+    expect(thousand?.primaryEntries[2].formatted).toBe(
+      summary?.primaryEntries[2].formatted
+    )
+  })
+  test.each([
+    [0, 'Per reference image'],
+    [1, 'Reference image (first free)'],
+  ] as const)(
+    'shows output tiers and the reference fee with %d free inputs',
+    (free, label) => {
+      const expr = `param("resolution") in ["2k","2K","2048x2048"] || (param("resolution") == nil && param("size") in ["2k","2K","2048x2048"]) ? tier("2k", (image_count * 0.2 + max(0, (param("reference_image_count") ?? 0.0) - ${free}) * 0.01) * 1000000) : tier("image", (image_count * 0.1 + max(0, (param("reference_image_count") ?? 0.0) - ${free}) * 0.01) * 1000000)`
+      const model = pricingModel({
+        billing_mode: 'tiered_expr',
+        billing_expr: expr,
+      })
+      const summary = getDynamicPricingSummary(model, { tokenUnit: 'M' })
+      expect(summary?.tierCount).toBe(2)
+      expect(summary?.primaryEntries).toMatchObject([
+        { unit: 'image', minValue: 0.1, maxValue: 0.2 },
+        { unit: 'image', shortLabel: label, value: 0.01 },
+      ])
+      expect(
+        getDynamicPricingTiers({ ...model, billing_expr: `${expr} * 2` })
+      ).toEqual([])
+    }
+  )
   test('keeps request prices unchanged by token units and separates mixed billing units', () => {
     const model = pricingModel({
       billing_mode: 'tiered_expr',

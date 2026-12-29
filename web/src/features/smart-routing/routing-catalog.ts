@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
+  groupSamples,
   modelHealth,
   summarizeRoutes,
   type RouteMetricsIndex,
@@ -32,17 +33,17 @@ export type RoutingModel = ReturnType<typeof buildRoutingCatalog>[number]
 
 export function buildRoutingCatalog(
   authorizedModels: PricingModel[],
-  pool: { value: string; label: string; ratio: number }[],
+  pool: string[],
   rules: ReadonlyMap<string, string[]>,
   metrics?: RouteMetricsIndex
 ) {
   return routeFamilies(authorizedModels).map((family) => {
     const name = family.model_name
-    const routes = pool.filter((o) => family.enable_groups.includes(o.value))
+    const routes = pool.filter((g) => family.enable_groups.includes(g))
     const override = rules.get(name)
     const active = override
-      ? override.filter((g) => routes.some((o) => o.value === g))
-      : routes.map((o) => o.value)
+      ? override.filter((g) => routes.includes(g))
+      : routes
     const groups = groupRoutes(family, active, rules)
     const aliases = family.members.filter(
       (m) => m.model_name !== name && rules.has(m.model_name)
@@ -55,19 +56,13 @@ export function buildRoutingCatalog(
     const health = restricted
       ? summarizeRoutes(
           name,
-          groups.flatMap((g) =>
-            g.lines.flatMap(
-              (line) =>
-                metrics?.byModel.get(line.model_name)?.get(g.group) ?? []
-            )
-          )
+          groups.flatMap((g) => groupSamples(metrics, g.group, g.lines))
         )
       : modelHealth(metrics, name, family.members)
     const classification = classifyModel(name, family.vendor_name, family)
     return {
       ...family,
       ...classification,
-      routes,
       groups,
       override,
       aliases,

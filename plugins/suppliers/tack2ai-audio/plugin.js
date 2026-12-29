@@ -27,11 +27,15 @@ const SECONDS_USAGE_SCHEMA = {
 };
 
 const SEED_AUDIO_15_OR_USAGE_SCHEMA = {
+  duration_source: {
+    enum: ["reserved", "reported", "declared"],
+    description: { en: "Source duration origin", zh: "源素材时长来源" },
+  },
   count: {
     type: "number",
     unit: "count",
-    unitLabel: { en: "request", zh: "次" },
-    description: { en: "Audio generation unit price", zh: "音频生成单价" },
+    unitLabel: { en: "800 characters or source minute per language", zh: "800 字符或每种语言每分钟" },
+    description: { en: "Audio processing unit price", zh: "音频处理单价" },
   },
   mode: {
     enum: ["audio_generation", "audio_separation", "video_dubbing", "video_translation_dubbing"],
@@ -71,7 +75,7 @@ export const meta = {
     en: "Tack2AI async audio generation via unified Audio API",
     zh: "源点异步音频生成统一协议适配",
   },
-  version: "1.0.2",
+  version: "1.0.3",
   author: { name: "MouliMouli" },
   baseUrl: "https://ai.tack2ai.cn",
   models: ALL_AUDIO_MODELS,
@@ -81,7 +85,10 @@ export const meta = {
   usageProfiles: [
     { models: SECONDS_AUDIO_MODELS, schema: SECONDS_USAGE_SCHEMA },
     { models: SEED_AUDIO_15_OR_MODELS, schema: SEED_AUDIO_15_OR_USAGE_SCHEMA },
-    { models: REQUEST_AUDIO_MODELS, schema: REQUEST_USAGE_SCHEMA },
+    { models: ["seed-audio-1.0"], schema: REQUEST_USAGE_SCHEMA },
+    { models: ["seed-audio-1.0 OR"], schema: {
+      count: { ...REQUEST_USAGE_SCHEMA.count, unitLabel: { en: "800 characters", zh: "800 字符" } },
+    } },
   ],
 };
 
@@ -180,6 +187,19 @@ function errorMessage(body) {
   return "audio generation failed";
 }
 
+function sourceUsage(req, mode) {
+  const seconds = Number(req.source_seconds ?? req.seconds ?? req.duration ?? req.metadata?.duration);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 360) {
+    throw new Error("source_seconds must be positive and at most 360");
+  }
+  if (mode !== "video_translation_dubbing") return { seconds, languages: 1 };
+  const langs = req.target_languages;
+  if (!Array.isArray(langs) || langs.length < 1 || langs.length > 4 || langs.some((lang) => typeof lang !== "string" || !lang.trim())) {
+    throw new Error("target_languages must contain 1 to 4 languages");
+  }
+  return { seconds, languages: langs.length };
+}
+
 function buildPayload(ctx) {
   const req = ctx.requestBody || {};
   const model = trimmed(ctx.upstreamModel || ctx.model);
@@ -189,7 +209,7 @@ function buildPayload(ctx) {
   const audios = collectUrls(req.reference_audios !== undefined ? req.reference_audios : req.audios);
   const mode = resolveMode(req, model, videos);
   const prompt = trimmed(req.prompt !== undefined ? req.prompt : req.input);
-  if (!prompt && mode !== "audio_separation") {
+  if (!prompt && mode !== "audio_separation" && mode !== "video_translation_dubbing") {
     throw new Error("prompt or input is required");
   }
   if (isSecondsModel(model)) {
@@ -203,6 +223,10 @@ function buildPayload(ctx) {
     mode: mode,
   };
   if (prompt) body.prompt = prompt;
+  if (model === "seed-audio-1.5 OR" && mode !== "audio_generation") {
+    sourceUsage(req, mode);
+    if (mode === "video_translation_dubbing") body.target_languages = req.target_languages;
+  }
 
   if (model === "seed-audio-1.5") {
     const scenario = trimmed(req.scenario || metadata.scenario);
@@ -272,10 +296,17 @@ export function parseSubmitResponse(ctx, resp) {
   const taskId = trimmed(body.task_id || body.id || (body.data && (body.data.task_id || body.data.id)));
   if (!taskId) throw new Error(errorMessage(body));
   const format = normalizeFormat(ctx.requestBody || {});
+  const state = { format };
+  const model = trimmed(ctx.upstreamModel || ctx.model);
+  if (model === "seed-audio-1.5 OR") {
+    const req = ctx.requestBody || {};
+    const mode = resolveMode(req, model, collectUrls(req.reference_videos ?? req.videos));
+    if (mode !== "audio_generation") state.source = sourceUsage(req, mode);
+  }
   return {
     taskId: taskId,
     taskData: body,
-    state: { format: format },
+    state,
   };
 }
 
@@ -287,11 +318,21 @@ export function extractUsage(ctx) {
   if (isSecondsModel(model)) {
     return {
       seconds: normalizeEstimatedSeconds(req),
-      video_input: videos.length > 0 || mode === "video_dubbing" ? "yes" : "no",
+      video_input: videos.length > 0 ? "yes" : "no",
     };
   }
-  if (model === "seed-audio-1.5 OR") {
-    return { count: 1, mode: mode };
+  if (model === "seed-audio-1.5 OR" && mode !== "audio_generation") {
+    const source = sourceUsage(req, mode);
+    // This contract permits up to six minutes. Reconcile the hold when the task finishes.
+    return { count: 6 * source.languages, mode, duration_source: "reserved" };
+  }
+  if (model === "seed-audio-1.0 OR" || model === "seed-audio-1.5 OR") {
+    const prompt = trimmed(req.prompt !== undefined ? req.prompt : req.input);
+    const chars = Array.from(prompt).length;
+    const limit = model === "seed-audio-1.0 OR" ? 3000 : 10000;
+    if (chars < 1 || chars > limit) throw new Error("prompt must contain 1 to " + limit + " characters");
+    const count = Math.ceil(chars / 800);
+    return model === "seed-audio-1.5 OR" ? { count, mode } : { count };
   }
   return { count: 1 };
 }
@@ -332,10 +373,17 @@ export function parseTaskResult(ctx, body) {
 
 export function extractUsageOnComplete(task, taskResult, body) {
   const model = trimmed(task && (task.upstreamModel || task.model));
-  if (!isSecondsModel(model)) {
-    return { count: 1 };
-  }
   const billing = body && body.billing && typeof body.billing === "object" ? body.billing : {};
+  if (model === "seed-audio-1.5 OR" && task.state?.source) {
+    const source = task.state.source;
+    const reported = Number(billing.source_seconds ?? body?.source_seconds);
+    const measured = Number.isFinite(reported) && reported > 0 && reported <= 360;
+    return {
+      count: Math.ceil((measured ? reported : source.seconds) / 60) * source.languages,
+      duration_source: measured ? "reported" : "declared",
+    };
+  }
+  if (!isSecondsModel(model)) return {};
   const candidates = [billing.billed_seconds, billing.output_seconds, body && body.duration, body && body.seconds];
   for (const raw of candidates) {
     if (raw === undefined || raw === null || raw === "") continue;

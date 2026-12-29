@@ -324,6 +324,7 @@ export type BillingSettings = {
   PayMethods: string
   'payment_setting.amount_options': string
   'payment_setting.amount_discount': string
+  'payment_setting.xunhupay_display_name': string
   'payment_setting.xunhupay_gateway': string
   'payment_setting.xunhupay_mode': string
   'payment_setting.xunhupay_public_url': string

@@ -29,11 +29,12 @@ import {
   Layers,
   MessageSquareText,
   Maximize2,
+  Route,
   Sparkles,
   Timer,
   Gauge,
 } from 'lucide-react'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -54,6 +55,7 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import {
@@ -62,8 +64,9 @@ import {
   formatUptimePct,
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
-import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
 import { useStatus } from '@/hooks/use-status'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { isApiKeyLinkEnabled, isSidebarModuleEnabled } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -95,6 +98,7 @@ import {
   withPluginPricing,
 } from '../lib/plugin-pricing'
 import { formatFixedPrice, formatGroupPrice } from '../lib/price'
+import { channelLines } from '../lib/route-families'
 import {
   evaluateTaskUsageExamples,
   getTaskEnumFields,
@@ -109,6 +113,7 @@ import {
   pricingDisplayFallbackKey,
 } from '../lib/task-price-display'
 import type {
+  ChannelRoute,
   ModelCapability,
   PriceType,
   PricingModel,
@@ -988,80 +993,65 @@ type RoutePricingSectionProps = {
   showRechargePrice?: boolean
 }
 
-// Plugin keys cannot start with an underscore, so this tab value is free.
-const ORDINARY_PRICING_TAB = '__model__'
-
 function RoutePricingSection(props: RoutePricingSectionProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const variants = props.model.billing_plugin_variants
   if (!variants?.length) {
     return <ProviderRoutePricingSection {...props} />
   }
-  const ordinary = props.model.ordinary_pricing
+
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const prices = variants.map((variant, index) => {
+    const model = withPluginPricing(props.model, variant)
+    return {
+      key: variant.plugin_key,
+      label: `${t('Price')} ${formatNumber(index + 1, locale)}`,
+      content:
+        variant.billing_expr || variant.billing_mode === 'ratio' ? (
+          <ProviderRoutePricingSection {...props} model={model} hideTitle />
+        ) : (
+          <UnconfiguredTaskPricingNotice model={model} />
+        ),
+    }
+  })
+  if (props.model.ordinary_pricing) {
+    prices.unshift({
+      key: '',
+      label: t('Default price'),
+      content: (
+        <ProviderRoutePricingSection
+          {...props}
+          model={withOrdinaryPricing(props.model)}
+          hideTitle
+        />
+      ),
+    })
+  }
+
   return (
     <section>
       <SectionTitle>{t('Example price')}</SectionTitle>
-      <Tabs
-        key={props.model.model_name}
-        defaultValue={ordinary ? ORDINARY_PRICING_TAB : variants[0].plugin_key}
-      >
-        <TabsList
-          aria-label={t('Provider')}
-          className='[&_[role=tab][data-active]]:text-brand-accent-ink max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto [&_[role=tab]]:min-h-9 [&_[role=tab]]:max-w-full'
-        >
-          {ordinary && (
-            <TabsTrigger value={ORDINARY_PRICING_TAB}>
-              {t('Default price')}
-            </TabsTrigger>
-          )}
-          {variants.map((variant) => (
-            <TabsTrigger
-              key={variant.plugin_key}
-              value={variant.plugin_key}
-              className='max-w-full min-w-0'
-            >
-              <PluginIcon
-                plugin={{
-                  key: variant.plugin_key,
-                  name: variant.plugin_name,
-                  icon: variant.icon,
-                }}
-                size={16}
-              />
-              <span
-                className='wrap-anywhere whitespace-normal'
-                title={variant.plugin_name}
-              >
-                {variant.plugin_name}
-              </span>
-            </TabsTrigger>
+      {prices.length === 1 ? (
+        prices[0].content
+      ) : (
+        <Tabs key={props.model.model_name} defaultValue={0}>
+          <TabsList
+            aria-label={t('Example price')}
+            className='[&_[role=tab][data-active]]:text-brand-accent-ink max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto [&_[role=tab]]:min-h-9 [&_[role=tab]]:max-w-full'
+          >
+            {prices.map((price, index) => (
+              <TabsTrigger key={price.key} value={index}>
+                {price.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {prices.map((price, index) => (
+            <TabsContent key={price.key} value={index}>
+              {price.content}
+            </TabsContent>
           ))}
-        </TabsList>
-        {ordinary && (
-          <TabsContent value={ORDINARY_PRICING_TAB}>
-            <ProviderRoutePricingSection
-              {...props}
-              model={withOrdinaryPricing(props.model)}
-              hideTitle
-            />
-          </TabsContent>
-        )}
-        {variants.map((variant) => (
-          <TabsContent key={variant.plugin_key} value={variant.plugin_key}>
-            {variant.billing_expr || variant.billing_mode === 'ratio' ? (
-              <ProviderRoutePricingSection
-                {...props}
-                model={withPluginPricing(props.model, variant)}
-                hideTitle
-              />
-            ) : (
-              <UnconfiguredTaskPricingNotice
-                model={withPluginPricing(props.model, variant)}
-              />
-            )}
-          </TabsContent>
-        ))}
-      </Tabs>
+        </Tabs>
+      )}
     </section>
   )
 }
@@ -1438,6 +1428,7 @@ const TAB_META: Record<
 
 export interface ModelDetailsContentProps {
   model: PricingModel
+  initialChannel?: ChannelRoute
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
   endpointMap: Record<string, { path?: string; method?: string }>
@@ -1450,7 +1441,18 @@ export interface ModelDetailsContentProps {
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const { t } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
-  const baseModel = useMemo(() => withBasePricing(props.model), [props.model])
+  const [selected, setSelected] = useState(props.initialChannel)
+  const channels = useMemo(() => channelLines(props.model), [props.model])
+  const index = Math.max(
+    0,
+    channels.findIndex(
+      (line) =>
+        line.channel_id === selected?.channel_id &&
+        line.group === selected?.group
+    )
+  )
+  const pricing = channels[index] ?? props.model
+  const baseModel = useMemo(() => withBasePricing(pricing), [pricing])
 
   const isDynamic =
     baseModel.billing_mode === 'tiered_expr' && Boolean(baseModel.billing_expr)
@@ -1468,7 +1470,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
   return (
     <div className='@container/details min-w-0 space-y-5'>
       <ModelHeader model={props.model} />
-      <PriceComparison model={props.model} />
+      <PriceComparison model={pricing} />
 
       <Tabs defaultValue='overview' className='min-w-0 gap-5'>
         <TabsList
@@ -1501,49 +1503,82 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
         >
           <OverviewSummaryGrid model={props.model} />
 
-          <section className='bg-card min-w-0 space-y-5 rounded-2xl border p-4 shadow-xs @xl/details:p-5'>
-            {(baseModel.price_unset || !showBasePrices) && (
-              <SectionTitle>{t('Pricing')}</SectionTitle>
-            )}
-            {baseModel.price_unset && (
-              <p className='text-muted-foreground text-sm'>
-                {t('Unset price')}
-              </p>
-            )}
-            {!baseModel.price_unset && showBasePrices && (
-              <PriceSection
-                model={baseModel}
-                priceRate={props.priceRate}
-                usdExchangeRate={props.usdExchangeRate}
-                tokenUnit={props.tokenUnit}
-                showRechargePrice={showRechargePrice}
-              />
-            )}
-            {isDynamic && !simpleTaskPricing && (
-              <DynamicPricingBreakdown
-                modelName={baseModel.model_name}
-                billingExpr={baseModel.billing_expr}
-                usageSchema={baseModel.billing_usage_schema}
-                taskPriceOptions={{
-                  showRechargePrice,
-                  priceRate: props.priceRate,
-                  usdExchangeRate: props.usdExchangeRate,
-                }}
-              />
-            )}
-            {!baseModel.price_unset ||
-            props.model.billing_plugin_variants?.length ? (
-              <RoutePricingSection
-                model={props.model}
-                groupRatio={props.groupRatio}
-                usableGroup={props.usableGroup}
-                priceRate={props.priceRate}
-                usdExchangeRate={props.usdExchangeRate}
-                tokenUnit={props.tokenUnit}
-                showRechargePrice={showRechargePrice}
-              />
-            ) : null}
-          </section>
+          {props.model.channel_routes && !channels.length ? (
+            <p className='text-muted-foreground text-sm'>
+              {t('No available routes')}
+            </p>
+          ) : (
+            <section className='bg-card min-w-0 space-y-5 rounded-2xl border p-4 shadow-xs @xl/details:p-5'>
+              {channels.length > 1 && (
+                <ToggleGroup
+                  aria-label={t('Candidate routes')}
+                  spacing={1}
+                  variant='outline'
+                  className='max-w-full flex-wrap'
+                  value={[String(index)]}
+                  onValueChange={(values) => {
+                    const line = channels[Number(values[0])]
+                    if (line) {
+                      setSelected({
+                        channel_id: line.channel_id,
+                        group: line.group,
+                      })
+                    }
+                  }}
+                >
+                  {channels.map((line, i) => (
+                    <ToggleGroupItem
+                      key={`${line.channel_id}/${line.group}`}
+                      value={String(i)}
+                    >
+                      #{line.channel_id}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              )}
+              {(baseModel.price_unset || !showBasePrices) && (
+                <SectionTitle>{t('Pricing')}</SectionTitle>
+              )}
+              {baseModel.price_unset && (
+                <p className='text-muted-foreground text-sm'>
+                  {t('Unset price')}
+                </p>
+              )}
+              {!baseModel.price_unset && showBasePrices && (
+                <PriceSection
+                  model={baseModel}
+                  priceRate={props.priceRate}
+                  usdExchangeRate={props.usdExchangeRate}
+                  tokenUnit={props.tokenUnit}
+                  showRechargePrice={showRechargePrice}
+                />
+              )}
+              {isDynamic && !simpleTaskPricing && (
+                <DynamicPricingBreakdown
+                  modelName={baseModel.model_name}
+                  billingExpr={baseModel.billing_expr}
+                  usageSchema={baseModel.billing_usage_schema}
+                  taskPriceOptions={{
+                    showRechargePrice,
+                    priceRate: props.priceRate,
+                    usdExchangeRate: props.usdExchangeRate,
+                  }}
+                />
+              )}
+              {!baseModel.price_unset ||
+              pricing.billing_plugin_variants?.length ? (
+                <RoutePricingSection
+                  model={pricing}
+                  groupRatio={props.groupRatio}
+                  usableGroup={props.usableGroup}
+                  priceRate={props.priceRate}
+                  usdExchangeRate={props.usdExchangeRate}
+                  tokenUnit={props.tokenUnit}
+                  showRechargePrice={showRechargePrice}
+                />
+              ) : null}
+            </section>
+          )}
 
           <ModelBackendDetailsSection model={props.model} />
         </TabsContent>
@@ -1600,18 +1635,33 @@ function ModelActions(props: { model: PricingModel }) {
         </Link>
       )}
       {canGetKey && (
-        <Link
-          className={cn(
-            buttonVariants(),
-            'gateway-action h-auto min-h-11 max-w-full rounded-xl px-4 py-2 text-center font-semibold whitespace-normal'
-          )}
-          to='/keys'
-          preload={false}
-          onClick={promptForSignIn}
-        >
-          <KeyRound aria-hidden='true' />
-          {t('Get API Key')}
-        </Link>
+        <>
+          <Link
+            className={cn(
+              buttonVariants({ variant: 'outline' }),
+              'h-auto min-h-11 max-w-full rounded-xl px-4 py-2 text-center whitespace-normal'
+            )}
+            to='/smart-routing'
+            preload={false}
+            onClick={promptForSignIn}
+            search={{ model: props.model.route_root || props.model.model_name }}
+          >
+            <Route aria-hidden='true' />
+            {t('Smart Routing')}
+          </Link>
+          <Link
+            className={cn(
+              buttonVariants(),
+              'gateway-action h-auto min-h-11 max-w-full rounded-xl px-4 py-2 text-center font-semibold whitespace-normal'
+            )}
+            to='/keys'
+            preload={false}
+            onClick={promptForSignIn}
+          >
+            <KeyRound aria-hidden='true' />
+            {t('Get API Key')}
+          </Link>
+        </>
       )}
     </>
   )

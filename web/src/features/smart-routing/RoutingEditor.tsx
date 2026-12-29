@@ -3,14 +3,11 @@ import {
   Compass,
   ShieldCheck,
   Gauge,
-  Network,
   Coins,
   ListOrdered,
-  Workflow,
   ChevronDown,
   Route,
   Check,
-  CircleHelp,
   Save,
   AlertCircle,
 } from 'lucide-react'
@@ -26,16 +23,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  PopoverTitle,
-} from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { updateApiKey } from '@/features/keys/api'
-import { AutoGroupOrderEditor } from '@/features/keys/components/auto-group-order-editor'
 import type { ApiKey, TokenAutoGroupsConfig } from '@/features/keys/types'
 import type {
   RouteMetricsIndex,
@@ -44,7 +34,6 @@ import type {
 import type { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useStatus } from '@/hooks/use-status'
-import { memberGroupLabel } from '@/lib/member-group'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
@@ -65,7 +54,7 @@ interface Props {
   initialModel?: string
 }
 function initialStrategy(token: ApiKey): Strategy {
-  if (token.group !== 'auto') return 'inherit'
+  if (token.group !== 'auto') return 'balanced'
   if (token.routing?.strategy) return token.routing.strategy
   return token.auto_groups?.length || token.routing?.groups?.length
     ? 'custom'
@@ -82,7 +71,7 @@ export function RoutingEditor({
 }: Props) {
   const { t } = useTranslation()
   const stacked = useMediaQuery('(width < 75rem), (height < 38rem)')
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(true)
   const roomy = useMediaQuery('(min-height: 58rem) and (min-width: 75rem)')
   const { status } = useStatus()
   const client = useQueryClient()
@@ -94,20 +83,12 @@ export function RoutingEditor({
   const [retry, setRetry] = useState(
     token.group !== 'auto' || token.cross_group_retry
   )
-  const [manual, setManual] = useState(
-    token.auto_groups ?? token.routing?.groups ?? []
-  )
   const [rules, setRules] = useState(
     () => new Map(Object.entries(token.routing?.models ?? {}))
   )
   const options = Object.keys(pricing.groupRatio)
     .filter((g) => g !== 'auto')
     .sort()
-    .map((value) => ({
-      value,
-      label: memberGroupLabel(value, t),
-      ratio: pricing.groupRatio[value],
-    }))
   const hasMultipleGroups = options.length > 1
   const siteStrategy: Strategy =
     globalDefaultStrategy === 'balanced' ||
@@ -128,23 +109,20 @@ export function RoutingEditor({
   )
   let order = [
     ...globalOrder,
-    ...options.map((o) => o.value).filter((g) => !globalOrder.includes(g)),
+    ...options.filter((g) => !globalOrder.includes(g)),
   ]
   if (activeStrategy === 'cost' || activeStrategy === 'balanced') {
     order.sort((a, b) => pricing.groupRatio[a] - pricing.groupRatio[b])
   }
   if (activeStrategy === 'inherit') order = globalOrder
-  if (activeStrategy === 'custom') order = manual
-  const pool = order.map((value) => ({
-    value,
-    label: memberGroupLabel(value, t),
-    ratio: pricing.groupRatio[value],
-  }))
+  if (activeStrategy === 'custom') {
+    order = token.auto_groups ?? token.routing?.groups ?? []
+  }
   const allowed = new Set((token.model_limits ?? '').split(','))
   const authorizedModels = pricing.models.filter(
     (m) => !token.model_limits_enabled || allowed.has(m.model_name)
   )
-  const models = buildRoutingCatalog(authorizedModels, pool, rules, metrics)
+  const models = buildRoutingCatalog(authorizedModels, order, rules, metrics)
   const invalid = [...rules].filter(([name, groups]) => {
     const model =
       models.find((m) => m.model_name === name) ??
@@ -166,7 +144,7 @@ export function RoutingEditor({
               strategy === 'inherit' || strategy === 'custom'
                 ? undefined
                 : strategy,
-            groups: strategy === 'custom' ? manual : [],
+            groups: [],
             models: Object.fromEntries(rules),
           },
         })
@@ -182,7 +160,7 @@ export function RoutingEditor({
       <>
         {keySelector}
         <EmptyState
-          title={t('Ask an administrator to enable the Auto group.')}
+          title={t('Smart routing is unavailable for this account.')}
         />
       </>
     )
@@ -220,30 +198,6 @@ export function RoutingEditor({
         'Prefers the lowest 7-day time to first token, then average latency.'
       ),
     },
-    all: {
-      id: 'all',
-      label: t('All authorized groups'),
-      icon: Network,
-      description: t(
-        'Checks groups in platform order and picks the first compatible ID in each group.'
-      ),
-    },
-    inherit: {
-      id: 'inherit',
-      label: t('Follow site default'),
-      icon: Workflow,
-      description:
-        globalOrder.map((g) => memberGroupLabel(g, t)).join(' → ') ||
-        t('No available routes'),
-    },
-    custom: {
-      id: 'custom',
-      label: t('Manual order'),
-      icon: ListOrdered,
-      description: t(
-        'Checks your groups in order and picks the first compatible ID in each group.'
-      ),
-    },
   } as const
   const presets = [
     strategies.balanced,
@@ -251,22 +205,25 @@ export function RoutingEditor({
     strategies.stability,
     strategies.speed,
   ]
-  const fixed = [strategies.all, strategies.inherit, strategies.custom]
-  const selected = strategies[activeStrategy]
+  const selected = dynamic
+    ? strategies[activeStrategy]
+    : {
+        icon: ListOrdered,
+        label: t('Fixed order'),
+        description: t(
+          'This key uses a fixed route order. Choose a strategy and save to enable smart routing.'
+        ),
+      }
 
   const dirty =
     token.group !== 'auto' ||
     strategy !== initialStrategy(token) ||
     retry !== token.cross_group_retry ||
-    (strategy === 'custom' &&
-      JSON.stringify(manual) !==
-        JSON.stringify(token.auto_groups ?? token.routing?.groups ?? [])) ||
     JSON.stringify(Object.fromEntries(rules)) !==
       JSON.stringify(token.routing?.models ?? {})
-  function changeRule(name: string, groups: string[]) {
+  function resetRule(name: string) {
     const next = new Map(rules)
-    if (groups.length) next.set(name, groups)
-    else next.delete(name)
+    next.delete(name)
     setRules(next)
   }
   const saveControls = (
@@ -300,11 +257,7 @@ export function RoutingEditor({
       <Button
         className='h-auto min-h-10 max-w-[60%] rounded-xl px-3 py-2 wrap-anywhere whitespace-normal'
         disabled={
-          save.isPending ||
-          !order.length ||
-          invalid.length > 0 ||
-          order.some((g) => !Object.hasOwn(pricing.groupRatio, g)) ||
-          (strategy === 'custom' && order.length > config.max_count)
+          save.isPending || !dynamic || !order.length || invalid.length > 0
         }
         onClick={() => save.mutate()}
       >
@@ -350,9 +303,8 @@ export function RoutingEditor({
                 aria-hidden='true'
               />
               <p className='wrap-anywhere'>
-                {memberGroupLabel(token.group ?? '', t)} ·{' '}
                 {t(
-                  'Saving switches this key to Auto. Model limits still apply.'
+                  'Saving enables smart routing for this key. Model limits still apply.'
                 )}
               </p>
             </div>
@@ -409,7 +361,7 @@ export function RoutingEditor({
                   stacked && 'sm:grid-cols-4'
                 )}
                 variant='outline'
-                value={presets.some((p) => p.id === strategy) ? [strategy] : []}
+                value={dynamic ? [activeStrategy] : []}
                 onValueChange={(values) => {
                   const next = presets.find((item) => item.id === values[0])
                   if (next) setStrategy(next.id)
@@ -425,7 +377,7 @@ export function RoutingEditor({
                         'min-h-20 flex-col items-start justify-center px-3'
                     )}
                   >
-                    {strategy === id && !roomy ? (
+                    {activeStrategy === id && !roomy ? (
                       <Check aria-hidden='true' className='size-[18px]' />
                     ) : (
                       <Icon aria-hidden='true' className='size-[18px]' />
@@ -433,7 +385,7 @@ export function RoutingEditor({
                     <span className='min-w-0 text-sm font-semibold wrap-anywhere'>
                       {label}
                     </span>
-                    {strategy === id && roomy && (
+                    {activeStrategy === id && roomy && (
                       <Check
                         className='absolute end-2.5 top-2.5 size-3.5'
                         aria-hidden='true'
@@ -442,49 +394,6 @@ export function RoutingEditor({
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
-              <div
-                className={cn(
-                  'grid',
-                  roomy && 'gap-1',
-                  stacked && 'sm:grid-cols-3'
-                )}
-              >
-                {fixed.map(({ id, label, icon: Icon }) => (
-                  <Button
-                    key={id}
-                    variant='ghost'
-                    aria-pressed={strategy === id}
-                    disabled={
-                      id === 'inherit' &&
-                      !globalOrder.length &&
-                      siteStrategy === 'inherit'
-                    }
-                    className='text-muted-foreground aria-pressed:bg-brand-accent/8 aria-pressed:text-brand-accent-ink h-auto min-h-9 w-full min-w-0 justify-start gap-2.5 rounded-lg px-3 py-1.5 text-start whitespace-normal'
-                    onClick={() => setStrategy(id)}
-                  >
-                    <Icon aria-hidden='true' />
-                    {label}
-                    {strategy === id && (
-                      <Check className='ms-auto' aria-hidden='true' />
-                    )}
-                  </Button>
-                ))}
-              </div>
-              {strategy === 'custom' && (
-                <AutoGroupOrderEditor
-                  options={options}
-                  globalOptions={options.filter((o) =>
-                    globalOrder.includes(o.value)
-                  )}
-                  mode='custom'
-                  value={manual}
-                  maxCount={config.max_count}
-                  onChange={(v) => {
-                    setManual(v.groups)
-                    if (v.mode === 'inherit') setStrategy('inherit')
-                  }}
-                />
-              )}
               <div className='bg-muted/55 space-y-1 rounded-xl px-3 py-2 text-xs leading-relaxed'>
                 <div className='flex items-center gap-1.5 font-medium'>
                   <Route
@@ -494,62 +403,22 @@ export function RoutingEditor({
                   <span>
                     {dynamic ? t('Automatic selection') : t('Fixed order')}
                   </span>
-                  <Popover>
-                    <PopoverTrigger
-                      render={
-                        <Button
-                          size='icon-sm'
-                          variant='ghost'
-                          className='text-muted-foreground ms-auto'
-                          aria-label={t('View details')}
-                        />
-                      }
-                    >
-                      <CircleHelp aria-hidden='true' />
-                    </PopoverTrigger>
-                    <PopoverContent
-                      className='max-w-[90vw] p-4 text-sm'
-                      align='end'
-                    >
-                      <PopoverTitle>{selected.label}</PopoverTitle>
-                      <p>
-                        {dynamic
-                          ? t(
-                              'Request the root ID to compare compatible routes, including multiple IDs in the same group.'
-                            )
-                          : t(
-                              'Fixed order uses the first compatible ID. Select a dynamic strategy to compare IDs in the same group.'
-                            )}
-                      </p>
-                    </PopoverContent>
-                  </Popover>
                 </div>
                 <p
                   className='text-muted-foreground wrap-anywhere'
                   aria-live='polite'
                 >
-                  {strategy === 'inherit' && (
-                    <strong className='text-foreground'>
-                      {selected.label} ·{' '}
-                    </strong>
-                  )}
                   {selected.description}
                 </p>
               </div>
               {hasMultipleGroups && (
                 <div className='space-y-1 pt-0.5'>
                   <label className='flex min-h-7 items-center justify-between gap-3 text-sm font-medium'>
-                    {t('Cross-group retry')}
+                    {t('Retry on another route')}
                     <Switch checked={retry} onCheckedChange={setRetry} />
                   </label>
                   <p className='text-muted-foreground text-xs leading-relaxed'>
-                    {retry
-                      ? t(
-                          'Retries can switch groups only for the selected ID. Other IDs will not be retried.'
-                        )
-                      : t(
-                          'Retries stay in the selected group and keep the selected ID.'
-                        )}
+                    {t('Retries use the same model ID.')}
                   </p>
                 </div>
               )}
@@ -564,13 +433,11 @@ export function RoutingEditor({
       </section>
       <RouteCatalog
         models={models}
-        rules={rules}
         invalid={invalid}
-        changeRule={changeRule}
+        resetRule={resetRule}
         initialModel={initialModel}
         strategyLabel={selected.label}
         dynamic={dynamic}
-        maxCount={config.max_count}
         priceRate={pricing.priceRate}
         usdExchangeRate={pricing.usdExchangeRate}
         metrics={metrics}

@@ -1444,7 +1444,7 @@ test('quick options show only applicable shortcuts when the provider changes', a
   ).toBeChecked()
 })
 
-test('editing opens the shared configuration and omits an unchanged key on update', async () => {
+test('editing a channel keeps automatic routing without an editable group or resubmitting its key', async () => {
   const channel = channelSchema.parse({
     id: 42,
     name: 'Existing channel',
@@ -1471,6 +1471,7 @@ test('editing opens the shared configuration and omits an unchanged key on updat
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={channel} />)
   expect(await screen.findByDisplayValue('Existing channel')).toBeVisible()
+  expect(screen.queryByText('Groups')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Type *')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Change provider' })).toBeVisible()
   expect(screen.getAllByRole('tab')).toHaveLength(4)
@@ -1484,7 +1485,7 @@ test('editing opens the shared configuration and omits an unchanged key on updat
   await waitFor(() =>
     expect(put).toHaveBeenCalledWith(
       '/api/channel/',
-      expect.objectContaining({ id: 42, name: 'Renamed channel' }),
+      expect.objectContaining({ id: 42, name: 'Renamed channel', group: 'default' }),
       expect.anything()
     )
   )

@@ -1,5 +1,31 @@
-import type { PricingModel } from '../types'
-import { withPluginPricing } from './plugin-pricing'
+import { FILTER_ALL } from '../constants'
+import type { ChannelRoute, PricingModel } from '../types'
+import { withOrdinaryPricing, withPluginPricing } from './plugin-pricing'
+
+export type RouteLine = PricingModel & { channel_id?: number }
+
+export function channelLines(model: PricingModel, group?: string) {
+  const channels = (model.channel_routes ?? []).filter(
+    (channel) =>
+      channel.group !== 'auto' &&
+      model.enable_groups.includes(channel.group) &&
+      (!group || group === FILTER_ALL || group === channel.group)
+  )
+  if (!group || group === FILTER_ALL) {
+    channels.sort(
+      (a, b) =>
+        (model.group_ratio?.[a.group] ?? Infinity) -
+        (model.group_ratio?.[b.group] ?? Infinity)
+    )
+  }
+  return channels.map((channel) => ({
+    ...routePricing(model, channel.group, channel),
+    group: channel.group,
+    channel_id: channel.channel_id,
+    enable_groups: [channel.group],
+    channel_routes: undefined,
+  }))
+}
 
 export function routeFamilies<T extends PricingModel>(models: T[]) {
   const visible = new Set(models.map((m) => m.model_name))
@@ -58,21 +84,65 @@ export function groupRoutes(
           member.enable_groups.includes(group) &&
           (rules?.get(member.model_name)?.includes(group) ?? true)
       )
-      .map((member) => routePricing(member, group))
+      .flatMap((member): RouteLine[] => {
+        if (!member.channel_routes) return [routePricing(member, group)]
+        return channelLines(member, group)
+      })
     return lines.length ? [{ group, lines }] : []
   })
 }
 
 export type RouteGroup = ReturnType<typeof groupRoutes>[number]
 
-export function routePricing(model: PricingModel, group: string) {
-  const plugin = model.route_plugins?.[group]
+export function routePricing(
+  model: PricingModel,
+  group: string,
+  channel?: ChannelRoute
+): PricingModel {
+  // Group maps from older responses cannot disambiguate multiple channels.
+  const plugin = channel ? channel.plugin_key : model.route_plugins?.[group]
+  const expression = channel
+    ? channel.billing_expr
+    : model.route_billing_expr?.[group]
   const variant = model.billing_plugin_variants?.find(
     (v) => v.plugin_key === plugin
   )
-  if (!variant) return model
-  return {
-    ...withPluginPricing(model, variant),
-    price_unset: !variant.billing_expr,
+  if (variant) {
+    const price = withPluginPricing(model, variant)
+    if (channel && expression) {
+      return {
+        ...price,
+        billing_mode: 'tiered_expr',
+        billing_expr: expression,
+        price_unset: false,
+      }
+    }
+    return {
+      ...price,
+      price_unset:
+        variant.billing_mode === 'ratio'
+          ? model.price_unset
+          : !variant.billing_expr,
+    }
   }
+  if (channel && plugin && model.billing_plugin_variants?.length) {
+    return {
+      ...withOrdinaryPricing(model),
+      billing_expr: undefined,
+      price_unset: true,
+    }
+  }
+  if (expression) {
+    return {
+      ...(plugin && channel ? model : withOrdinaryPricing(model)),
+      billing_mode: 'tiered_expr' as const,
+      billing_expr: expression,
+      billing_plugin_variants: undefined,
+      price_unset: false,
+    }
+  }
+  if (channel && model.billing_plugin_variants?.length) {
+    return withOrdinaryPricing(model)
+  }
+  return model
 }

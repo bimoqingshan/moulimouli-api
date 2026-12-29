@@ -65,9 +65,16 @@ export interface ContentPart {
   }
 }
 
+export type PlaygroundRoutingStrategy =
+  | 'balanced'
+  | 'cost'
+  | 'stability'
+  | 'speed'
+
 export interface ChatCompletionRequest {
   model: string
   group?: 'auto'
+  routing_strategy?: PlaygroundRoutingStrategy
   messages: ChatCompletionMessage[]
   stream: boolean
   temperature?: number
@@ -120,6 +127,7 @@ export interface ChatCompletionResponse {
 // Configuration types
 export interface PlaygroundConfig {
   model: string
+  routingStrategy?: PlaygroundRoutingStrategy
   temperature: number
   top_p: number
   max_tokens: number

@@ -16,10 +16,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import { z } from 'zod'
+
+import { SmartRouting } from '@/features/smart-routing'
 
 export const Route = createFileRoute('/_authenticated/smart-routing')({
-  beforeLoad: () => {
-    throw redirect({ to: '/keys', replace: true })
-  },
+  validateSearch: z.object({
+    model: z.string().optional().catch(undefined),
+    keyId: z.number().int().positive().optional().catch(undefined),
+  }),
+  component: RoutingPage,
 })
+function RoutingPage() {
+  const search = Route.useSearch()
+  return <SmartRouting {...search} />
+}

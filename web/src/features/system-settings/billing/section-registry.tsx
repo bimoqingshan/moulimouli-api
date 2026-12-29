@@ -136,6 +136,8 @@ const BILLING_SECTIONS = [
       <PaymentSettingsSection
         defaultValues={{
           PayAddress: settings.PayAddress,
+          XunHuPayDisplayName:
+            settings['payment_setting.xunhupay_display_name'],
           XunHuPayGateway: settings['payment_setting.xunhupay_gateway'],
           XunHuPayMode: settings['payment_setting.xunhupay_mode'],
           XunHuPayPublicURL: settings['payment_setting.xunhupay_public_url'],

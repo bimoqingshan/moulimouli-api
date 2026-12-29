@@ -70,6 +70,7 @@ const defaultBillingSettings: BillingSettings = {
   PayMethods: '',
   'payment_setting.amount_options': '',
   'payment_setting.amount_discount': '',
+  'payment_setting.xunhupay_display_name': '',
   'payment_setting.xunhupay_gateway': 'https://api.xunhupay.com',
   'payment_setting.xunhupay_mode': 'qr_code',
   'payment_setting.xunhupay_public_url': '',

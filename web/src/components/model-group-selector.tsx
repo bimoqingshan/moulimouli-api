@@ -609,25 +609,6 @@ export const GroupSelector: React.FC<GroupSelectorProps> = React.memo(
 
 GroupSelector.displayName = 'GroupSelector'
 
-// Export combined selector component
-export interface ModelGroupSelectorProps {
-  // Model props
-  selectedModel: string
-  models: ModelOption[]
-  onModelChange: (value: string) => void
-  // Group props
-  selectedGroup: string
-  groups: GroupOption[]
-  onGroupChange: (value: string) => void
-  // Smart routing strategy props (optional)
-  routingStrategy?: string
-  defaultRoutingStrategy?: string
-  onRoutingStrategyChange?: (strategy: string) => void
-  // Common props
-  className?: string
-  disabled?: boolean
-}
-
 const ROUTING_STRATEGY_PRESETS = [
   { id: 'balanced', labelKey: 'Smart balance', icon: Compass },
   { id: 'cost', labelKey: 'Price first', icon: Coins },
@@ -635,17 +616,18 @@ const ROUTING_STRATEGY_PRESETS = [
   { id: 'speed', labelKey: 'Speed first', icon: Gauge },
 ] as const
 
-/**
- * Combined Model and Group Selector Component
- * Provides both model and group selection in a unified interface
- */
+type RoutingStrategy = (typeof ROUTING_STRATEGY_PRESETS)[number]['id']
+
+export interface ModelGroupSelectorProps extends ModelSelectorProps {
+  routingStrategy?: RoutingStrategy
+  defaultRoutingStrategy?: string
+  onRoutingStrategyChange: (strategy: RoutingStrategy) => void
+}
+
 export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
   selectedModel,
   models,
   onModelChange,
-  selectedGroup,
-  groups,
-  onGroupChange,
   routingStrategy,
   defaultRoutingStrategy,
   onRoutingStrategyChange,
@@ -659,17 +641,11 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
     'all'
   )
   const isMobile = useIsMobile()
-  const groupScrollContainerRef = useRef<HTMLDivElement | null>(null)
-  const selectedGroupOptionRef = useRef<HTMLButtonElement | null>(null)
   const selectedModelOptionRef = useRef<HTMLDivElement | null>(null)
 
   const currentModel = useMemo(
     () => models.find((model) => model.value === selectedModel),
     [models, selectedModel]
-  )
-  const currentGroup = useMemo(
-    () => groups.find((group) => group.value === selectedGroup),
-    [groups, selectedGroup]
   )
   const enrichedModels = useMemo(
     () =>
@@ -723,13 +699,6 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
     [onModelChange]
   )
 
-  const handleGroupChange = useCallback(
-    (value: string) => {
-      onGroupChange(value)
-    },
-    [onGroupChange]
-  )
-
   useEffect(() => {
     if (!open) {
       return
@@ -738,10 +707,6 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
     let secondFrameId = 0
     const firstFrameId = window.requestAnimationFrame(() => {
       secondFrameId = window.requestAnimationFrame(() => {
-        scrollSelectedOptionIntoView(
-          selectedGroupOptionRef.current,
-          groupScrollContainerRef.current
-        )
         scrollSelectedOptionIntoView(selectedModelOptionRef.current)
       })
     })
@@ -750,33 +715,16 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
       window.cancelAnimationFrame(firstFrameId)
       window.cancelAnimationFrame(secondFrameId)
     }
-  }, [open, selectedGroup, selectedModel])
+  }, [open, selectedModel])
 
-  const hasAutoGroup = useMemo(
-    () => groups.some((group) => group.value === 'auto'),
-    [groups]
-  )
-  const routeGroupCount = useMemo(
-    () => groups.filter((group) => group.value !== 'auto').length,
-    [groups]
-  )
-  const isSingleRouteAutoOnly =
-    Boolean(onRoutingStrategyChange) && hasAutoGroup && routeGroupCount <= 1
-
-  const effectiveStrategy =
-    routingStrategy || defaultRoutingStrategy || 'balanced'
-  const activeStrategyPreset = ROUTING_STRATEGY_PRESETS.find(
-    (preset) => preset.id === effectiveStrategy
-  )
-  const groupBadgeLabel =
-    (isSingleRouteAutoOnly || selectedGroup === 'auto') &&
-    onRoutingStrategyChange &&
-    activeStrategyPreset
-      ? t(activeStrategyPreset.labelKey)
-      : currentGroup?.label || t('Group')
+  const activeStrategy =
+    ROUTING_STRATEGY_PRESETS.find(
+      (preset) => preset.id === (routingStrategy ?? defaultRoutingStrategy)
+    ) ?? ROUTING_STRATEGY_PRESETS[0]
 
   const renderTrigger = () => (
     <Button
+      aria-label={currentModel?.label || t('Model')}
       aria-expanded={open}
       className={cn(
         'h-8 max-w-[16rem] justify-start gap-2 rounded-full border px-3 font-medium shadow-none',
@@ -793,112 +741,11 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
       <span className='min-w-0 truncate text-xs'>
         {currentModel?.label || t('Model')}
       </span>
-      <span className='bg-muted text-muted-foreground hidden max-w-24 shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] sm:inline-flex'>
-        {groupBadgeLabel}
+      <span className='bg-muted text-muted-foreground max-w-24 shrink-0 truncate rounded px-1.5 py-0.5 text-[10px]'>
+        {t(activeStrategy.labelKey)}
       </span>
       <ChevronsUpDown className='text-muted-foreground ml-auto size-3.5 shrink-0 opacity-60' />
     </Button>
-  )
-
-  const renderGroupList = () => (
-    <div
-      className={cn(
-        'min-w-0 space-y-2',
-        !isMobile && modelGroupSelectorLayoutClasses.groupColumn
-      )}
-    >
-      {!isSingleRouteAutoOnly && (
-        <>
-          <div className='text-muted-foreground px-1 text-[11px] leading-4 font-medium'>
-            {t('Model Group')}
-          </div>
-          <div
-            className={cn(
-              'grid gap-1',
-              !isMobile && modelGroupSelectorLayoutClasses.groupScroll
-            )}
-            ref={groupScrollContainerRef}
-          >
-            {groups.map((group) => {
-              const isSelected = selectedGroup === group.value
-
-              return (
-                <button
-                  className={cn(
-                    'flex min-w-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[12px] leading-4 transition-colors',
-                    isSelected
-                      ? 'bg-primary/10 text-foreground'
-                      : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-                  )}
-                  disabled={disabled}
-                  key={group.value}
-                  onClick={() => handleGroupChange(group.value)}
-                  ref={isSelected ? selectedGroupOptionRef : undefined}
-                  type='button'
-                >
-                  <span className='min-w-0 truncate font-medium'>
-                    {group.label}
-                  </span>
-                  <Check
-                    className={cn(
-                      'size-3.5 shrink-0',
-                      isSelected ? 'opacity-100' : 'opacity-0'
-                    )}
-                  />
-                </button>
-              )
-            })}
-          </div>
-        </>
-      )}
-      {(isSingleRouteAutoOnly || selectedGroup === 'auto') &&
-        onRoutingStrategyChange && (
-          <div
-            className={cn(
-              'shrink-0 space-y-1',
-              !isSingleRouteAutoOnly && 'border-border/60 border-t pt-2'
-            )}
-          >
-            <div className='text-muted-foreground px-1 text-[11px] leading-4 font-medium'>
-              {t('Routing Strategy')}
-            </div>
-            <div className='grid gap-1'>
-              {ROUTING_STRATEGY_PRESETS.map(({ id, labelKey, icon: Icon }) => {
-                const isSelected = effectiveStrategy === id
-                return (
-                  <button
-                    key={id}
-                    type='button'
-                    disabled={disabled}
-                    aria-pressed={isSelected}
-                    onClick={() => onRoutingStrategyChange(id)}
-                    className={cn(
-                      'flex min-w-0 items-center justify-between gap-1.5 rounded-md text-left leading-4 transition-colors',
-                      isSingleRouteAutoOnly
-                        ? 'px-2.5 py-2 text-[12px]'
-                        : 'px-2 py-1.5 text-[11px]',
-                      isSelected
-                        ? 'bg-primary/10 text-foreground font-medium'
-                        : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-                    )}
-                  >
-                    <span className='flex min-w-0 items-center gap-1.5'>
-                      <Icon className='size-3.5 shrink-0' aria-hidden='true' />
-                      <span className='truncate'>{t(labelKey)}</span>
-                    </span>
-                    <Check
-                      className={cn(
-                        'size-3.5 shrink-0',
-                        isSelected ? 'opacity-100' : 'opacity-0'
-                      )}
-                    />
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
-    </div>
   )
 
   const renderModelList = () => (
@@ -1029,7 +876,51 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
           : modelGroupSelectorLayoutClasses.desktopContent
       }
     >
-      {renderGroupList()}
+      <div
+        className={cn(
+          'min-w-0 space-y-2',
+          !isMobile && modelGroupSelectorLayoutClasses.groupColumn
+        )}
+      >
+        <div className='text-muted-foreground px-1 text-[11px] leading-4 font-medium'>
+          {t('Routing Strategy')}
+        </div>
+        <div
+          role='group'
+          aria-label={t('Routing Strategy')}
+          className='grid min-h-0 grid-cols-2 content-start gap-1 overflow-y-auto md:grid-cols-1'
+        >
+          {ROUTING_STRATEGY_PRESETS.map(({ id, labelKey, icon: Icon }) => {
+            const selected = activeStrategy.id === id
+            return (
+              <Button
+                key={id}
+                type='button'
+                variant='ghost'
+                size='sm'
+                disabled={disabled}
+                aria-pressed={selected}
+                onClick={() => onRoutingStrategyChange(id)}
+                className={cn(
+                  'h-auto min-h-9 min-w-0 justify-start gap-1.5 rounded-md px-2 text-left text-xs leading-4 whitespace-normal',
+                  selected
+                    ? 'bg-primary/10 text-foreground'
+                    : 'text-muted-foreground'
+                )}
+              >
+                <Icon className='size-3.5 shrink-0' aria-hidden='true' />
+                <span className='min-w-0 wrap-anywhere'>{t(labelKey)}</span>
+                {selected && (
+                  <Check
+                    className='ml-auto size-3.5 shrink-0'
+                    aria-hidden='true'
+                  />
+                )}
+              </Button>
+            )
+          })}
+        </div>
+      </div>
       <div
         className={cn(
           'min-w-0 overflow-hidden rounded-lg border',

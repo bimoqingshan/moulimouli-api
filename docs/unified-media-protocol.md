@@ -28,7 +28,9 @@
   - **首尾帧与尾帧返回**：统一支持 `first_frame`（兼容 `first_frame_image`、`first_frame_url`）、`last_frame`（兼容 `last_frame_image`、`last_frame_url`、`image_tail`）以及 `images: [{ url, role: "first_frame" | "last_frame" | "reference_image" }]`；支持 `return_last_frame: true` 时在完成态响应中返回 `last_frame_url`。
   - **样片模式**：统一支持 `draft: true`（生成样片）与 `draft_task_id`（基于样片任务网关 `id` 生成正式成片，禁止与 `draft: true` 同传；通过 `originTaskIds` / `ctx.originTasks` 固定原渠道并替换为上游任务 ID）。
 - **音频（`openai_audio`）**：四个提交端点均返回 `{ id, object: "audio", model, status, progress, created_at }`（拒绝 `stream_format: "sse"`）；查询状态固定为 `queued | in_progress | completed | failed`。
-  - 音频生成 / 语音合成完成后返回 `data: [{ index, audio_url: "/v1/audio/{id}/content?index={i}", format?, duration_ms?, type? }]`，经 `GET /v1/audio/{id}/content?index=N` 代理下载；未被插件声明的 `/v1/audio/speech` 模型由网关包装为 `relay_audio` 异步任务。
+  - `POST /v1/audio/generations` 的 `mode` 按模型能力支持 `generate`（生成）、`reference`（参考生成）、`separate_audio`（分轨）和 `dub_video`（视频翻配）。翻配使用 `dubbing_config.target_language` 指定目标语言，附加产物由 `include` 指定。
+  - 音频生成和语音合成完成后返回 `data: [{ index, audio_url: "/v1/audio/{id}/content?index={i}", format?, duration_ms?, type?, description? }]`。网关将未被插件声明的 `/v1/audio/speech` 模型包装为 `relay_audio` 异步任务。
+  - 按需返回的 `video_url`、`subtitles[].url` 和 `subtitles_source[].url` 分别使用同一任务的 `/content?asset=video`、`/content?asset=subtitles&index={i}` 和 `/content?asset=subtitles_source&index={i}`。全部下载支持鉴权的 `GET` 和 `HEAD`，音轨、译文字幕和原文字幕各自从 0 编号。
   - 语音转写（`/v1/audio/transcriptions`）与语音翻译（`/v1/audio/translations`）由网关包装为 `relay_audio` 异步任务，完成后在 `GET /v1/audio/{id}` 返回 `text`、`result`（JSON 响应时）与 `content_url: "/v1/audio/{id}/content"`。
 - **音乐（`openai_music`）**：创建返回 `{ id, object: "music", model, status, progress, created_at }`；查询状态固定为 `queued | in_progress | completed | failed`，完成后返回 `data: [{ index, id?, title?, audio_url: "/v1/music/{id}/content?index={i}", image_url?, duration?, lyrics? }]`；音轨统一经 `GET /v1/music/{id}/content?index=N` 代理下载。
 
@@ -102,8 +104,9 @@ Type-61 插件渠道计费**禁止**使用 `fixed(...)` 函数，必须在 `bill
 | 源点 · 音频 | Type 61 | `tack2ai-audio` | 音频（`openai_audio`） | `https://ai.tack2ai.cn` |
 | 火山MediaKit | Type 61 | `volcengine-mediakit` | 视频（`openai_video`） | `https://mediakit.cn-beijing.volces.com` |
 | YuxiBox | Type 61 | `yuxibox-video` | 视频（`openai_video`） | `https://yuxibox.xyz` |
-| 可美 · 文本 | Type 60 | — | 文本 / 向量 / TTS | `https://token.xinhankr.com` |
+| 可美 · 文本 | Type 60 | — | 文本 / 向量 | `https://token.xinhankr.com` |
 | 可美 · 视频 | Type 61 | `kemei-video` | 视频（`openai_video`） | `https://token.xinhankr.com` |
 | 可美 · 生图 | Type 61 | `kemei-image` | 图片（`openai_image`） | `https://token.xinhankr.com` |
-| 可美 · 音频 | Type 61 | `kemei-audio` | 音频（`openai_audio`） | `https://token.xinhankr.com` |
+| 可美 · 音频 | Type 61 | `kemei-audio` | 音频生成（`/v1/audio/generations`） | `https://token.xinhankr.com` |
+| 可美 · 音频（TTS） | Type 60 | — | 语音合成（`/v1/audio/speech`） | `https://token.xinhankr.com` |
 | 米粒 | Type 61 | `mili-video` | 视频（`openai_video`） | `https://miliapi.com` |

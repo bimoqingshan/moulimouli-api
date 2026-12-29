@@ -11,9 +11,11 @@ import (
 	"maps"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +38,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/MoeForge/moego/regexp"
 	"github.com/bytedance/gopkg/util/gopool"
@@ -173,17 +176,7 @@ func TestDoubaoAudioGenerationThroughGateway(t *testing.T) {
 	h.engine.NoRoute((&pluginRouteDispatcher{registry: registry}).dispatch, controller.RelayNotFound)
 
 	const audioModel = "doubao-seed-audio-1-5-261128"
-	channel := h.pluginChannel("doubao", "ark-test-key")
-	channel.Models = audioModel
-	h.install(t, channel)
-	previous := config.GlobalConfig.ExportAllConfigs()[billing_setting.PluginBillingExprOption]
-	settings := config.GlobalConfig.Get("billing_setting")
-	pricing, err := common.Marshal(map[string]string{billing_setting.PluginBillingExprKey("doubao", audioModel): `tier("seconds", u("seconds") * 0.01)`})
-	require.NoError(t, err)
-	require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{"plugin_billing_expr": string(pricing)}))
-	t.Cleanup(func() {
-		require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{"plugin_billing_expr": previous}))
-	})
+	h.installAudioChannel(t, "doubao", audioModel)
 
 	const reply = `{"id":"audio-request","model":"` + audioModel + `","content":{"audios":[{"url":"https://cdn.example/audio.wav","type":"speaker"}]},"usage":{"duration_ms":1250,"final_duration_ms":1500}}`
 	h.upstream.respond = func(w http.ResponseWriter, _ int, request capturedRequest) {
@@ -242,6 +235,148 @@ func TestDoubaoAudioGenerationThroughGateway(t *testing.T) {
 	outOfRange := h.post(t, "/doubao/api/v3/contents/generations", strings.Replace(request, "Separate the speech", "Unusable usage", 1))
 	require.Equal(t, http.StatusOK, outOfRange.status, outOfRange.body)
 	assert.Equal(t, common.QuotaRound(2160*0.01*common.QuotaPerUnit), outOfRange.quota)
+}
+
+func (h *relayHarness) installAudioChannel(t *testing.T, key, audioModel string) {
+	t.Helper()
+	channel := h.pluginChannel(key, "ark-test-key")
+	channel.Models = audioModel
+	h.install(t, channel)
+	previous := config.GlobalConfig.ExportAllConfigs()[billing_setting.PluginBillingExprOption]
+	settings := config.GlobalConfig.Get("billing_setting")
+	pricing, err := common.Marshal(map[string]string{billing_setting.PluginBillingExprKey(key, audioModel): `tier("seconds", u("seconds") * 0.01)`})
+	require.NoError(t, err)
+	require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{"plugin_billing_expr": string(pricing)}))
+	t.Cleanup(func() {
+		require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{"plugin_billing_expr": previous}))
+	})
+}
+
+func TestKeMeiAudioGenerationThroughGateway(t *testing.T) {
+	h := newRelayHarness(t)
+	source, err := os.ReadFile("../plugins/suppliers/kemei-audio/plugin.js")
+	require.NoError(t, err)
+	plugin := registerRelayPlugin(t, string(source))
+	const audioModel = "doubao-seed-audio-1-5-261128"
+	h.installAudioChannel(t, plugin.Meta.Key, audioModel)
+
+	_, port, err := net.SplitHostPort(h.upstream.Listener.Addr().String())
+	require.NoError(t, err)
+	fetch := system_setting.GetFetchSetting()
+	previous := *fetch
+	fetch.AllowPrivateIp = true
+	fetch.AllowedPorts = []string{port}
+	t.Cleanup(func() { *fetch = previous })
+
+	const audio = `{"audios":[{"url":"BASE/voice.wav","type":"speaker","description":"narrator"}]}`
+	const dubbed = `"video_url":"BASE/dub.mp4","subtitles":[{"format":"srt","url":"BASE/en.srt"},{"format":"jsonl","url":"BASE/en.jsonl"}],"subtitles_source":[{"format":"srt","url":"BASE/source.srt"}]`
+	const dub = `"mode":"dub_video","reference_video":"https://example.com/in.mp4","dubbing_config":{"target_language":"en"},"include":["video_url","subtitles.srt","subtitles.jsonl","subtitles_source.srt"]`
+	const separate = `"mode":"separate_audio","prompt":"speech","reference_audios":["https://example.com/in.wav"]`
+	t.Run("invalid submissions never reach the provider", func(t *testing.T) {
+		for _, fields := range []string{
+			`"prompt":"wind","stream_format":"sse"`,
+			`"prompt":"wind","mode":"reference"`,
+			`"mode":"dub_video","reference_video":"https://example.com/in.mp4"`,
+			`"mode":"separate_audio","reference_audios":["https://example.com/in.wav"]`,
+		} {
+			got := h.post(t, "/v1/audio/generations", `{"model":"`+audioModel+`",`+fields+"}")
+			assert.Equal(t, http.StatusBadRequest, got.status, got.body)
+			assert.Zero(t, got.quota)
+		}
+		assert.Len(t, h.upstream.captured(), 0)
+	})
+	for _, tc := range []struct {
+		name, request, role, content string
+		tracks                       []string
+	}{
+		{"generate", `"mode":"generate","prompt":"wind"`, "", audio, []string{"voice.wav"}},
+		{"reference", `"mode":"reference","prompt":"foley","reference_video":"https://example.com/in.mp4"`, "reference_video", audio, []string{"voice.wav"}},
+		{"six tracks", separate, "separate_audio", `{"audios":[{"url":"BASE/a"},{"url":"BASE/b"},{"url":"BASE/c"},{"url":"BASE/d"},{"url":"BASE/e"},{"url":"BASE/f"}]}`, []string{"a", "b", "c", "d", "e", "f"}},
+		{"mixed tracks", separate, "separate_audio", `{"audios":[{"b64_json":"dm9pY2U="},{"url":"BASE/rest.wav"}]}`, []string{"voice", "rest.wav"}},
+		{"dub", dub, "dubbing_video", `{` + dubbed + `,"audios":[{"url":"BASE/dialogue.wav"}]}`, []string{"dialogue.wav"}},
+		{"video only", dub, "dubbing_video", `{` + dubbed + `}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h.upstream.reset()
+			durationMS := 2500
+			if len(tc.tracks) == 6 {
+				// The sum of the separated tracks can exceed the 360s input limit.
+				durationMS = 390000
+			}
+			h.upstream.respond = func(w http.ResponseWriter, _ int, req capturedRequest) {
+				if req.Method == http.MethodPost {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"id":"audio-result","content":%s,"usage":{"duration_ms":%d}}`, strings.ReplaceAll(tc.content, "BASE", h.upstream.URL), durationMS)
+					return
+				}
+				assert.Empty(t, req.Header.Get("Authorization"))
+				_, _ = io.WriteString(w, strings.TrimPrefix(req.URL, "/"))
+			}
+			got := h.sendAsyncMedia(t, "/v1/audio/generations", "/v1/audio/", "application/json", `{"model":"`+audioModel+`",`+tc.request+"}")
+			require.Equal(t, "completed", got.taskStatus)
+			if len(tc.tracks) == 6 {
+				assert.Equal(t, common.QuotaRound(390*0.01*common.QuotaPerUnit), got.quota)
+			}
+			assert.NotContains(t, got.pollBody, h.upstream.URL)
+			upstream := h.upstream.captured()[0]
+			assert.Equal(t, "/api/v3/contents/generations", upstream.URL)
+			if tc.role != "" {
+				assert.Contains(t, upstream.Body, `"role":"`+tc.role+`"`)
+			}
+			reply := gjson.Parse(got.pollBody)
+			if tc.content == audio {
+				assert.Equal(t, "speaker", reply.Get("data.0.type").String())
+				assert.Equal(t, "narrator", reply.Get("data.0.description").String())
+			}
+			base := "/v1/audio/" + got.taskID + "/content"
+			tracks := reply.Get("data").Array()
+			require.Len(t, tracks, len(tc.tracks))
+			for i, want := range tc.tracks {
+				path := tracks[i].Get("audio_url").String()
+				require.Equal(t, fmt.Sprintf("%s?index=%d", base, i), path)
+				status, body := got.contentStatus, got.contentBody
+				if i > 0 {
+					status, _, body = h.fetchWithAuth(t, http.MethodGet, path)
+				}
+				assert.Equal(t, http.StatusOK, status)
+				assert.Equal(t, want, string(body))
+			}
+			if tc.role != "dubbing_video" {
+				status, _, _ := h.fetchWithAuth(t, http.MethodGet, base+"?asset=video")
+				assert.Equal(t, http.StatusNotFound, status)
+				return
+			}
+			if len(tracks) == 0 {
+				assert.Equal(t, http.StatusNotFound, got.contentStatus)
+			}
+			assert.Equal(t, "en", gjson.Get(upstream.Body, "dubbing_config.target_language").String())
+			assert.Equal(t, "srt", reply.Get("subtitles_source.0.format").String())
+			assert.Equal(t, "jsonl", reply.Get("subtitles.1.format").String())
+			for _, asset := range []struct{ field, query, content string }{
+				{"video_url", "video", "dub.mp4"},
+				{"subtitles.0.url", "subtitles&index=0", "en.srt"},
+				{"subtitles.1.url", "subtitles&index=1", "en.jsonl"},
+				{"subtitles_source.0.url", "subtitles_source&index=0", "source.srt"},
+			} {
+				path := reply.Get(asset.field).String()
+				require.Equal(t, base+"?asset="+asset.query, path)
+				status, _, body := h.fetchWithAuth(t, http.MethodGet, path)
+				assert.Equal(t, http.StatusOK, status)
+				assert.Equal(t, asset.content, string(body))
+				status, _, body = h.fetchWithAuth(t, http.MethodHead, path)
+				assert.Equal(t, http.StatusOK, status)
+				assert.Empty(t, body)
+				captured := h.upstream.captured()
+				assert.Equal(t, http.MethodHead, captured[len(captured)-1].Method)
+			}
+			for _, query := range []string{"video&index=1", "subtitles&index=2", "subtitles_source&index=1"} {
+				status, _, _ := h.fetchWithAuth(t, http.MethodGet, base+"?asset="+query)
+				assert.Equal(t, http.StatusNotFound, status)
+			}
+			status, _, _ := h.fetchWithAuth(t, http.MethodGet, base+"?asset=other")
+			assert.Equal(t, http.StatusBadRequest, status)
+		})
+	}
 }
 
 func (h *relayHarness) newChannel(channelType int, key string) *model.Channel {
@@ -324,9 +459,9 @@ func (o asyncMediaOutcome) billing() relayOutcome {
 	return relayOutcome{quota: o.quota, log: o.log}
 }
 
-func (h *relayHarness) getWithAuth(t *testing.T, path string) (int, http.Header, []byte) {
+func (h *relayHarness) fetchWithAuth(t *testing.T, method, path string) (int, http.Header, []byte) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, h.gateway.URL+path, nil)
+	req, err := http.NewRequest(method, h.gateway.URL+path, nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+relayTestToken)
 	resp, err := http.DefaultClient.Do(req)
@@ -369,7 +504,7 @@ func (h *relayHarness) sendAsyncMedia(t *testing.T, postPath, pollBasePath, cont
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		status, _, pollBytes := h.getWithAuth(t, pollBasePath+outcome.taskID)
+		status, _, pollBytes := h.fetchWithAuth(t, http.MethodGet, pollBasePath+outcome.taskID)
 		outcome.pollStatus = status
 		outcome.pollBody = string(pollBytes)
 		require.Equal(t, http.StatusOK, status, outcome.pollBody)
@@ -386,7 +521,7 @@ func (h *relayHarness) sendAsyncMedia(t *testing.T, postPath, pollBasePath, cont
 	}
 
 	if outcome.taskStatus == "completed" {
-		status, header, contentBytes := h.getWithAuth(t, pollBasePath+outcome.taskID+"/content?index=0")
+		status, header, contentBytes := h.fetchWithAuth(t, http.MethodGet, pollBasePath+outcome.taskID+"/content?index=0")
 		outcome.contentStatus = status
 		outcome.contentHeader = header
 		outcome.contentBody = contentBytes
@@ -1904,6 +2039,8 @@ func TestPluginConverterBinaryReplies(t *testing.T) {
 			require.Equal(t, http.StatusOK, got.contentStatus, string(got.contentBody))
 			assert.Equal(t, audio, got.contentBody)
 			assert.Equal(t, "audio/mpeg", got.contentHeader.Get("Content-Type"))
+			status, _, _ := harness.fetchWithAuth(t, http.MethodGet, "/v1/audio/"+got.taskID+"/content?asset=video")
+			assert.Equal(t, http.StatusNotFound, status)
 			requests := harness.upstream.captured()
 			require.Len(t, requests, 1)
 			assert.JSONEq(t, `{"text":"hello there","model":"`+relayTestModel+`"}`, requests[0].Body)

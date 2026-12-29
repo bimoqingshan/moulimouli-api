@@ -28,7 +28,7 @@ import type {
 import {
   BILLING_PRICING_VARS,
   getCurrentTimePricingTiers,
-  parseTiersFromExpr,
+  parseDisplayTiersFromExpr,
   splitBillingExprAndRequestRules,
   tryParseRequestRuleExpr,
   type BillingVar,
@@ -268,7 +268,7 @@ export function getDynamicPricingTiers(
   if (isTaskUsagePricingModel(model)) {
     return getTaskPricingDisplayTiers(billingExpr, model.billing_usage_schema)
   }
-  return parseTiersFromExpr(billingExpr)
+  return parseDisplayTiersFromExpr(billingExpr)
 }
 
 export function hasDynamicRequestRules(model: PricingModel): boolean {
@@ -286,11 +286,50 @@ export function hasDynamicRequestRules(model: PricingModel): boolean {
   return compiled.status === 'ready' && compiled.requestRules.length > 0
 }
 
+export function getAdditionalPrice(tier: ParsedTier) {
+  if (tier.referenceImagePrice !== undefined) {
+    return {
+      field: 'referenceImagePrice',
+      label: tier.firstReferenceFree
+        ? 'Reference image (first free)'
+        : 'Per reference image',
+      unit: 'image' as const,
+      value: tier.referenceImagePrice,
+    }
+  }
+  if (tier.minimumCharge !== undefined) {
+    return {
+      field: 'minimumCharge',
+      label: 'Minimum charge',
+      unit: 'request' as const,
+      value: tier.minimumCharge,
+    }
+  }
+}
+
 export function getDynamicPriceEntries(
   tier: DynamicPricingTier | null,
   options: DynamicPriceOptions
 ): DynamicPriceEntry[] {
   if (!tier) return []
+  const entries = getBasePriceEntries(tier, options)
+  const extra = !isTaskPricingTier(tier) && getAdditionalPrice(tier)
+  if (extra) {
+    entries.push({
+      ...extra,
+      key: extra.field,
+      shortLabel: extra.label,
+      labelKind: 'i18n',
+      formatted: formatTaskUsageUnitPrice(extra.value, options),
+    })
+  }
+  return entries
+}
+
+function getBasePriceEntries(
+  tier: DynamicPricingTier,
+  options: DynamicPriceOptions
+): DynamicPriceEntry[] {
   if (
     !isTaskPricingTier(tier) &&
     tier.billingUnit === 'request' &&
@@ -522,6 +561,25 @@ export function getDynamicPricingSummary(
     usageSchema: model.billing_usage_schema,
   }
   let entries = getDynamicPriceEntries(tier, priceOptions)
+  if (
+    tier &&
+    !isTaskPricingTier(tier) &&
+    tier.referenceImagePrice !== undefined
+  ) {
+    const prices = summaryTiers.map((item) =>
+      Number((item as ParsedTier).fixedPrice)
+    )
+    const low = Math.min(...prices)
+    const high = Math.max(...prices)
+    if (low < high) {
+      entries[0] = {
+        ...entries[0],
+        minValue: low,
+        maxValue: high,
+        formattedRange: `${formatTaskUsageUnitPrice(low, options)} – ${formatTaskUsageUnitPrice(high, options)}`,
+      }
+    }
+  }
   let isMixedBilling = false
   if (!isTaskUsage) {
     const tokenTier = summaryTiers.find(

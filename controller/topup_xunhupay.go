@@ -29,6 +29,7 @@ import (
 
 type xunHuPayMerchant struct {
 	appID, secret, gateway, mode, publicURL string
+	displayName                             string
 }
 
 func xunHuPayConfig() (xunHuPayMerchant, bool) {
@@ -36,7 +37,8 @@ func xunHuPayConfig() (xunHuPayMerchant, bool) {
 	defer common.OptionMapRWMutex.RUnlock()
 	s := operation_setting.GetPaymentSetting()
 	merchant := xunHuPayMerchant{
-		appID: strings.TrimSpace(s.XunHuPayAppID), secret: strings.TrimSpace(s.XunHuPayAppSecret),
+		displayName: cmp.Or(s.XunHuPayDisplayName, "XunHuPay"),
+		appID:       strings.TrimSpace(s.XunHuPayAppID), secret: strings.TrimSpace(s.XunHuPayAppSecret),
 		gateway: s.XunHuPayGateway, mode: s.XunHuPayMode,
 		publicURL: strings.TrimRight(cmp.Or(s.XunHuPayPublicURL, system_setting.ServerAddress), "/"),
 	}

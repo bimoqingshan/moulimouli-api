@@ -3,6 +3,7 @@ package plugins
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -216,7 +217,7 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 
 	t.Run("yuxibox-video v2 usage profiles cover all 47 models", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "yuxibox-video")
-		assert.Equal(t, "2.0.1", plugin.Meta.Version)
+		assert.Equal(t, "2.0.2", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 47)
 		assert.Contains(t, plugin.Meta.Models, "MiniMax-H3")
 		h3, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
@@ -245,11 +246,12 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 			{
 				model:    "pixverse-v7",
 				body:     map[string]any{"model": "pixverse-v7", "prompt": "cat", "seconds": 5, "resolution": "1080p", "videos": []any{map[string]any{"url": "https://cdn.example/ref.mp4", "duration": 4}}},
-				wantKeys: []string{"seconds", "reference_seconds", "resolution"},
+				wantKeys: []string{"seconds", "reference_seconds", "reference_duration_source", "resolution"},
 				check: func(t *testing.T, usage map[string]any) {
 					assert.Equal(t, "1080p", usage["resolution"])
 					assert.Equal(t, int64(5), usage["seconds"])
 					assert.Equal(t, int64(4), usage["reference_seconds"])
+					assert.Equal(t, "declared", usage["reference_duration_source"])
 				},
 			},
 			{
@@ -297,6 +299,26 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 				pc.check(t, usage)
 			})
 		}
+
+		_, err = decodeVideoRequest(t, plugin, "happywan", map[string]any{"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}})
+		require.ErrorContains(t, err, "reference_seconds")
+		refTask := map[string]any{"model": "happywan", "requestBody": map[string]any{
+			"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}, "reference_seconds": 4,
+		}}
+		reserved, err := plugin.CallUsage(t.Context(), "extractUsage", refTask)
+		require.NoError(t, err)
+		assert.Equal(t, int64(45), reserved["reference_seconds"])
+		receipt, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", refTask, map[string]any{"body": map[string]any{"id": "vid"}})
+		require.NoError(t, err)
+		refTask["state"] = receipt.(map[string]any)["state"]
+		declared, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", refTask, map[string]any{}, map[string]any{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(4), declared["reference_seconds"])
+		assert.Equal(t, "declared", declared["reference_duration_source"])
+		reported, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", refTask, map[string]any{}, map[string]any{"reference_seconds": 5.5})
+		require.NoError(t, err)
+		assert.Equal(t, 5.5, reported["reference_seconds"])
+		assert.Equal(t, "reported", reported["reference_duration_source"])
 
 		for _, m := range plugin.Meta.Models {
 			usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
@@ -811,13 +833,13 @@ func TestUnifiedImageLayerDecomposition(t *testing.T) {
 func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 	t.Run("tack2ai-video v2 covers all 59 models, case mapping, upscale, smart duration, and archiving", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-video")
-		assert.Equal(t, "2.1.1", plugin.Meta.Version)
+		assert.Equal(t, "2.1.2", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 59)
 
 		for _, m := range plugin.Meta.Models {
 			body := map[string]any{"model": m, "prompt": "ocean sunrise"}
 			if m == "topaz-starlight2.6" || m == "topaz-starlight-2.6" {
-				body = map[string]any{"model": m, "videos": []any{"https://cdn.example/in.mp4"}}
+				body = map[string]any{"model": m, "videos": []any{"https://cdn.example/in.mp4"}, "source_seconds": 7}
 			}
 			usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
 				"model":         m,
@@ -855,6 +877,7 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		decoded, err := decodeVideoRequest(t, plugin, "topaz-starlight2.6", map[string]any{
 			"model":                "topaz-starlight2.6",
 			"videos":               []any{"https://cdn.example/src.mp4"},
+			"source_seconds":       5,
 			"scale":                2,
 			"enhancement_strength": 0.7,
 		})
@@ -882,6 +905,23 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		// Missing video rejected for topaz-starlight2.6.
 		_, err = decodeVideoRequest(t, plugin, "topaz-starlight2.6", map[string]any{"model": "topaz-starlight2.6"})
 		require.Error(t, err)
+		_, err = decodeVideoRequest(t, plugin, "topaz-starlight2.6", map[string]any{"videos": []any{"https://cdn.example/src.mp4"}})
+		require.ErrorContains(t, err, "source_seconds")
+		upscaleTask := map[string]any{"model": "topaz-starlight2.6", "requestBody": decoded["requestBody"]}
+		upscaleReservation, err := plugin.CallUsage(t.Context(), "extractUsage", upscaleTask)
+		require.NoError(t, err)
+		assert.Equal(t, int64(180), upscaleReservation["seconds"])
+		upscaleReceipt, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", upscaleTask, map[string]any{"body": map[string]any{"id": "vid"}})
+		require.NoError(t, err)
+		upscaleTask["state"] = upscaleReceipt.(map[string]any)["state"]
+		upscaleDeclared, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", upscaleTask, map[string]any{}, map[string]any{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(5), upscaleDeclared["seconds"])
+		assert.Equal(t, "declared", upscaleDeclared["duration_source"])
+		upscaleReported, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", upscaleTask, map[string]any{}, map[string]any{"billing": map[string]any{"billed_seconds": 9}})
+		require.NoError(t, err)
+		assert.Equal(t, int64(9), upscaleReported["seconds"])
+		assert.Equal(t, "reported", upscaleReported["duration_source"])
 
 		// Smart duration -1 reserves model max and forwards duration: -1 upstream.
 		for _, sc := range []struct {
@@ -937,7 +977,23 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, int64(5), happywanUsage["seconds"])
-		assert.Equal(t, int64(3), happywanUsage["reference_seconds"])
+		assert.Equal(t, int64(30), happywanUsage["reference_seconds"])
+		prime := map[string]any{"model": "wan3.0-video-prime", "requestBody": map[string]any{
+			"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}, "reference_seconds": 3,
+		}}
+		primeUsage, err := plugin.CallUsage(t.Context(), "extractUsage", prime)
+		require.NoError(t, err)
+		assert.Equal(t, "1080p", primeUsage["resolution"])
+		assert.Equal(t, int64(15), primeUsage["reference_seconds"])
+		receipt, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", prime, map[string]any{"body": map[string]any{"id": "vid"}})
+		require.NoError(t, err)
+		prime["state"] = receipt.(map[string]any)["state"]
+		fromRequest, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", prime, map[string]any{}, map[string]any{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(3), fromRequest["reference_seconds"])
+		assert.Equal(t, "declared", fromRequest["reference_duration_source"])
+		_, err = decodeVideoRequest(t, plugin, "wan3.0-video", map[string]any{"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}})
+		require.ErrorContains(t, err, "reference_seconds")
 
 		// Non-smart model rejects -1 duration.
 		_, err = decodeVideoRequest(t, plugin, "minimax h3", map[string]any{"model": "minimax h3", "prompt": "bad", "seconds": -1})
@@ -964,13 +1020,14 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 			map[string]any{"billing": map[string]any{"billed_seconds": 8, "input_seconds": 3}},
 		)
 		require.NoError(t, err)
-		assert.Equal(t, int64(8), settled["seconds"])
+		assert.Equal(t, int64(5), settled["seconds"])
 		assert.Equal(t, int64(3), settled["reference_seconds"])
+		assert.Equal(t, "reported", settled["reference_duration_source"])
 	})
 
 	t.Run("tack2ai-image v1 covers all 26 models, family sizes, layers, sync/async, and payload billing", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-image")
-		assert.Equal(t, "1.0.1", plugin.Meta.Version)
+		assert.Equal(t, "1.0.2", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 26)
 
 		for _, m := range plugin.Meta.Models {
@@ -983,6 +1040,13 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 			assert.NotEmpty(t, usage, "model %s returned empty usage", m)
 		}
 
+		for size, expected := range map[string]string{"3136x1344": "2k", "2880x2880": "4k", "3840x2160": "4k"} {
+			usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
+				"model": "gpt-image-2.6-flare", "requestBody": map[string]any{"size": size, "resolution": "1k"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, expected, usage["resolution"], size)
+		}
 		// Per-family size normalization.
 		sizeCases := []struct {
 			model    string
@@ -1071,7 +1135,7 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 
 	t.Run("tack2ai-audio v1 covers all 4 models, explicit mode, archiving, artifacts, and ceiling seconds", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-audio")
-		assert.Equal(t, "1.0.2", plugin.Meta.Version)
+		assert.Equal(t, "1.0.3", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 4)
 
 		for _, m := range plugin.Meta.Models {
@@ -1089,11 +1153,44 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		assert.Equal(t, "yes", dubUsage["video_input"])
 		orUsage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
 			"model": "seed-audio-1.5 OR", "upstreamModel": "seed-audio-1.5 OR",
-			"requestBody": map[string]any{"model": "seed-audio-1.5 OR", "mode": "audio_separation", "videos": []any{"https://cdn.example/in.mp4"}},
+			"requestBody": map[string]any{"model": "seed-audio-1.5 OR", "mode": "audio_separation", "source_seconds": 61, "audios": []any{"https://cdn.example/in.mp3"}},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, int64(1), orUsage["count"])
+		assert.Equal(t, int64(6), orUsage["count"])
 		assert.Equal(t, "audio_separation", orUsage["mode"])
+		for _, m := range []string{"seed-audio-1.0 OR", "seed-audio-1.5 OR"} {
+			usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
+				"model": m, "requestBody": map[string]any{"input": strings.Repeat("界", 800) + "🌍"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, int64(2), usage["count"])
+			complete, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", map[string]any{"model": m}, map[string]any{}, map[string]any{})
+			require.NoError(t, err)
+			assert.NotContains(t, complete, "count")
+		}
+		dub := map[string]any{"model": "seed-audio-1.5 OR", "requestBody": map[string]any{
+			"mode": "video_translation_dubbing", "target_languages": []any{"en", "fr"}, "source_seconds": 63,
+			"videos": []any{"https://cdn.example/in.mp4"},
+		}}
+		reserved, err := plugin.CallUsage(t.Context(), "extractUsage", dub)
+		require.NoError(t, err)
+		assert.Equal(t, int64(12), reserved["count"])
+		response, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", dub, map[string]any{"body": map[string]any{"id": "audio"}})
+		require.NoError(t, err)
+		dub["state"] = response.(map[string]any)["state"]
+		for _, tc := range []struct {
+			billing map[string]any
+			want    int64
+			source  string
+		}{
+			{map[string]any{"source_seconds": 121}, 6, "reported"},
+			{map[string]any{}, 4, "declared"},
+		} {
+			charged, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", dub, map[string]any{}, map[string]any{"billing": tc.billing})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, charged["count"])
+			assert.Equal(t, tc.source, charged["duration_source"])
+		}
 
 		// Explicit mode on POST /v1/audio/tasks.
 		submitRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
@@ -1180,10 +1277,82 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 	const startURL = "https://cdn.example/start.png"
 	const endURL = "https://cdn.example/end.png"
 
-	t.Run("kemei-video covers 61 distinct models, frames, draft, smart duration, settlement, and artifacts", func(t *testing.T) {
+	t.Run("kemei-video meters Seedance special offers by upstream model", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "kemei-video")
-		assert.Equal(t, "1.0.3", plugin.Meta.Version)
-		assert.Len(t, plugin.Meta.Models, 61)
+		for _, tc := range []struct {
+			model, field, unit string
+			reserve, settle    int64
+		}{
+			{"doubao-seedance-2-6-tj", "tokens", "token", 172800, 123456},
+			{"doubao-seedance-2-6-flash-tj", "tokens", "token", 172800, 123456},
+			{"doubao-seedance-2-6-stj", "seconds", "second", 5, 7},
+			{"doubao-seedance-2-6-flash-stj", "seconds", "second", 5, 7},
+		} {
+			schema, _ := plugin.Meta.UsageForModel(tc.model)
+			assert.Equal(t, tc.unit, schema[tc.field].Unit, tc.model)
+			ctx := map[string]any{"model": "alias", "upstreamModel": tc.model, "requestBody": map[string]any{
+				"prompt": "pan", "seconds": 5, "resolution": "720p",
+				"videos": []any{map[string]any{"url": "https://cdn.example/in.mp4", "duration": 3}},
+			}}
+			usage, err := plugin.CallUsage(t.Context(), "extractUsage", ctx)
+			require.NoError(t, err, tc.model)
+			assert.Equal(t, map[string]any{tc.field: tc.reserve, "resolution": "720p", "video_input": "video"}, usage, tc.model)
+			complete, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", ctx, map[string]any{"status": "SUCCESS"},
+				map[string]any{"usage": map[string]any{"completion_tokens": 123456, "output_video_duration": 7}})
+			require.NoError(t, err, tc.model)
+			assert.Equal(t, map[string]any{tc.field: tc.settle}, complete, tc.model)
+		}
+	})
+
+	t.Run("kemei-video accounts for reference media, output duration and HDR", func(t *testing.T) {
+		plugin := loadSupplierPlugin(t, "kemei-video")
+		ctx := map[string]any{"model": "kling-4.0", "requestBody": map[string]any{
+			"prompt": "pan", "seconds": 5, "videos": []any{"https://cdn.example/in.mp4"}, "reference_seconds": 2,
+		}}
+		usage, err := plugin.CallUsage(t.Context(), "extractUsage", ctx)
+		require.NoError(t, err)
+		assert.Equal(t, int64(5), usage["reference_seconds"])
+		submitted, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{"body": map[string]any{"id": "k4"}})
+		require.NoError(t, err)
+		query := map[string]any{"model": "kling-4.0", "state": submitted.(map[string]any)["state"]}
+		for _, input := range []int64{3, 10} {
+			complete, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", query, map[string]any{"status": "SUCCESS"},
+				map[string]any{"usage": map[string]any{"input_video_duration": input, "output_video_duration": 7}})
+			require.NoError(t, err)
+			assert.Equal(t, max(input, 7), complete["reference_seconds"])
+		}
+
+		images := []any{"https://cdn.example/1", "https://cdn.example/2", "https://cdn.example/3", "https://cdn.example/4", "https://cdn.example/5", "https://cdn.example/6"}
+		for _, count := range []int{5, 6} {
+			usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
+				"model": "MiniMax-H3", "requestBody": map[string]any{"images": images[:count]},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, int64(count-5), usage["extra_images"])
+		}
+
+		happy := map[string]any{"model": "happywan-prime-tj", "requestBody": map[string]any{
+			"prompt": "sunset", "resolution": "4k", "dynamic_range": "hdr", "seconds": -1,
+		}}
+		usage, err = plugin.CallUsage(t.Context(), "extractUsage", happy)
+		require.NoError(t, err)
+		assert.Equal(t, int64(45), usage["seconds"])
+		assert.Equal(t, "hdr", usage["dynamic_range"])
+		submit, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", happy)
+		require.NoError(t, err)
+		assert.Equal(t, usage["dynamic_range"], submit.(map[string]any)["body"].(map[string]any)["dynamic_range"])
+		for _, model := range []string{"happywan-prime-tj", "pixverse-v7", "muse-video-2-tj"} {
+			usage, err = plugin.CallUsage(t.Context(), "extractUsageOnComplete", map[string]any{"model": model}, map[string]any{"status": "SUCCESS"},
+				map[string]any{"usage": map[string]any{"input_video_duration": 6, "output_video_duration": 8, "duration": 14}})
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"seconds": int64(8), "reference_seconds": int64(6)}, usage, model)
+		}
+	})
+
+	t.Run("kemei-video covers frames, draft, smart duration, settlement, and artifacts", func(t *testing.T) {
+		plugin := loadSupplierPlugin(t, "kemei-video")
+		assert.Equal(t, "1.0.4", plugin.Meta.Version)
+		assert.Len(t, plugin.Meta.Models, 63)
 		assert.Subset(t, plugin.Meta.Models, []string{"MiniMax-H3", "MiniMax-H3-Max"})
 
 		for _, m := range plugin.Meta.Models {
@@ -1310,7 +1479,7 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 
 	t.Run("kemei-image covers 18 models, layer decomposition, payload counting, and MJ per-request billing", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "kemei-image")
-		assert.Equal(t, "1.0.2", plugin.Meta.Version)
+		assert.Equal(t, "1.0.3", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 18)
 
 		for _, m := range plugin.Meta.Models {
@@ -1340,6 +1509,47 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "https://token.xinhankr.com/api/v3/images/generations", submitRaw.(map[string]any)["url"])
 		assert.Equal(t, "auto", submitRaw.(map[string]any)["body"].(map[string]any)["size"])
+		assert.Equal(t, startURL, submitRaw.(map[string]any)["body"].(map[string]any)["image"])
+		ctx := map[string]any{"model": "doubao-seedream-5-5-261028", "requestBody": layerDec.Result["requestBody"]}
+		reserved, err := plugin.CallUsage(t.Context(), "extractUsage", ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "layer", reserved["mode"])
+		assert.Equal(t, int64(1), reserved["input_images"])
+		assert.Equal(t, int64(10), reserved["image_count_830"])
+		layers := map[string]any{"data": []any{
+			map[string]any{"url": startURL, "size": "3840x2160"},
+			map[string]any{"url": endURL, "size": "2048x2048"},
+			map[string]any{"url": startURL, "size": "1024x1024"},
+			map[string]any{"revised_prompt": "no payload", "size": "3840x2160"},
+		}}
+		settled, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", ctx, map[string]any{"status": "SUCCESS"}, layers)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{
+			"image_count": int64(3), "image_count_261": int64(1), "image_count_463": int64(1), "image_count_830": int64(1),
+		}, settled)
+
+		pro := map[string]any{"model": "doubao-seedream-5-0-pro-260628", "requestBody": map[string]any{
+			"image": startURL, "images": []any{endURL}, "size": "2048x2048", "resolution": "1k",
+		}}
+		usage, err := plugin.CallUsage(t.Context(), "extractUsage", pro)
+		require.NoError(t, err)
+		assert.Equal(t, "generate", usage["mode"])
+		assert.Equal(t, int64(1), usage["input_images"])
+		assert.Equal(t, int64(1), usage["image_count_3600"])
+		assert.Equal(t, int64(0), usage["image_count_261"])
+
+		qwen := map[string]any{"model": "qwen-image-3.0-pro", "requestBody": map[string]any{
+			"image": startURL, "size": "1600*1600", "resolution": "1k",
+		}}
+		usage, err = plugin.CallUsage(t.Context(), "extractUsage", qwen)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), usage["input_images"])
+		assert.Equal(t, "2k", usage["resolution"])
+		usage, err = plugin.CallUsage(t.Context(), "extractUsageOnComplete", qwen, map[string]any{"status": "SUCCESS"}, map[string]any{
+			"data": map[string]any{"url": endURL}, "usage": map[string]any{"output_image_type": "qima_output_1k", "output_image_count": 1},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "1k", usage["resolution"])
 
 		// max_images bound enforced (17 for 5.0 pro, 100 for 5.5).
 		_, err = plugin.CallProtocolDecode(t.Context(), 0, "openai_image", jsplugin.ProtocolRequestContext{
@@ -1403,36 +1613,111 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 	})
 
 	t.Run("kemei-audio covers 3 models, 4 modes, duration settlement, and artifacts", func(t *testing.T) {
+		const model = "doubao-seed-audio-1-5-261128"
+		const audio = "https://cdn.example/a.wav"
+		const video = "https://cdn.example/v.mp4"
 		plugin := loadSupplierPlugin(t, "kemei-audio")
-		assert.Equal(t, "1.0.2", plugin.Meta.Version)
+		assert.Equal(t, "1.1.0", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 3)
 
-		modeCases := []struct {
-			name string
-			body map[string]any
-			want string
-		}{
-			{"text", map[string]any{"model": "doubao-seed-audio-1-5-261128", "prompt": "rain"}, "text"},
-			{"separate", map[string]any{"model": "doubao-seed-audio-1-5-261128", "separate_audio": "https://cdn.example/a.wav"}, "separate"},
-			{"dubbing", map[string]any{"model": "doubao-seed-audio-1-5-261128", "dubbing_video": "https://cdn.example/v.mp4", "dubbing_config": map[string]any{"target_language": "en"}}, "dubbing"},
-			{"video_ref", map[string]any{"model": "doubao-seed-audio-1-5-261128", "prompt": "foley", "videos": []any{"https://cdn.example/v.mp4"}}, "video_ref"},
-		}
-		for _, mc := range modeCases {
-			u, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
-				"model": "doubao-seed-audio-1-5-261128", "upstreamModel": "doubao-seed-audio-1-5-261128", "requestBody": mc.body,
+		decode := func(body map[string]any) (map[string]any, error) {
+			decoded, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_audio", jsplugin.ProtocolRequestContext{
+				RouteRequestContext: jsplugin.RouteRequestContext{
+					Method: "POST", Path: "/v1/audio/generations", Body: map[string]any{"kind": "json", "value": body},
+				},
+				Protocol: "openai_audio", Operation: "generate", Model: model,
 			})
-			require.NoError(t, err, mc.name)
-			assert.Equal(t, mc.want, u["mode"], mc.name)
+			return decoded.Result, err
+		}
+		dubbing := map[string]any{"target_language": "en", "dialogue_enhancement": "low",
+			"glossaries": []any{map[string]any{"source": "毛利", "target": "Mouli"}}}
+		custom := map[string]any{"target_language": "pt-BR", "custom_subtitle": map[string]any{"format": "srt", "url": "tos://bucket/sub.srt"}}
+		speaker := map[string]any{"type": "audio_url", "role": "reference_audio", "audio_url": map[string]any{"url": "speaker://narrator"}}
+		for _, tc := range []struct {
+			name, mode string
+			fields     map[string]any
+			roles      []string
+		}{
+			{"text", "text", map[string]any{"mode": "generate", "prompt": "rain", "watermark": false, "format": "opus", "speed": 1.2, "sample_rate": 48000, "pitch_rate": 0}, []string{"text"}},
+			{"voice and video", "video_ref", map[string]any{"mode": "reference", "prompt": "read", "voice": "narrator", "reference_video": video}, []string{"text", "reference_audio", "reference_video"}},
+			{"separate", "separate", map[string]any{"mode": "separate_audio", "prompt": "split", "reference_audios": []any{audio}}, []string{"text", "separate_audio"}},
+			{"dub", "dubbing", map[string]any{"mode": "dub_video", "reference_videos": []any{video}, "dubbing_config": dubbing, "include": []any{"video_url", "subtitles_source.srt"}}, []string{"dubbing_video"}},
+			{"legacy separation", "separate", map[string]any{"prompt": "split", "separate_audio": audio}, []string{"text", "separate_audio"}},
+			{"legacy dubbing", "dubbing", map[string]any{"dubbing_video": video, "dubbing_config": custom}, []string{"dubbing_video"}},
+			{"legacy reference", "video_ref", map[string]any{"prompt": "foley", "videos": []any{video}}, []string{"text", "reference_video"}},
+			{"structured", "text", map[string]any{"content": []any{map[string]any{"type": "text", "text": "read"}, speaker}}, []string{"text", "reference_audio"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx, err := decode(tc.fields)
+				require.NoError(t, err)
+				ctx["baseUrl"] = plugin.Meta.BaseURL
+				desc, err := plugin.CallRequestDescriptor(t.Context(), "buildSubmitRequest", ctx)
+				require.NoError(t, err)
+				body := desc.Body.(map[string]any)
+				items := body["content"].([]any)
+				require.Len(t, items, len(tc.roles))
+				for i, role := range tc.roles {
+					item := items[i].(map[string]any)
+					if role == "text" {
+						assert.Equal(t, "text", item["type"])
+					} else {
+						assert.Equal(t, role, item["role"])
+					}
+				}
+				if tc.name == "text" {
+					assert.Equal(t, false, body["watermark"])
+					assert.Equal(t, "ogg_opus", body["output_format"])
+					assert.Equal(t, map[string]any{"speech_rate": 20.0, "sample_rate": 48000.0, "pitch_rate": 0.0}, body["audio_config"])
+				}
+				if tc.name == "voice and video" {
+					assert.Equal(t, speaker, items[1])
+				}
+				assert.Equal(t, tc.fields["include"], body["include"])
+				assert.Equal(t, tc.fields["dubbing_config"], body["dubbing_config"])
+				usage, err := plugin.CallUsage(t.Context(), "extractUsage", ctx)
+				require.NoError(t, err)
+				assert.Equal(t, map[string]any{"seconds": int64(10), "mode": tc.mode}, usage)
+			})
+		}
+		for _, invalid := range []map[string]any{
+			{"prompt": "foley", "mode": "separate", "videos": []any{video}},
+			{"separate_audio": audio, "dubbing_video": video},
+			{"prompt": "read", "mode": "reference"},
+			{"prompt": "read", "input": "duplicate"},
+			{"prompt": "split", "mode": "separate_audio", "reference_audios": []any{"speaker://narrator"}},
+			{"prompt": "read", "reference_images": []any{startURL}, "voice": "narrator"},
+			{"prompt": "read", "reference_video": map[string]any{}},
+			{"prompt": "read", "reference_videos": []any{video, video}},
+			{"prompt": "read", "reference_audios": []any{audio, audio, audio, audio, audio, audio}, "voice": "narrator"},
+			{"prompt": "read", "include": []any{"video_url"}},
+			{"prompt": "read", "format": "opus", "sample_rate": 44100},
+			{"prompt": "read", "seconds": 361},
+			{"prompt": "read", "audio_config": map[string]any{"pitch_rate": 13}},
+			{"separate_audio": audio},
+			{"separate_audio": audio, "prompt": "split", "speed": 1.1},
+			{"dubbing_video": video},
+			{"dubbing_video": video, "dubbing_config": dubbing, "prompt": "read"},
+			{"dubbing_video": video, "dubbing_config": map[string]any{"target_language": "en", "custom_subtitle": custom["custom_subtitle"], "glossaries": dubbing["glossaries"]}},
+			{"content": []any{map[string]any{"type": "video_url", "role": "separate_audio", "video_url": map[string]any{"url": video}}}},
+		} {
+			_, err := decode(invalid)
+			require.Error(t, err, "%v", invalid)
 		}
 
-		// Audio 1.5 duration_ms settlement and multi-track artifacts.
-		s15, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete",
-			map[string]any{"model": "doubao-seed-audio-1-5-261128"},
-			map[string]any{"status": "SUCCESS"},
-			map[string]any{"usage": map[string]any{"duration_ms": 4200}},
-		)
-		require.NoError(t, err)
-		assert.Equal(t, int64(5), s15["seconds"])
+		for _, tc := range []struct {
+			action string
+			ms     int
+			want   map[string]any
+		}{
+			{"generate_audio", 4200, map[string]any{"seconds": int64(5)}},
+			{"dub_video", 360001, map[string]any{}},
+			{"separate_audio", 2160000, map[string]any{"seconds": int64(2160)}},
+			{"separate_audio", 2160001, map[string]any{}},
+		} {
+			settled, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", map[string]any{"model": model, "action": tc.action}, map[string]any{"status": "SUCCESS"}, map[string]any{"usage": map[string]any{"duration_ms": tc.ms, "final_duration_ms": 1500}})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, settled)
+		}
 
 		a15Data := map[string]any{
 			"_model":        "doubao-seed-audio-1-5-261128",
@@ -1447,6 +1732,36 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 		require.Len(t, artifacts, 2)
 		assert.Equal(t, "audio-0", artifacts[0].Key)
 		assert.Equal(t, "audio-1", artifacts[1].Key)
+
+		content := map[string]any{
+			"audios":           []any{map[string]any{"b64_json": "QUJD"}, map[string]any{"url": audio, "type": "composite", "description": "BGM and effects"}},
+			"video_url":        video,
+			"subtitles":        []any{map[string]any{"format": "srt", "url": "https://cdn.example/en.srt"}},
+			"subtitles_source": []any{map[string]any{"format": "jsonl", "url": "https://cdn.example/zh.jsonl"}},
+		}
+		parsed, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", map[string]any{"model": model, "publicTaskId": "test"}, map[string]any{"body": map[string]any{"content": content}})
+		require.NoError(t, err)
+		task := map[string]any{"status": "SUCCESS", "data": parsed.(map[string]any)["taskData"]}
+		raw, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_audio", "render"}, map[string]any{}, task)
+		require.NoError(t, err)
+		result := raw.(map[string]any)
+		assert.Equal(t, video, result["video_url"])
+		assert.Equal(t, content["subtitles_source"], result["subtitles_source"])
+		assert.Equal(t, content["subtitles"], result["subtitles"])
+		assert.Equal(t, map[string]any{"url": audio, "type": "composite", "description": "BGM and effects", "format": "wav"}, result["data"].([]any)[1])
+		artifacts, err = plugin.CallListArtifacts(t.Context(), task)
+		require.NoError(t, err)
+		urls := map[string]string{"audio-1": audio, "video": video, "subtitles-0": "https://cdn.example/en.srt", "subtitles_source-0": "https://cdn.example/zh.jsonl"}
+		require.Len(t, artifacts, len(urls))
+		for _, artifact := range artifacts {
+			desc, err := plugin.CallRequestDescriptor(t.Context(), "buildContentRequest", map[string]any{
+				"data": task["data"], "artifactKey": artifact.Key, "clientRequest": map[string]any{"method": "HEAD"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, urls[artifact.Key], desc.URL)
+			assert.True(t, desc.Credentialless)
+			assert.Equal(t, "HEAD", desc.Method)
+		}
 
 		// Audio 1.0 original_duration settlement and base64 fallback.
 		s10, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete",

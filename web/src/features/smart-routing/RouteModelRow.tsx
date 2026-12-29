@@ -22,7 +22,6 @@ import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
-import { AutoGroupOrderEditor } from '@/features/keys/components/auto-group-order-editor'
 import type {
   RouteMetricsIndex,
   RouteMetricsState,
@@ -33,17 +32,14 @@ import {
   RouteGroupList,
 } from '@/features/pricing/components/route-group-list'
 import { getLobeIcon } from '@/lib/lobe-icon'
-import { memberGroupLabel } from '@/lib/member-group'
 import { cn } from '@/lib/utils'
 
 import type { RoutingModel } from './routing-catalog'
 
 export interface ModelRouteSettings {
-  rules: ReadonlyMap<string, string[]>
-  changeRule: (name: string, groups: string[]) => void
+  resetRule: (name: string) => void
   dynamic: boolean
   strategyLabel: string
-  maxCount: number
   priceRate: number
   usdExchangeRate: number
   metrics?: RouteMetricsIndex
@@ -54,18 +50,14 @@ interface RouteModelRowProps extends ModelRouteSettings {
   model: RoutingModel
   open: boolean
   onToggle: () => void
-  editing: boolean
-  onEdit: () => void
 }
 
 export function RouteModelRow(props: RouteModelRowProps) {
   const { t } = useTranslation()
-  const { model, open, dynamic, metrics, metricState, rules, changeRule } =
-    props
+  const { model, open, dynamic, metrics, metricState, resetRule } = props
   const {
     model_name: name,
     groups,
-    routes,
     routeCount,
     health,
     override,
@@ -76,26 +68,21 @@ export function RouteModelRow(props: RouteModelRowProps) {
   useLayoutEffect(() => {
     if (open) item.current?.scrollIntoView({ block: 'nearest' })
   }, [open])
-  const ordered = !!override || !dynamic
-  const description = override
-    ? groups.map((g) => memberGroupLabel(g.group, t)).join(' → ')
-    : ''
   const vendor =
     model.providerName === 'Other' ? t('Other') : model.providerName
   const customized = !!override || aliases.length > 0
   let explanation: string
   if (!routeCount) {
     explanation = t('No available routes')
+  } else if (override) {
+    explanation = t(
+      'This model has a custom rule. Reset it to use the key’s strategy.'
+    )
   } else if (routeCount === 1) {
     explanation = t('Only one route matches the current rules.')
   } else if (!dynamic) {
     explanation = t(
       'Fixed order uses the first compatible route. Choose a dynamic strategy for automatic selection.'
-    )
-  } else if (ordered) {
-    explanation = t(
-      'Your group order comes first. Within each group, {{strategy}} selects a compatible ID.',
-      { strategy: props.strategyLabel }
     )
   } else {
     explanation = t(
@@ -151,14 +138,11 @@ export function RouteModelRow(props: RouteModelRowProps) {
             {customized && (
               <ListOrdered className='size-3.5' aria-hidden='true' />
             )}
-            {override ? t('Group priority') : props.strategyLabel}
+            {override ? t('Custom rule') : props.strategyLabel}
           </span>
-          {(override || !routeCount) && (
-            <span
-              className='text-muted-foreground block min-w-0 truncate font-normal @min-[36rem]/catalog:mt-0.5'
-              title={description}
-            >
-              {description || t('No available routes')}
+          {!routeCount && (
+            <span className='text-muted-foreground block min-w-0 truncate font-normal @min-[36rem]/catalog:mt-0.5'>
+              {t('No available routes')}
             </span>
           )}
         </span>
@@ -205,16 +189,14 @@ export function RouteModelRow(props: RouteModelRowProps) {
                   tooltip={t('Copy root model ID')}
                 />
               </div>
-              {(routes.length > 1 || override) && (
+              {override && (
                 <Button
                   variant='outline'
                   size='sm'
                   className='h-auto min-h-8 max-w-full whitespace-normal'
-                  aria-expanded={props.editing}
-                  onClick={props.onEdit}
+                  onClick={() => resetRule(name)}
                 >
-                  <ListOrdered aria-hidden='true' />
-                  {props.editing ? t('Done') : t('Advanced Settings')}
+                  {t('Reset')}
                 </Button>
               )}
             </div>
@@ -234,32 +216,16 @@ export function RouteModelRow(props: RouteModelRowProps) {
                 key={alias.model_name}
               >
                 <code className='wrap-anywhere'>{alias.model_name}</code>
-                <span className='wrap-anywhere'>
-                  {rules
-                    .get(alias.model_name)
-                    ?.map((g) => memberGroupLabel(g, t))
-                    .join(' → ')}
-                </span>
+                <span className='wrap-anywhere'>{t('Custom rule')}</span>
                 <Button
                   size='xs'
                   variant='outline'
-                  onClick={() => changeRule(alias.model_name, [])}
+                  onClick={() => resetRule(alias.model_name)}
                 >
                   {t('Reset')}
                 </Button>
               </div>
             ))}
-            {props.editing && (routes.length > 1 || override) && (
-              <AutoGroupOrderEditor
-                className='bg-background rounded-xl border p-3'
-                options={routes}
-                globalOptions={routes}
-                mode={override ? 'custom' : 'inherit'}
-                value={override ?? []}
-                maxCount={props.maxCount}
-                onChange={(v) => changeRule(name, v.groups)}
-              />
-            )}
           </div>
           {routeCount > 0 && (
             <RouteGroupList
@@ -271,8 +237,6 @@ export function RouteModelRow(props: RouteModelRowProps) {
               }}
               metrics={metrics}
               metricState={metricState}
-              ordered={ordered}
-              showGroups={props.editing}
             />
           )}
         </div>

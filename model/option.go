@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -251,6 +253,13 @@ func validateOptionValue(key string, value string) error {
 		return err
 	}
 	switch key {
+	case operation_setting.XunHuPayDisplayNameOptionKey:
+		if utf8.RuneCountInString(value) > 32 {
+			return common.NewMessage("Use up to 32 characters for the payment display name.")
+		}
+		if strings.IndexFunc(value, unicode.IsControl) >= 0 {
+			return common.NewMessage("Invalid parameters")
+		}
 	case "payment_setting.xunhupay_gateway":
 		if !operation_setting.ValidXunHuPayGateway(value) {
 			return common.NewMessage("Invalid parameters")

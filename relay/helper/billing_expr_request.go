@@ -1,7 +1,9 @@
 package helper
 
 import (
+	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -59,6 +61,7 @@ func ResolveImageBillingRequestInput(c *gin.Context, info *relaycommon.RelayInfo
 	}
 	count, err := request.ImageCount(false)
 	if err != nil {
+		info.PerformanceBusinessRejection = true
 		return input, err
 	}
 	body := map[string]any{"model": request.Model, "n": count, "size": request.Size, "quality": request.Quality}
@@ -75,6 +78,28 @@ func ResolveImageBillingRequestInput(c *gin.Context, info *relaycommon.RelayInfo
 	if request.BillingParameters != nil {
 		body["parameters"] = request.BillingParameters
 	}
+	// Prompt Hubs charges references once per submission, independently of
+	// the number of images returned. Never accept a count from the caller.
+	switch request.Model {
+	case "seedream-5.5-官转", "seedream-5.0-pro-官转", "grok-imagine-image-2.0-稳定":
+		limit := 14
+		if request.Model == "grok-imagine-image-2.0-稳定" {
+			limit = 5
+		} else if imagePixelSize.MatchString(request.Size) {
+			// Explicit pixel dimensions override the Seedream resolution hint.
+			delete(body, "resolution")
+		}
+		references, err := imageReferenceCount(c, request)
+		if err != nil {
+			info.PerformanceBusinessRejection = true
+			return input, err
+		}
+		if references > limit {
+			info.PerformanceBusinessRejection = true
+			return input, fmt.Errorf("at most %d reference images are allowed", limit)
+		}
+		body["reference_image_count"] = references
+	}
 	encoded, err := common.Marshal(body)
 	if err != nil {
 		return input, err
@@ -82,6 +107,66 @@ func ResolveImageBillingRequestInput(c *gin.Context, info *relaycommon.RelayInfo
 	input.Body = encoded
 	input.ImageCount = &count
 	return input, nil
+}
+
+var (
+	imagePixelSize      = regexp.MustCompile(`^[0-9]+x[0-9]+$`)
+	imageReferenceField = regexp.MustCompile(`^images?(\[[0-9]*\])?$`)
+)
+
+func imageReferenceCount(c *gin.Context, request *dto.ImageRequest) (int, error) {
+	count := 0
+	fields := [][]byte{request.Image, request.Images}
+	if c != nil && c.Request != nil && c.Request.MultipartForm != nil {
+		// The parsed DTO already mirrors the first form value. Count from
+		// the original form only, including repeated fields but excluding masks.
+		fields = nil
+		for key, files := range c.Request.MultipartForm.File {
+			if imageReferenceField.MatchString(key) {
+				count += len(files)
+			}
+		}
+		for key, values := range c.Request.MultipartForm.Value {
+			if !imageReferenceField.MatchString(key) {
+				continue
+			}
+			for _, value := range values {
+				value = strings.TrimSpace(value)
+				if strings.HasPrefix(value, "[") || strings.HasPrefix(value, "{") {
+					fields = append(fields, []byte(value))
+				} else if value != "" {
+					count++
+				}
+			}
+		}
+	}
+	for _, raw := range fields {
+		if len(raw) == 0 {
+			continue
+		}
+		var value any
+		if err := common.UnmarshalNoCopy(raw, &value); err != nil {
+			return 0, fmt.Errorf("invalid image references: %w", err)
+		}
+		if value == nil {
+			continue
+		}
+		references, ok := value.([]any)
+		if !ok {
+			references = []any{value}
+		}
+		for _, reference := range references {
+			if object, ok := reference.(map[string]any); ok {
+				reference = object["url"]
+			}
+			address, ok := reference.(string)
+			if !ok || strings.TrimSpace(address) == "" {
+				return 0, fmt.Errorf("invalid reference image address")
+			}
+			count++
+		}
+	}
+	return count, nil
 }
 
 func BuildBillingExprRequestInputFromRequest(request dto.Request, headers map[string]string) (billingexpr.RequestInput, error) {

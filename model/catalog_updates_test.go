@@ -74,3 +74,26 @@ func TestCatalogPriceChangesAndAudience(t *testing.T) {
 	require.Len(t, history.Changes, 2)
 	assert.NotEqual(t, change.ID, history.Changes[0].ID)
 }
+
+func TestCatalogRoutePriceVisibility(t *testing.T) {
+	before := Pricing{
+		ModelName: "shared", EnableGroup: []string{"default", "internal"},
+		ChannelRoutes: []PricingChannelRoute{
+			{ChannelID: 1, Group: "default", PluginKey: "public"},
+			{ChannelID: 2, Group: "internal", PluginKey: "private", BillingExpr: "1"},
+		},
+		BillingPluginVariants: []PricingPluginVariant{{PluginKey: "public"}, {PluginKey: "private"}},
+	}
+	after := before
+	after.ChannelRoutes = append([]PricingChannelRoute(nil), before.ChannelRoutes...)
+	after.ChannelRoutes[1].BillingExpr = "2"
+	change := CatalogChange{Before: &before, After: &after, PriceChanged: true}
+	guest, changed := change.ForGroups(map[string]string{"default": ""})
+	assert.False(t, changed)
+	assert.Equal(t, before.ChannelRoutes[:1], guest.After.ChannelRoutes)
+	assert.Equal(t, before.BillingPluginVariants[:1], guest.After.BillingPluginVariants)
+	member, changed := change.ForGroups(map[string]string{"default": "", "internal": ""})
+	require.True(t, changed)
+	assert.Len(t, member.After.ChannelRoutes, 2)
+	assert.Len(t, member.After.BillingPluginVariants, 2)
+}

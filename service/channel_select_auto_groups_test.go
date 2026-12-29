@@ -10,8 +10,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
-	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -34,7 +34,7 @@ func setupChannelSelectAutoGroupsTest(t *testing.T) *gorm.DB {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}))
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.Model{}, &model.Vendor{}))
 	model.DB = db
 	common.MemoryCacheEnabled = true
 	common.RetryTimes = 0
@@ -171,15 +171,15 @@ func TestModelRulePrioritizesGroupsAndSchedulesCompatibleIDsWithinEach(t *testin
 		{"all", true, "root", []string{"B"}},
 		{"", false, "root", []string{"B"}},
 	} {
-		routes := []familyRoute{
-			{name: "root", group: "B", cost: 8, stats: &perfmetrics.GroupResult{SuccessRate: 50, AvgLatencyMs: 300}},
-			{name: "alternate", group: "B", cost: 2, stats: &perfmetrics.GroupResult{SuccessRate: 90, AvgLatencyMs: 150}},
-			{name: "cheapest", group: "C", cost: 1, stats: &perfmetrics.GroupResult{SuccessRate: 100, AvgLatencyMs: 50}},
-			{name: "alternate", group: "C", cost: 2},
+		routes := []channelRoute{
+			{name: "root", group: "B", cost: 8, channel: &model.Channel{}, stats: ChannelRoutingStats{Requests: 2, SuccessRate: 50, AvgLatencyMs: 300}},
+			{name: "alternate", group: "B", cost: 2, channel: &model.Channel{}, stats: ChannelRoutingStats{Requests: 2, SuccessRate: 90, AvgLatencyMs: 150}},
+			{name: "cheapest", group: "C", cost: 1, channel: &model.Channel{}, stats: ChannelRoutingStats{Requests: 2, SuccessRate: 100, AvgLatencyMs: 50}},
+			{name: "alternate", group: "C", channel: &model.Channel{}, cost: 2},
 		}
-		name, groups := chooseFamilyRoute(routes, tc.strategy, tc.ordered)
+		name, selection := chooseFamilyRoute(routes, tc.strategy, tc.ordered)
 		assert.Equal(t, tc.name, name, tc.strategy)
-		assert.Equal(t, tc.retries, groups, tc.strategy)
+		assert.Equal(t, tc.retries, selection.groups, tc.strategy)
 	}
 }
 
@@ -257,6 +257,55 @@ func TestIntraGroupChannelSmartRoutingAndRetryExclusion(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Equal(t, "default", group)
+}
+
+func TestSmartRoutingComparesTariffsWithinGroup(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(k, v string) error { saved[k] = v; return nil }))
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
+		model.InvalidatePricingCache()
+		ResetChannelRoutingMetrics()
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":         `{"shared-tariff":"tiered_expr"}`,
+		"billing_setting.billing_expr":         `{"shared-tariff":"tier(\"main\", p * 2 + c * 2)"}`,
+		"billing_setting.channel_billing_expr": `{"5402":{"shared-tariff":"tier(\"alternate\", p * 0.5 + c * 0.5)"}}`,
+	}))
+	const name = "shared-tariff"
+	createChannelSelectAutoGroupsChannel(t, db, 5401, "default", name)
+	createChannelSelectAutoGroupsChannel(t, db, 5402, "default", name)
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 5401).Update("priority", 100).Error)
+	model.InitChannelCache()
+	ResetChannelRoutingMetrics()
+	RecordChannelRoutingOutcome(name, 5401, true, 100, 10, true)
+	RecordChannelRoutingOutcome(name, 5402, true, 1000, 100, true)
+	RecordChannelRoutingOutcome(name, 5402, false, 1000, 0, false)
+	common.RetryTimes = 2
+	for _, tc := range []struct {
+		strategy string
+		first    int
+	}{
+		{"cost", 5402}, {"balanced", 5402}, {"speed", 5401}, {"stability", 5401}, {"all", 5401},
+	} {
+		t.Run(tc.strategy, func(t *testing.T) {
+			ctx := newRequestAutoGroupsContext()
+			common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+			common.SetContextKey(ctx, constant.ContextKeyTokenRouting, model.TokenRouting{Strategy: tc.strategy})
+			param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: name}
+			first, _, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.NotNil(t, first)
+			assert.Equal(t, tc.first, first.Id)
+			AppendUsedChannel(ctx, first.Id)
+			param.IncreaseRetry()
+			second, _, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.NotNil(t, second)
+			assert.NotEqual(t, first.Id, second.Id)
+		})
+	}
 }
 
 func TestSmartRoutingUsesWeeklyModelMetrics(t *testing.T) {

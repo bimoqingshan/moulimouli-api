@@ -28,7 +28,7 @@ func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
 	// 获取支付方式
-	_, enableXunHuPay := xunHuPayConfig()
+	xunHuPay, enableXunHuPay := xunHuPayConfig()
 	payMethods := make([]map[string]string, 0, len(operation_setting.PayMethods)+4)
 	if complianceConfirmed {
 		for _, method := range operation_setting.PayMethods {
@@ -43,7 +43,11 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 	if enableXunHuPay {
-		payMethods = append(payMethods, map[string]string{"type": model.PaymentMethodXunHuPay, "name": "XunHuPay", "min_topup": strconv.Itoa(operation_setting.MinTopUp)})
+		payMethods = append(payMethods, map[string]string{
+			"type":      model.PaymentMethodXunHuPay,
+			"name":      xunHuPay.displayName,
+			"min_topup": strconv.Itoa(operation_setting.MinTopUp),
+		})
 	}
 
 	// 如果启用了 Stripe 支付，添加到支付方法列表

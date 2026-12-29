@@ -105,6 +105,7 @@ type RelayInfo struct {
 	// separate from OriginModelName and UpstreamModelName so virtual pricing
 	// aliases never participate in channel selection or upstream routing.
 	BillingModelName string
+	BillingChannelID int
 
 	RequestURLPath     string
 	RequestHeaders     map[string]string

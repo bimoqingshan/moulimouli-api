@@ -19,7 +19,7 @@ function volumeWeighted(samples: RouteDay[]): RouteDay | undefined {
     : undefined
 }
 
-// Each line is a concrete model ID in one group. Rates must be combined
+// Each line is one model, group and channel. Rates must be combined
 // before rounding. Throughput and TTFT use other denominators, so they
 // are displayed for a single measured line only.
 export function summarizeRoutes(
@@ -45,12 +45,11 @@ export function summarizeRoutes(
 }
 
 export function indexRouteMetrics(data: RouteMetricsData['data']) {
-  const byModel = new Map<string, Map<string, RouteSummary>>()
+  const byModel = new Map<string, RouteSummary[]>()
   for (const route of data.routes) {
-    const groups =
-      byModel.get(route.model_name) ?? new Map<string, RouteSummary>()
-    groups.set(route.group, route)
-    byModel.set(route.model_name, groups)
+    const routes = byModel.get(route.model_name) ?? []
+    routes.push(route)
+    byModel.set(route.model_name, routes)
   }
   const today = volumeWeighted(data.routes.flatMap((r) => r.days.at(-1) ?? []))
   return {
@@ -64,6 +63,57 @@ export function indexRouteMetrics(data: RouteMetricsData['data']) {
 
 export type RouteMetricsIndex = ReturnType<typeof indexRouteMetrics>
 
+type RouteIdentity = { model_name: string; channel_id?: number }
+
+export function lineHealth(
+  metrics: RouteMetricsIndex | undefined,
+  group: string,
+  line: RouteIdentity
+) {
+  const samples = metrics?.byModel.get(line.model_name)
+  if (!samples) return
+  if (line.channel_id !== undefined) {
+    return samples.find(
+      (sample) =>
+        sample.group === group && sample.channel_id === line.channel_id
+    )
+  }
+  return summarizeRoutes(
+    line.model_name,
+    samples.filter((sample) => sample.group === group)
+  )
+}
+
+// Historical rows have no channel. Count them once in group totals, never
+// as measurements of a specific channel.
+export function groupSamples(
+  metrics: RouteMetricsIndex | undefined,
+  group: string,
+  lines: RouteIdentity[]
+): RouteSummary[] {
+  if (!metrics) return []
+  const channels = new Map<string, Set<number | undefined>>()
+  for (const line of lines) {
+    const ids = channels.get(line.model_name) ?? new Set<number | undefined>()
+    ids.add(line.channel_id)
+    channels.set(line.model_name, ids)
+  }
+  const samples: RouteSummary[] = []
+  for (const [name, ids] of channels) {
+    for (const sample of metrics.byModel.get(name) ?? []) {
+      if (sample.group !== group) continue
+      if (
+        !sample.channel_id ||
+        ids.has(undefined) ||
+        ids.has(sample.channel_id)
+      ) {
+        samples.push(sample)
+      }
+    }
+  }
+  return samples
+}
+
 export function modelHealth(
   metrics: RouteMetricsIndex | undefined,
   name: string,
@@ -76,7 +126,7 @@ export function modelHealth(
   for (const member of members) {
     const samples = metrics.byModel.get(member.model_name)
     if (!samples) continue
-    for (const route of samples.values()) {
+    for (const route of samples) {
       if (group && group !== route.group) continue
       if (
         route.group === 'auto' ||

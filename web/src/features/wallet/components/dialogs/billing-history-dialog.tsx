@@ -53,6 +53,7 @@ import {
 } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 
+import { PAYMENT_TYPES } from '../../constants'
 import { useBillingHistory } from '../../hooks/use-billing-history'
 import {
   getStatusConfig,
@@ -63,11 +64,13 @@ import {
 interface BillingHistoryDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  xunHuPayName?: string
 }
 
 export function BillingHistoryDialog({
   open,
   onOpenChange,
+  xunHuPayName,
 }: BillingHistoryDialogProps) {
   const { t } = useTranslation()
   const { currency } = useSystemConfig()
@@ -318,7 +321,10 @@ export function BillingHistoryDialog({
                             {t('Payment Method')}
                           </dt>
                           <dd className='text-sm font-medium'>
-                            {getPaymentMethodName(record.payment_method, t)}
+                            {record.payment_method === PAYMENT_TYPES.XUNHUPAY &&
+                            xunHuPayName
+                              ? xunHuPayName
+                              : getPaymentMethodName(record.payment_method, t)}
                           </dd>
                         </div>
                         <div className='min-w-0 space-y-1 wrap-anywhere'>

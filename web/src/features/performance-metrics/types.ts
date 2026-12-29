@@ -70,6 +70,7 @@ export type PerfModelSummary = {
 export type RouteDay = { request_count: number; success_rate: number }
 export type RouteSummary = PerfModelSummary & {
   group: string
+  channel_id?: number
   request_count: number
   days: Array<RouteDay | null>
 }

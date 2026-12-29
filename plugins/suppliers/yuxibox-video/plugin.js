@@ -95,6 +95,10 @@ const MINIMAX_H3_USAGE_SCHEMA = {
 };
 
 const REF_SECONDS_USAGE_SCHEMA = {
+  reference_duration_source: {
+    enum: ["reserved", "reported", "declared"],
+    description: { en: "Reference duration source", zh: "参考时长来源" },
+  },
   seconds: {
     type: "number",
     unit: "second",
@@ -183,7 +187,7 @@ export const meta = {
     en: "YuxiBox video generation via unified Video API",
     zh: "YuxiBox 视频生成统一协议适配",
   },
-  version: "2.0.1",
+  version: "2.0.2",
   author: { name: "MouliMouli" },
   baseUrl: "https://yuxibox.xyz",
   models: ALL_VIDEO_MODELS,
@@ -286,27 +290,31 @@ function normalizeSeconds(req, model) {
   return Math.round(num);
 }
 
-function normalizeReferenceSeconds(req) {
+// Only these listings explicitly bound the combined reference duration.
+const REFERENCE_SECONDS_MAX = {
+  happywan: 45,
+  "happywan-prime": 45,
+  "seedance2.6-flash-s-w": 30,
+};
+
+function normalizeReferenceSeconds(req, model) {
+  if (!collectMedia(req).videos.length) return 0;
   const metadata = req.metadata && typeof req.metadata === "object" && !Array.isArray(req.metadata) ? req.metadata : {};
   const raw = req.reference_seconds !== undefined ? req.reference_seconds : metadata.reference_seconds;
-  if (raw !== undefined && raw !== null && raw !== "") {
-    const num = Number(raw);
-    if (!Number.isFinite(num) || num < 0 || num > 3600) {
-      throw new Error("reference_seconds must be between 0 and 3600");
-    }
-    return Math.round(num);
-  }
-  let sum = 0;
-  if (Array.isArray(req.videos)) {
+  let sum = Number(raw);
+  if (raw === undefined || raw === null || raw === "") {
+    sum = 0;
     for (const entry of req.videos) {
-      if (entry && typeof entry === "object" && entry.duration !== undefined && entry.duration !== null && entry.duration !== "") {
-        const d = Number(entry.duration);
-        if (Number.isFinite(d) && d > 0) sum += d;
-      }
+      const duration = Number(entry && entry.duration);
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error("reference_seconds is required for reference videos");
+      sum += duration;
     }
   }
-  if (sum <= 0) return 0;
-  return Math.min(3600, Math.round(sum));
+  const limit = REFERENCE_SECONDS_MAX[model] || 3600;
+  if (!Number.isFinite(sum) || sum <= 0 || sum > limit) {
+    throw new Error("reference_seconds must be positive and at most " + limit);
+  }
+  return sum;
 }
 
 function currentBeijingBillingPeriod() {
@@ -473,6 +481,11 @@ export function parseSubmitResponse(ctx, resp) {
   const body = resp && resp.body && typeof resp.body === "object" ? resp.body : {};
   const taskId = trimmed(body.id || body.task_id || body.taskId || (body.data && body.data.id));
   if (!taskId) throw new Error(errorMessage(body));
+  const model = currentModel(ctx);
+  if (isRefSeconds(model)) {
+    const referenceSeconds = normalizeReferenceSeconds(ctx.requestBody || {}, model);
+    if (referenceSeconds > 0) return { taskId: taskId, taskData: body, state: { referenceSeconds } };
+  }
   return { taskId: taskId, taskData: body };
 }
 
@@ -489,11 +502,15 @@ export function extractUsage(ctx) {
     };
   }
   if (isRefSeconds(model)) {
-    return {
+    const declared = normalizeReferenceSeconds(req, model);
+    const reserve = REFERENCE_SECONDS_MAX[model];
+    const usage = {
       seconds: normalizeSeconds(req, model),
-      reference_seconds: normalizeReferenceSeconds(req),
+      reference_seconds: declared ? reserve || declared : 0,
       resolution: resolution,
     };
+    if (declared) usage.reference_duration_source = reserve ? "reserved" : "declared";
+    return usage;
   }
   if (isRefVideoFlag(model)) {
     const collected = collectMedia(req);
@@ -582,10 +599,16 @@ export function extractUsageOnComplete(task, taskResult, body) {
   if (secondsRaw !== undefined && secondsRaw !== null && secondsRaw !== "" && Number.isFinite(seconds) && seconds > 0 && seconds <= 3600) {
     facts.seconds = Math.round(seconds);
   }
-  if (isRefSeconds(model) && body && body.reference_seconds !== undefined && body.reference_seconds !== null && body.reference_seconds !== "") {
-    const refSec = Number(body.reference_seconds);
-    if (Number.isFinite(refSec) && refSec >= 0 && refSec <= 3600) {
-      facts.reference_seconds = Math.round(refSec);
+  if (isRefSeconds(model)) {
+    const declared = task.state && task.state.referenceSeconds;
+    const raw = body && body.reference_seconds;
+    const refSec = Number(raw);
+    if (raw !== undefined && raw !== null && raw !== "" && Number.isFinite(refSec) && refSec >= 0 && refSec <= 3600) {
+      facts.reference_seconds = refSec;
+      facts.reference_duration_source = "reported";
+    } else if (declared) {
+      facts.reference_seconds = declared;
+      facts.reference_duration_source = "declared";
     }
   }
   return facts;
@@ -600,7 +623,7 @@ export const protocols = {
       const draftTaskId = validateDraftOptions(req);
       if (!trimmed(req.prompt) && !draftTaskId) throw new Error("prompt is required");
       normalizeSeconds(req, ctx.model);
-      if (req.reference_seconds !== undefined) normalizeReferenceSeconds(req);
+      if (isRefSeconds(ctx.model)) normalizeReferenceSeconds(req, ctx.model);
       const intent = {
         kind: "submit",
         model: ctx.model,

@@ -13,9 +13,14 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -140,6 +145,95 @@ func TestImageResolutionBilling(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tc.cost, cost, tc.resolution)
 	}
+}
+
+func TestImageReferenceBillingReservesAndSettlesInputsOnce(t *testing.T) {
+	const model = "seedream-5.0-pro-官转"
+	const expr = `(param("resolution") == nil && param("size") == "2048x2048") ? tier("2k", (image_count * 0.20 + max(0, (param("reference_image_count") ?? 0.0) - 1) * 0.01) * 1000000) : tier("base", (image_count * 0.10 + max(0, (param("reference_image_count") ?? 0.0) - 1) * 0.01) * 1000000)`
+	require.NoError(t, billing_setting.SmokeTestExpr(expr))
+	previous := config.GlobalConfig.ExportAllConfigs()
+	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(previous)) })
+	expressions, err := common.Marshal(map[string]string{model: expr})
+	require.NoError(t, err)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":         `{"seedream-5.0-pro-官转":"tiered_expr"}`,
+		"billing_setting.billing_expr":         string(expressions),
+		"group_ratio_setting.group_ratio":      `{"default":1}`,
+		"quota_setting.pre_consume_multiplier": "1",
+	}))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	body := `{"model":"seedream-5.0-pro-官转","prompt":"edit","size":"2048x2048","resolution":"1K","images":["https://example.com/1","https://example.com/2","https://example.com/3"],"n":2,"reference_image_count":0}`
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	request, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
+	require.NoError(t, err)
+	info := &relaycommon.RelayInfo{OriginModelName: model, UserGroup: "default", UsingGroup: "default", Request: request}
+	price, err := ModelPriceHelper(c, info, 0, request.GetTokenCountMeta())
+	require.NoError(t, err)
+	require.Equal(t, 210000, price.QuotaToPreConsume)
+	require.NotNil(t, info.BillingRequestInput)
+	assert.NotContains(t, string(info.BillingRequestInput.Body), "example.com")
+	info.Billing = &priceTestReservation{held: price.QuotaToPreConsume}
+	require.Nil(t, service.PrepareImageBillingForRequest(c, info, 3))
+	assert.Equal(t, 310000, info.FinalPreConsumedQuota)
+	info.UpdateImageCount(1)
+	ok, quota, result := service.TryTieredSettle(info, billingexpr.TokenParams{})
+	require.True(t, ok)
+	require.NotNil(t, result)
+	assert.Equal(t, 110000, quota)
+}
+
+func TestImageReferenceBillingRequestFormats(t *testing.T) {
+	for _, tc := range []struct {
+		body       string
+		references int
+	}{
+		{`{"model":"seedream-5.5-官转","image":"data:image/png;base64,AQ=="}`, 1},
+		{`{"model":"seedream-5.5-官转","reference_image_count":5}`, 0},
+		{`{"model":"grok-imagine-image-2.0-稳定","image":{"url":"https://example.com/a"}}`, 1},
+		{`{"model":"grok-imagine-image-2.0-稳定","image":[{"url":"https://example.com/a"},"https://example.com/b"]}`, 2},
+		{`{"model":"grok-imagine-image-2.0-稳定","images":["a","b","c","d","e","f"]}`, -1},
+		{`{"model":"seedream-5.5-官转","images":[{"url":" "}]}`, -1},
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewBufferString(tc.body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		request, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesEdits)
+		require.NoError(t, err)
+		info := &relaycommon.RelayInfo{Request: request}
+		input, err := ResolveImageBillingRequestInput(c, info, billingexpr.RequestInput{})
+		if tc.references < 0 {
+			require.Error(t, err)
+			apiErr := types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest))
+			assert.Equal(t, perfmetrics.OutcomeIgnored, perfmetrics.ClassifyRelayOutcome(t.Context(), info, apiErr))
+			continue
+		}
+		require.NoError(t, err)
+		assert.Equal(t, perfmetrics.OutcomeSuccess, perfmetrics.ClassifyRelayOutcome(t.Context(), info, nil))
+		assert.Contains(t, string(input.Body), fmt.Sprintf(`"reference_image_count":%d`, tc.references))
+		assert.NotContains(t, string(input.Body), "base64")
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	require.NoError(t, writer.WriteField("model", "seedream-5.5-官转"))
+	require.NoError(t, writer.WriteField("image", "https://example.com/a"))
+	require.NoError(t, writer.WriteField("images", `["https://example.com/b","https://example.com/c"]`))
+	for _, field := range []string{"image[]", "image[]", "mask"} {
+		file, err := writer.CreateFormFile(field, "input.png")
+		require.NoError(t, err)
+		_, err = file.Write([]byte("image"))
+		require.NoError(t, err)
+	}
+	require.NoError(t, writer.Close())
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", &body)
+	c.Request.Header.Set("Content-Type", writer.FormDataContentType())
+	request, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesEdits)
+	require.NoError(t, err)
+	input, err := ResolveImageBillingRequestInput(c, &relaycommon.RelayInfo{Request: request}, billingexpr.RequestInput{})
+	require.NoError(t, err)
+	assert.Contains(t, string(input.Body), `"reference_image_count":5`)
+	assert.NotContains(t, string(input.Body), "example.com")
 }
 
 // Provider `parameters.n` is still bounded at ingress so a malformed multiplier

@@ -97,6 +97,8 @@ it('expands one model into multiple routes and collapses them from the keyboard'
   expect(row.getAttribute('aria-expanded')).toBe('true')
   const pool = screen.getByRole('region', { name: 'Candidate routes' })
   expect(within(pool).getAllByRole('listitem')).toHaveLength(2)
+  expect(within(pool).getAllByText('alpha')).toHaveLength(2)
+  expect(within(pool).queryAllByText('Root model')).toHaveLength(0)
   expect(screen.queryByText('vip')).toBeNull()
   expect(screen.getByText('Lowest route price')).toBeVisible()
   for (const action of within(pool).getAllByRole('button', {
@@ -106,7 +108,10 @@ it('expands one model into multiple routes and collapses them from the keyboard'
   }
   expect(screen.queryByRole('button', { name: 'View by group' })).toBeNull()
   expect(screen.queryByText('Automatic selection')).toBeNull()
-  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
+  expect(screen.getByRole('link', { name: 'Smart Routing' })).toHaveAttribute(
+    'href',
+    '/smart-routing?model=alpha'
+  )
   row.focus()
   await user.keyboard('{Enter}')
   expect(pool).not.toBeInTheDocument()
@@ -584,7 +589,11 @@ it('keeps same-group variants under the root with each original model ID', async
   await user.click(label)
   expect(screen.getByText('root-alt')).toBeVisible()
   expect(screen.queryByText('vip')).toBeNull()
-  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
+  expect(
+    screen
+      .getAllByRole('link', { name: 'Smart Routing' })
+      .map((link) => link.getAttribute('href'))
+  ).toEqual(['/smart-routing?model=root', '/smart-routing?model=root-fast'])
   expect(screen.getAllByText('root')).toHaveLength(3)
 })
 

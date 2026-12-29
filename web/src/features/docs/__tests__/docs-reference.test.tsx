@@ -337,6 +337,44 @@ describe('unified API reference groups', () => {
     }
   })
 
+  it('shows a valid JSON request for each audio generation mode', () => {
+    const audioDoc = readFileSync(resolve(referenceDir, 'audio.md'), 'utf8')
+    const requests = Array.from(
+      audioDoc.matchAll(/-d '(\{[^']+\})'/g),
+      ([, body]) => JSON.parse(body) as Record<string, unknown>
+    )
+
+    expect(requests).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          mode: 'generate',
+          prompt: expect.any(String),
+        }),
+        expect.objectContaining({
+          mode: 'reference',
+          prompt: expect.any(String),
+          reference_audios: [expect.any(String)],
+        }),
+        expect.objectContaining({
+          mode: 'separate_audio',
+          prompt: expect.any(String),
+          reference_audios: [expect.any(String)],
+        }),
+      ])
+    )
+    const dubbing = requests.find((body) => body.mode === 'dub_video')
+    expect(dubbing).toMatchObject({
+      reference_video: expect.any(String),
+      dubbing_config: { target_language: expect.any(String) },
+      include: expect.arrayContaining([
+        'video_url',
+        'subtitles.srt',
+        'subtitles_source.srt',
+      ]),
+    })
+    expect(dubbing).not.toHaveProperty('prompt')
+  })
+
   it('documents async task lifecycle endpoints for images and audio', () => {
     const quickStart = readFileSync(
       resolve(referenceDir, 'quick-start.md'),
@@ -360,6 +398,9 @@ describe('unified API reference groups', () => {
 
     expect(audioDoc).toContain('GET /v1/audio/{id}')
     expect(audioDoc).toContain('/v1/audio/$AUDIO_ID/content?index=0')
+    expect(audioDoc).toContain('/content?asset=video')
+    expect(audioDoc).toContain('/content?asset=subtitles&index=0')
+    expect(audioDoc).toContain('/content?asset=subtitles_source&index=0')
     expect(audioDoc).toContain('"object": "audio"')
   })
 })

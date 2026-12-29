@@ -1,7 +1,6 @@
 package service
 
 import (
-	"cmp"
 	"math"
 	"slices"
 
@@ -12,29 +11,83 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
-	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/gin-gonic/gin"
 )
 
-type familyRoute struct {
+type channelRoute struct {
 	name, group string
+	channel     *model.Channel
 	cost, score float64
-	stats       *perfmetrics.GroupResult
+	stats       ChannelRoutingStats
+}
+
+type familySelection struct {
+	groups    []string
+	channelID int
+}
+
+// A New API or legacy channel may implement a task endpoint for one model
+// and relay other requests normally. Match the accepted candidates in the
+// same order used for execution, including after a plugin retry.
+func taskQuoteProvider(c *gin.Context, channel *model.Channel, filters []dto.ChannelFilter) string {
+	for i := len(filters) - 1; i >= 0; i-- {
+		f := filters[i]
+		if f.Kind != dto.FilterTaskPluginIdentity && f.Kind != dto.FilterTaskPluginEndpoint {
+			continue
+		}
+		if f.TaskPluginRelayOnly || len(f.TaskPluginKeys) == 0 {
+			return ""
+		}
+		if channel.Type == constant.ChannelTypeTaskPlugin || channel.Type == constant.ChannelTypeNewAPI {
+			settings := channel.GetSetting()
+			for _, key := range f.TaskPluginKeys {
+				if settings.BindsTaskPlugin(key) {
+					return key
+				}
+			}
+			return ""
+		}
+		if !slices.Contains(f.TaskPluginChannelTypes, channel.Type) {
+			return ""
+		}
+		generation := jsplugin.DefaultRegistry.Generation()
+		if pinned, ok := c.Get(jsplugin.ContextKeyPinnedPlugin); ok {
+			generation = pinned.(jsplugin.PinnedPlugin).Generation
+		}
+		for _, key := range f.TaskPluginKeys {
+			if plugin, ok := generation.Get(key); ok && slices.Contains(plugin.Meta.ChannelTypes, channel.Type) {
+				return key
+			}
+		}
+		return ""
+	}
+	return ""
 }
 
 // A comparison quote only. Use the same reference workload for all suppliers:
 // 1K input + 1K output, one 1K image, or 5s of 720p video (108k tokens in
 // the suppliers' examples). The selected model retains its own billing path.
-func routeReferenceCost(p *model.Pricing, group string) (float64, error) {
-	expr := p.BillingExpr
-	key := p.RoutePlugins[group]
-	if key != "" {
-		expr = ""
-		for _, v := range p.BillingPluginVariants {
-			if v.PluginKey == key {
-				expr = v.BillingExpr
-				break
+func routeReferenceCost(p *model.Pricing, group string, channelID int, plugin string) (float64, error) {
+	i := slices.IndexFunc(p.ChannelRoutes, func(r model.PricingChannelRoute) bool {
+		return r.ChannelID == channelID && r.Group == group
+	})
+	if i < 0 {
+		return math.Inf(1), nil
+	}
+	route := p.ChannelRoutes[i]
+	expr := route.BillingExpr
+	if plugin != route.PluginKey {
+		expr = p.BillingExpr
+		if plugin != "" {
+			for _, variant := range p.BillingPluginVariants {
+				if variant.PluginKey == plugin {
+					expr = variant.BillingExpr
+					break
+				}
 			}
+		} else if override, ok := billing_setting.GetChannelBillingExpr(channelID, p.ModelName); ok {
+			expr = override
 		}
 	}
 	if expr == "" {
@@ -44,7 +97,7 @@ func routeReferenceCost(p *model.Pricing, group string) (float64, error) {
 		return math.Inf(1), nil
 	}
 	req := billingexpr.RequestInput{Body: []byte(`{"resolution":"1k"}`)}
-	if key != "" {
+	if plugin != "" {
 		resolution := "720p"
 		if slices.Contains(p.SupportedEndpointTypes, constant.EndpointTypeImageGeneration) {
 			resolution = "1k"
@@ -55,10 +108,31 @@ func routeReferenceCost(p *model.Pricing, group string) (float64, error) {
 		}
 	}
 	price, _, err := billingexpr.RunExprWithRequest(expr, billingexpr.TokenParams{P: 1000, C: 1000, Len: 1000}, req)
-	if key == "" {
+	if plugin == "" {
 		price /= 1e6
 	}
 	return price, err
+}
+
+func (r *channelRoute) measure(c *gin.Context, p *model.Pricing, strategy string, filters []dto.ChannelFilter) {
+	if strategy == "speed" || strategy == "stability" || strategy == "balanced" {
+		r.stats = GetChannelRoutingStats(r.name, r.channel.Id)
+	}
+	if strategy != "cost" && strategy != "balanced" {
+		return
+	}
+	r.cost = math.Inf(1)
+	if p == nil {
+		return
+	}
+	price, err := routeReferenceCost(p, r.group, r.channel.Id, taskQuoteProvider(c, r.channel, filters))
+	if err != nil {
+		logger.LogWarn(c, "Invalid routing quote for "+r.name+": "+err.Error())
+		return
+	}
+	if price >= 0 && !math.IsInf(price, 1) {
+		r.cost = price * GetUserGroupRatio(common.GetContextKeyString(c, constant.ContextKeyUserGroup), r.group)
+	}
 }
 
 // Resolve the concrete ID before endpoint ownership, validation and pricing.
@@ -75,127 +149,73 @@ func SelectFamilyRoute(c *gin.Context, root string, members []string) (string, e
 			available[pricing[i].ModelName] = &pricing[i]
 		}
 	}
-	var routes []familyRoute
-	weekly := make(map[string][]perfmetrics.GroupResult)
+	var routes []channelRoute
 	generation := jsplugin.DefaultRegistry.Generation()
-	filters := []dto.ChannelFilter{{Kind: dto.FilterRequestPath, RequestPath: common.NormalizeRelayPath(c.Request.URL.Path)}}
+	path := common.NormalizeRelayPath(c.Request.URL.Path)
+	filters := slices.Clone(GetChannelConstraints(c).Filters)
+	filters = append(filters, dto.ChannelFilter{Kind: dto.FilterRequestPath, RequestPath: path})
 	for _, group := range groups {
 		for _, name := range members {
 			p := available[name]
 			if p == nil || !slices.Contains(p.EnableGroup, group) || !slices.Contains(ModelRouteGroups(c, name, pool), group) {
 				continue
 			}
-			if plugin := p.RoutePlugins[group]; plugin != "" {
-				bindings := generation.LookupEndpointCandidates(c.Request.Method, c.Request.URL.Path, name)
-				if !slices.ContainsFunc(bindings, func(b jsplugin.ProtocolBinding) bool { return b.Plugin.Meta.Key == plugin }) {
-					continue
+			endpointFilter := dto.ChannelFilter{Kind: dto.FilterTaskPluginIdentity, RequestPath: path}
+			if generation != nil {
+				if endpoint, ok := LookupTaskPluginEndpoint(generation, c.Request.Method, path, name); ok {
+					endpointFilter = TaskPluginEndpointFilter(endpoint, path)
 				}
 			}
-			channels, err := model.GetSatisfiedChannelCandidates(group, name, filters)
+			eligible := append(filters, endpointFilter)
+			channels, err := model.GetSatisfiedChannelCandidates(group, name, eligible)
 			if err != nil {
 				return "", err
 			}
-			if len(channels) == 0 {
-				continue
+			for _, channel := range channels {
+				r := channelRoute{name: name, group: group, channel: channel}
+				r.measure(c, p, strategy, eligible)
+				routes = append(routes, r)
 			}
-			r := familyRoute{name: name, group: group}
-			if strategy == "balanced" || strategy == "speed" || strategy == "stability" {
-				if _, loaded := weekly[name]; !loaded {
-					result, err := perfmetrics.Query(perfmetrics.QueryParams{Model: name, AllowedGroups: groups, Hours: 7 * 24})
-					if err != nil {
-						logger.LogWarn(c, "Failed to read model route metrics for "+name+": "+err.Error())
-					}
-					weekly[name] = result.Groups
-				}
-				for i := range weekly[name] {
-					if weekly[name][i].Group == group {
-						r.stats = &weekly[name][i]
-						break
-					}
-				}
-			}
-			if strategy == "cost" || strategy == "balanced" {
-				cost, err := routeReferenceCost(p, group)
-				if err != nil || math.IsNaN(cost) || cost < 0 {
-					logger.LogWarn(c, "Invalid routing quote for "+name+" in "+group)
-					cost = math.Inf(1)
-				}
-				r.cost = cost * GetUserGroupRatio(userGroup, group)
-			}
-			routes = append(routes, r)
 		}
 	}
 	if len(routes) == 0 {
 		return root, nil
 	}
-	selected, order := chooseFamilyRoute(routes, strategy, override)
-	c.Set("familyRouteGroups:"+selected, order)
+	selected, plan := chooseFamilyRoute(routes, strategy, override)
+	c.Set("familyRoute:"+selected, plan)
 	return selected, nil
 }
 
-// An explicit model rule orders groups, not the IDs inside a group. The
-// candidates arrive in group order, with the configured root/alias order
-// breaking ties. Retries must keep the selected ID and its billing context.
-func chooseFamilyRoute(routes []familyRoute, strategy string, orderedGroups bool) (string, []string) {
+// A model rule orders groups, not the IDs inside a group. After a model is
+// chosen, later attempts can only use other channels for that same ID.
+func chooseFamilyRoute(routes []channelRoute, strategy string, orderedGroups bool) (string, familySelection) {
+	first := routes
 	if orderedGroups {
 		for start := 0; start < len(routes); {
 			end := start + 1
 			for end < len(routes) && routes[end].group == routes[start].group {
 				end++
 			}
-			rankFamilyRoutes(routes[start:end], strategy)
+			rankChannelRoutes(routes[start:end], strategy)
+			if start == 0 {
+				first = routes[:end]
+			}
 			start = end
 		}
 	} else {
-		rankFamilyRoutes(routes, strategy)
+		rankChannelRoutes(routes, strategy)
 	}
-	selected := routes[0].name
-	order := make([]string, 0)
+	selected := first[0]
+	var plan familySelection
+	if rankedStrategy(strategy) {
+		selected = chooseTopRoute(first, strategy)
+		plan.channelID = selected.channel.Id
+	}
+	plan.groups = []string{selected.group}
 	for _, r := range routes {
-		if r.name == selected {
-			order = append(order, r.group)
+		if r.name == selected.name && !slices.Contains(plan.groups, r.group) {
+			plan.groups = append(plan.groups, r.group)
 		}
 	}
-	return selected, order
-}
-
-func rankFamilyRoutes(routes []familyRoute, strategy string) {
-	cheapest := math.Inf(1)
-	for _, r := range routes {
-		cheapest = min(cheapest, r.cost)
-	}
-	for i, r := range routes {
-		s := r.stats
-		switch strategy {
-		case "cost":
-			routes[i].score = -r.cost
-		case "speed":
-			if s == nil {
-				continue
-			}
-			latency := s.AvgTtftMs
-			if latency <= 0 {
-				latency = s.AvgLatencyMs
-			}
-			routes[i].score = -1
-			if s.SuccessRate > 0 && latency > 0 {
-				routes[i].score = 1 / float64(latency)
-			}
-		case "stability":
-			if s != nil {
-				routes[i].score = s.SuccessRate
-			}
-		case "balanced":
-			var health float64
-			if s != nil {
-				health = s.SuccessRate
-			}
-			price := 1.0
-			if r.cost > 0 && !math.IsInf(cheapest, 1) {
-				price = cheapest / r.cost
-			}
-			routes[i].score = 60*price + 0.4*health
-		}
-	}
-	slices.SortStableFunc(routes, func(a, b familyRoute) int { return cmp.Compare(b.score, a.score) })
+	return selected.name, plan
 }

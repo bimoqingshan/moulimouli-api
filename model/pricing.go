@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"sync"
@@ -26,10 +27,20 @@ type PricingPluginVariant struct {
 	BillingUsageExamples []jsplugin.UsageExample              `json:"billing_usage_examples,omitempty"`
 }
 
+// PricingChannelRoute identifies the concrete supplier independently of access groups.
+type PricingChannelRoute struct {
+	ChannelID   int    `json:"channel_id"`
+	Group       string `json:"group"`
+	PluginKey   string `json:"plugin_key,omitempty"`
+	BillingExpr string `json:"billing_expr,omitempty"`
+}
+
 type Pricing struct {
+	ChannelRoutes          []PricingChannelRoute                `json:"channel_routes,omitempty"`
 	RouteRoot              string                               `json:"route_root,omitempty"`
 	RouteOrder             int                                  `json:"route_order,omitempty"`
 	RouteConstraint        string                               `json:"route_constraint,omitempty"`
+	RouteBillingExpr       map[string]string                    `json:"route_billing_expr,omitempty"`
 	RoutePlugins           map[string]string                    `json:"route_plugins,omitempty"`
 	PriceUnset             bool                                 `json:"price_unset,omitempty"`
 	BillingPluginVariants  []PricingPluginVariant               `json:"billing_plugin_variants,omitempty"`
@@ -236,11 +247,125 @@ func appendPricingEndpoint(endpoints []string, endpoint string) []string {
 	return append(endpoints, endpoint)
 }
 
+// Group-keyed fields remain unambiguous only for single-channel groups.
+// Never let the database row order determine a shared model's public price.
+func (p *Pricing) resolveChannelPrices() {
+	routes := p.ChannelRoutes
+	slices.SortFunc(routes, func(a, b PricingChannelRoute) int {
+		return cmp.Or(cmp.Compare(a.Group, b.Group), cmp.Compare(a.ChannelID, b.ChannelID))
+	})
+	for i := range routes {
+		r := &routes[i]
+		single := (i == 0 || routes[i-1].Group != r.Group) && (i+1 == len(routes) || routes[i+1].Group != r.Group)
+		if single && p.RouteRoot != "" {
+			if p.RoutePlugins == nil {
+				p.RoutePlugins = make(map[string]string)
+			}
+			p.RoutePlugins[r.Group] = r.PluginKey
+		}
+		if r.PluginKey != "" {
+			if r.BillingExpr != "" {
+				continue
+			}
+			r.BillingExpr = p.BillingExpr
+			for j := range p.BillingPluginVariants {
+				variant := &p.BillingPluginVariants[j]
+				if variant.PluginKey == r.PluginKey {
+					r.BillingExpr = variant.BillingExpr
+					break
+				}
+			}
+			continue
+		}
+		if r.BillingExpr == "" {
+			r.BillingExpr = p.BillingExpr
+		} else if single {
+			if p.RouteBillingExpr == nil {
+				p.RouteBillingExpr = make(map[string]string)
+			}
+			p.RouteBillingExpr[r.Group] = r.BillingExpr
+		}
+	}
+}
+
+type pricingChannelBinding struct {
+	settings dto.ChannelSettings
+	mapping  map[string]string
+}
+
+// Read only the routing fields, from the same database as the ability list.
+// A pricing refresh can run before the in-memory channel cache has synced.
+func loadPricingBindings() (map[int]pricingChannelBinding, error) {
+	var channels []Channel
+	enabled := DB.Model(&Ability{}).Select("channel_id").Where("enabled = ?", true)
+	if err := DB.Select("id", "setting", "model_mapping").Where("id IN (?)", enabled).Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	bindings := make(map[int]pricingChannelBinding, len(channels))
+	for i := range channels {
+		ch := &channels[i]
+		var binding pricingChannelBinding
+		if ch.Setting != nil && *ch.Setting != "" {
+			if err := common.UnmarshalJsonStr(*ch.Setting, &binding.settings); err != nil {
+				return nil, err
+			}
+		}
+		if raw := ch.GetModelMapping(); raw != "" {
+			if err := common.UnmarshalJsonStr(raw, &binding.mapping); err != nil {
+				return nil, err
+			}
+		}
+		bindings[ch.Id] = binding
+	}
+	return bindings, nil
+}
+
+func (b pricingChannelBinding) route(ability AbilityWithChannel, generation *jsplugin.RoutingGeneration) PricingChannelRoute {
+	route := PricingChannelRoute{ChannelID: ability.ChannelId, Group: ability.Group}
+	mapped, cyclic := followChannelModelMapping(b.mapping, ability.Model)
+	if ability.ChannelType == constant.ChannelTypeTaskPlugin {
+		route.PluginKey = b.settings.TaskPluginKey
+	} else {
+		providers := generation.PluginsByModel(ability.Model)
+		if !cyclic && mapped != ability.Model && len(providers) == 0 {
+			providers = generation.PluginsByModel(mapped)
+		}
+		for _, plugin := range providers {
+			bound := slices.Contains(plugin.Meta.ChannelTypes, ability.ChannelType)
+			if ability.ChannelType == constant.ChannelTypeNewAPI {
+				bound = b.settings.BindsTaskPlugin(plugin.Meta.Key)
+			}
+			if bound {
+				route.PluginKey = plugin.Meta.Key
+				break
+			}
+		}
+	}
+	if route.PluginKey == "" || cyclic || mapped == ability.Model {
+		return route
+	}
+	provider, ok := generation.Get(route.PluginKey)
+	if !ok {
+		return route
+	}
+	expr, overridden, found := billing_setting.ResolveTaskBillingExpr(route.PluginKey, ability.Model, mapped)
+	schema, _ := provider.Meta.UsageForModel(mapped)
+	if found && billing_setting.TaskExprCompatible(expr, schema) && billing_setting.TaskPriceExpr(expr, overridden, provider.Meta.RelaysModel(mapped)) {
+		route.BillingExpr = expr
+	}
+	return route
+}
+
 func updatePricing() {
 	//modelRatios := common.GetModelRatios()
 	enableAbilities, err := GetAllEnableAbilityWithChannels()
 	if err != nil {
 		common.SysLog(common.LogText("GetAllEnableAbilityWithChannels error: %v", err))
+		return
+	}
+	bindings, err := loadPricingBindings()
+	if err != nil {
+		common.SysError(common.LogText("load model route bindings: %v", err))
 		return
 	}
 	// 预加载模型元数据与供应商一次，避免循环查询
@@ -275,8 +400,7 @@ func updatePricing() {
 	}
 
 	modelGroupsMap := make(map[string]*types.Set[string])
-	routePlugins := make(map[string]map[string]string)
-	channelPlugins := make(map[int]string)
+	channelRoutes := make(map[string][]PricingChannelRoute)
 	pluginGeneration := jsplugin.DefaultRegistry.Generation()
 	// Models an ordinary channel serves: neither a task plugin channel nor a
 	// legacy channel type that one of the model's plugins claims.
@@ -289,33 +413,12 @@ func updatePricing() {
 			modelGroupsMap[ability.Model] = groups
 		}
 		groups.Add(ability.Group)
-		if RouteRoot(ability.Model) != "" {
-			key, seen := channelPlugins[ability.ChannelId]
-			if !seen {
-				if ability.ChannelType == constant.ChannelTypeTaskPlugin {
-					channel, err := CacheGetChannel(ability.ChannelId)
-					if err != nil {
-						common.SysError(common.LogText("load model route channel: %v", err))
-						continue
-					}
-					key = channel.GetSetting().TaskPluginKey
-				}
-				channelPlugins[ability.ChannelId] = key
-			}
-			if routePlugins[ability.Model] == nil {
-				routePlugins[ability.Model] = make(map[string]string)
-			}
-			routePlugins[ability.Model][ability.Group] = key
-		}
-		if ability.ChannelType == constant.ChannelTypeTaskPlugin || ordinaryChannelModels[ability.Model] {
-			continue
-		}
-		claimed := slices.ContainsFunc(pluginGeneration.PluginsByModel(ability.Model), func(plugin *jsplugin.LoadedPlugin) bool {
-			return slices.Contains(plugin.Meta.ChannelTypes, ability.ChannelType)
-		})
-		if !claimed {
+		route := bindings[ability.ChannelId].route(ability, pluginGeneration)
+		if route.PluginKey == "" && ability.ChannelType != constant.ChannelTypeTaskPlugin {
+			route.BillingExpr, _ = billing_setting.GetChannelBillingExpr(ability.ChannelId, ability.Model)
 			ordinaryChannelModels[ability.Model] = true
 		}
+		channelRoutes[ability.Model] = append(channelRoutes[ability.Model], route)
 	}
 
 	//这里使用切片而不是Set，因为一个模型可能支持多个端点类型，并且第一个端点是优先使用端点
@@ -408,7 +511,7 @@ func updatePricing() {
 		pricing := Pricing{
 			RouteRoot:              RouteRoot(model),
 			RouteConstraint:        RouteConstraint(model),
-			RoutePlugins:           routePlugins[model],
+			ChannelRoutes:          channelRoutes[model],
 			ModelName:              model,
 			EnableGroup:            groups.Items(),
 			SupportedEndpointTypes: modelSupportEndpointTypes[model],
@@ -527,6 +630,7 @@ func updatePricing() {
 			// reject it.
 			pricing.OrdinaryPricing = (relayed || ordinaryChannelModels[model]) && !(tieredModel && billingexpr.UsedVars(pricing.BillingExpr)["u"])
 		}
+		pricing.resolveChannelPrices()
 		pricingMap = append(pricingMap, pricing)
 	}
 

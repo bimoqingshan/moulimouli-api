@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -28,17 +29,22 @@ const (
 
 // BillingSetting is managed by config.GlobalConfig.Register.
 // DB keys: billing_setting.billing_mode, billing_setting.billing_expr,
-// billing_setting.plugin_billing_expr
+// billing_setting.plugin_billing_expr, billing_setting.channel_billing_expr,
+// billing_setting.upstream_pricing_group
 type BillingSetting struct {
-	BillingMode       map[string]string `json:"billing_mode"`
-	BillingExpr       map[string]string `json:"billing_expr"`
-	PluginBillingExpr map[string]string `json:"plugin_billing_expr"`
+	UpstreamPricingGroup map[string]string            `json:"upstream_pricing_group"`
+	BillingMode          map[string]string            `json:"billing_mode"`
+	BillingExpr          map[string]string            `json:"billing_expr"`
+	ChannelBillingExpr   map[string]map[string]string `json:"channel_billing_expr"`
+	PluginBillingExpr    map[string]string            `json:"plugin_billing_expr"`
 }
 
 var billingSetting = BillingSetting{
-	BillingMode:       make(map[string]string),
-	BillingExpr:       make(map[string]string),
-	PluginBillingExpr: make(map[string]string),
+	UpstreamPricingGroup: make(map[string]string),
+	BillingMode:          make(map[string]string),
+	BillingExpr:          make(map[string]string),
+	PluginBillingExpr:    make(map[string]string),
+	ChannelBillingExpr:   make(map[string]map[string]string),
 }
 
 func init() {
@@ -76,6 +82,25 @@ func GetBillingExpr(model string) (string, bool) {
 		return expr, ok
 	}
 	return "", false
+}
+
+// Ordinary routes can have distinct tariffs for the same client model.
+// The channel ID comes from routing, never from a request parameter.
+func GetChannelBillingExpr(channelID int, model string) (string, bool) {
+	expr, ok := billingSetting.ChannelBillingExpr[strconv.Itoa(channelID)][model]
+	return expr, ok
+}
+
+func GetUpstreamPricingGroup(channelID int) string {
+	return billingSetting.UpstreamPricingGroup[strconv.Itoa(channelID)]
+}
+
+func GetChannelBillingExprCopy() map[string]map[string]string {
+	routes := make(map[string]map[string]string, len(billingSetting.ChannelBillingExpr))
+	for id, prices := range billingSetting.ChannelBillingExpr {
+		routes[id] = maps.Clone(prices)
+	}
+	return routes
 }
 
 func GetBuiltinBillingExpr(model string) (string, bool) {

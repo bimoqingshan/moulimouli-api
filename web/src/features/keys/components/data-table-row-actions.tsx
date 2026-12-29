@@ -16,8 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link as RouterLink } from '@tanstack/react-router'
 import type { Row } from '@tanstack/react-table'
 import {
+  Route,
   Trash2,
   Edit,
   Power,
@@ -218,9 +220,19 @@ export function DataTableRowActions<TData>({
 
       <DataTableRowActionMenu
         ariaLabel={t('Open menu')}
-        contentClassName='w-[200px]'
+        contentClassName='w-60 max-w-[var(--available-width)]'
         modal={false}
       >
+        <DropdownMenuItem
+          render={
+            <RouterLink to='/smart-routing' search={{ keyId: apiKey.id }} />
+          }
+        >
+          {t('Edit routes in Smart Routing')}
+          <DropdownMenuShortcut>
+            <Route size={16} aria-hidden='true' />
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
         <DropdownMenuItem
           disabled={isRealKeyLoading}
           onClick={async () => {

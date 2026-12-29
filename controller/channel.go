@@ -585,6 +585,12 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	if channel == nil {
 		return fmt.Errorf("channel cannot be empty")
 	}
+	if isAdd && channel.Group == "" {
+		channel.Group = "default"
+	}
+	if channel.Group != "" && channel.Group != "default" {
+		return common.NewMessage("Invalid parameters")
+	}
 
 	// 校验 channel settings
 	if err := channel.ValidateSettings(); err != nil {
@@ -1121,7 +1127,7 @@ func EnableTagChannels(c *gin.Context) {
 func EditTagChannels(c *gin.Context) {
 	channelTag := ChannelTag{}
 	err := c.ShouldBindJSON(&channelTag)
-	if err != nil {
+	if err != nil || (channelTag.Groups != nil && *channelTag.Groups != "default") {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
@@ -2482,7 +2488,6 @@ func OllamaPullModelStream(c *gin.Context) {
 	// 设置 SSE 头部
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
 	c.Header("Access-Control-Allow-Origin", "*")
 
 	key := strings.Split(channel.Key, "\n")[0]

@@ -70,7 +70,10 @@ func geminiRelayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewA
 }
 
 func Relay(c *gin.Context, relayFormat types.RelayFormat) {
+	relayWithMetrics(c, relayFormat, nil)
+}
 
+func relayWithMetrics(c *gin.Context, relayFormat types.RelayFormat, pending *asyncRelayMetrics) {
 	requestId := c.GetString(common.RequestIdKey)
 	//group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 	//originalModel := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
@@ -168,7 +171,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if recovered != nil {
 			resultErr = types.NewError(fmt.Errorf("relay panic: %v", recovered), types.ErrorCodeBadResponse)
 		}
-		if relayFormat != types.RelayFormatOpenAIRealtime {
+		if pending != nil {
+			pending.sample, pending.eligible = perfmetrics.RelaySample(c.Request.Context(), relayInfo, resultErr)
+		} else if relayFormat != types.RelayFormatOpenAIRealtime {
 			perfmetrics.RecordRelayResult(c.Request.Context(), relayInfo, resultErr)
 		}
 		if recovered != nil {
@@ -211,6 +216,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
+		if err := helper.RepriceSelectedChannel(c, relayInfo); err != nil {
+			newAPIError = types.NewErrorWithStatusCode(err, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			break
+		}
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
 			break
@@ -231,6 +240,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		// The request plugins' reply checks read the answer this attempt
 		// writes; without a reply instance nothing changes.
 		attemptStart := time.Now()
+		if pending != nil {
+			pending.attemptStart = attemptStart
+		}
 		finishReply := requestplugin.Reply(c, relayFormat, relayInfo)
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
@@ -245,7 +257,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		finishReply()
 
 		if newAPIError == nil {
-			if relayFormat != types.RelayFormatOpenAIRealtime {
+			if pending == nil && relayFormat != types.RelayFormatOpenAIRealtime {
 				latencyMs := max(time.Since(attemptStart).Milliseconds(), 0)
 				hasTtft := relayInfo.IsStream && relayInfo.HasSendResponse()
 				ttftMs := int64(0)
@@ -259,15 +271,22 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			return
 		}
 
-		if relayFormat != types.RelayFormatOpenAIRealtime &&
-			perfmetrics.ClassifyRelayOutcome(c.Request.Context(), relayInfo, newAPIError) == perfmetrics.OutcomeFailure {
-			service.RecordChannelRoutingOutcome(relayInfo.OriginModelName, channel.Id, false, max(time.Since(attemptStart).Milliseconds(), 0), 0, false)
-		}
-
+		failedAttempt := relayFormat != types.RelayFormatOpenAIRealtime &&
+			perfmetrics.ClassifyRelayOutcome(c.Request.Context(), relayInfo, newAPIError) == perfmetrics.OutcomeFailure
 		newAPIError = service.NormalizeViolationFeeError(newAPIError)
 		relayInfo.LastError = newAPIError
 
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
+		// Retried channels need immediate feedback. The final media attempt
+		// is recorded only by the winner of the terminal task update.
+		if pending == nil || decision.Action == "retry" {
+			if failedAttempt {
+				service.RecordChannelRoutingOutcome(relayInfo.OriginModelName, channel.Id, false, max(time.Since(attemptStart).Milliseconds(), 0), 0, false)
+			}
+			if pending != nil {
+				pending.attemptStart = time.Time{}
+			}
+		}
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
 
@@ -859,6 +878,9 @@ func executeTaskSubmissionWith(
 	}
 	durable = true
 	requestplugin.TaskCreated(c)
+	if sample, ok := perfmetrics.RecordImmediateTaskResult(relayInfo, result.Immediate); ok {
+		service.RecordChannelRoutingOutcome(sample.Model, sample.ChannelID, sample.Success, sample.LatencyMs, 0, false)
+	}
 	if immediateTerminal {
 		// Reported once settled, whatever the settlement did.
 		defer requestplugin.ReportTask(task)
@@ -873,7 +895,6 @@ func executeTaskSubmissionWith(
 		diagnostics.failed("settle", "billing_error", taskErr, true)
 		return nil, taskErr
 	}
-	perfmetrics.RecordImmediateTaskResult(relayInfo, result.Immediate)
 	if task.Status != model.TaskStatusFailure {
 		service.MarkRequestPolicySuccess(c, nil)
 	} else {

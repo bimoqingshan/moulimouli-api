@@ -28,6 +28,8 @@ OpenAI Images 兼容入口为 `POST /v1/images/generations` 与 `POST /v1/images
 
 ## 音频
 
-SeedAudio 1.5 同步 JSON 入口为 `POST /v1/audio/generations`，Ark 原生形状为 `POST /doubao/api/v3/contents/generations`。`content[]` 按操作使用 text、reference_audio、reference_video、reference_image、separate_audio 或 dubbing_video。参考图片不能与参考音视频混用。音频分轨最多输出 6 条音轨；视频翻配要求 `dubbing_config.target_language`。请求会返回音频/视频/字幕产物 URL 及 usage，不创建轮询任务。下载链接需按 Ark 规定的有效期及时读取。
+SeedAudio 1.5 对外使用 `POST /v1/audio/generations` 创建音频任务。客户端通过 `GET /v1/audio/{id}` 查询任务，按返回的网关链接下载音轨、视频和字幕。下载参数见[统一音频协议](unified-media-protocol.md#统一响应与状态契约)。
 
-OpenAI 兼容音频路由则按操作分开：`POST /v1/audio/speech` 用 JSON 输入并返回音频字节，`POST /v1/audio/transcriptions` 与 `POST /v1/audio/translations` 用 multipart 上传音频文件。它们不是 SeedAudio Content Generation 的别名。
+内部原生路径 `POST /doubao/api/v3/contents/generations` 对应 [Ark 同步音频生成接口](https://docs.volcengine.com/docs/ark/generate-audio-api?lang=zh)。`content[]` 中的文本项使用 `type: "text"`，其余素材通过 `role` 区分 `reference_audio`、`reference_video`、`reference_image`、`separate_audio` 或 `dubbing_video`。参考图片不能与参考音视频混用。分轨最多输出 6 条音轨。翻配要求 `dubbing_config.target_language`。插件收到同步结果后即可完成网关任务。
+
+语音合成使用 `POST /v1/audio/speech` 提交 JSON，转写和翻译分别使用 `POST /v1/audio/transcriptions`、`POST /v1/audio/translations` 上传 multipart 音频文件。三者均返回网关异步任务。

@@ -24,16 +24,26 @@ export const MAX_STORED_MESSAGES_BYTES = 1024 * 1024
 export const MAX_LOADED_MESSAGES_CHARS = 120_000
 export const MAX_LOADED_MESSAGE_CHARS = 40_000
 
-export const playgroundConfigSchema = z.object({
-  model: z.string().optional(),
-  temperature: z.number().optional(),
-  top_p: z.number().optional(),
-  max_tokens: z.number().optional(),
-  frequency_penalty: z.number().optional(),
-  presence_penalty: z.number().optional(),
-  seed: z.number().nullable().optional(),
-  stream: z.boolean().optional(),
-})
+export const playgroundConfigSchema = z
+  .object({
+    model: z.string().optional(),
+    group: z.string().optional(),
+    routingStrategy: z
+      .enum(['', 'balanced', 'cost', 'stability', 'speed'])
+      .optional(),
+    temperature: z.number().optional(),
+    top_p: z.number().optional(),
+    max_tokens: z.number().optional(),
+    frequency_penalty: z.number().optional(),
+    presence_penalty: z.number().optional(),
+    seed: z.number().nullable().optional(),
+    stream: z.boolean().optional(),
+  })
+  .transform(({ group, routingStrategy, ...settings }) => {
+    // A previously selected manual group never used its saved auto strategy.
+    if (!routingStrategy || (group && group !== 'auto')) return settings
+    return { ...settings, routingStrategy }
+  })
 
 export const parameterEnabledSchema = z.object({
   temperature: z.boolean().optional(),

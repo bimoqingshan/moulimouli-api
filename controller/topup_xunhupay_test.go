@@ -30,7 +30,7 @@ func TestXunHuPayTopUp(t *testing.T) {
 				t.Skipf("%s not configured", dialect.env)
 			}
 			db := modelManagementDB(t, dialect.kind, dsn)
-			require.NoError(t, db.AutoMigrate(&model.TopUp{}, &model.Log{}))
+			require.NoError(t, db.AutoMigrate(&model.TopUp{}, &model.Log{}, &model.SystemTask{}))
 			user := model.User{Username: "wallet", Group: "default", Quota: 5}
 			require.NoError(t, db.Create(&user).Error)
 			settings := operation_setting.GetPaymentSetting()
@@ -69,6 +69,45 @@ func TestXunHuPayTopUp(t *testing.T) {
 			require.True(t, enabled)
 			assert.Contains(t, request(GetTopUpInfo, user.Id, "").Body.String(), `"enable_xunhupay_topup":true`)
 			require.Error(t, model.UpdateOption("payment_setting.xunhupay_gateway", "https://example.com"))
+			t.Run("wallet display name", func(t *testing.T) {
+				const key = "payment_setting.xunhupay_display_name"
+				saveName := func(value any) bool {
+					t.Helper()
+					body, err := common.Marshal(gin.H{"key": key, "value": value})
+					require.NoError(t, err)
+					return decodeAPIResponse(t, request(UpdateOption, user.Id, string(body))).Success
+				}
+				walletMethod := func() map[string]string {
+					t.Helper()
+					var info struct {
+						Data struct {
+							Methods []map[string]string `json:"pay_methods"`
+						} `json:"data"`
+					}
+					require.NoError(t, common.DecodeJson(request(GetTopUpInfo, user.Id, "").Body, &info))
+					for _, method := range info.Data.Methods {
+						if method["type"] == model.PaymentMethodXunHuPay {
+							return method
+						}
+					}
+					t.Fatal("missing XunHuPay method")
+					return nil
+				}
+				method := walletMethod()
+				require.Equal(t, "XunHuPay", method["name"])
+				name := strings.Repeat("支", 31) + "💳"
+				require.True(t, saveName("  "+name+"  "))
+				method["name"] = name
+				require.Equal(t, method, walletMethod())
+				assert.False(t, saveName(name+"付"))
+				assert.False(t, saveName(42))
+				assert.False(t, saveName("收款\n方式"))
+				require.NoError(t, model.LoadOptionsFromDatabase())
+				assert.Equal(t, method, walletMethod())
+				assert.Equal(t, name, common.OptionMap[key])
+				require.True(t, saveName("  "))
+				assert.Equal(t, "XunHuPay", walletMethod()["name"])
+			})
 			var tradeNo string
 			xunHuPayHTTP = &http.Client{Transport: xunHuPayTestTransport(func(r *http.Request) (*http.Response, error) {
 				var params map[string]string

@@ -67,7 +67,11 @@ async function renderCatalog(
     usd_exchange_rate: 1,
     ...status,
   })
-  client.setQueryData(['pricing'], {
+  const account = useAuthStore.getState().auth.user
+  const pricingKey = account
+    ? ['pricing', account.id, account.group]
+    : ['pricing']
+  client.setQueryData(pricingKey, {
     success: true,
     data: models,
     vendors: [{ id: 1, name: 'Example Vendor' }],

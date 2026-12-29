@@ -5,16 +5,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -128,6 +129,12 @@ func TestChannelPriceMaintenanceSolveSub2APITwoPoint(t *testing.T) {
 }
 
 func TestChannelPriceMaintenancePriorityAndLock(t *testing.T) {
+	previousRoutes := billing_setting.GetChannelBillingExprCopy()
+	t.Cleanup(func() {
+		raw, err := common.Marshal(previousRoutes)
+		require.NoError(t, err)
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.channel_billing_expr": string(raw)}))
+	})
 	origDB, origSQLite, origMaster := model.DB, common.SQLitePath, common.IsMasterNode
 	origRedis, origMem := common.RedisEnabled, common.MemoryCacheEnabled
 	origOptions := common.OptionMap
@@ -202,6 +209,9 @@ func TestChannelPriceMaintenancePriorityAndLock(t *testing.T) {
 		}
 	}
 	assert.Equal(t, `tier("standard", p * 2.4 + c * 4.8)`, exprA)
+	secondary, ok := billing_setting.GetChannelBillingExpr(chLow.Id, "model-a")
+	require.True(t, ok)
+	assert.Equal(t, `tier("standard", p * 1 + c * 2)`, secondary)
 }
 
 func TestScheduledChannelPriceSyncModels(t *testing.T) {
@@ -722,6 +732,16 @@ func TestChannelPriceMaintenanceStructuredNewAPIPricing(t *testing.T) {
 	pricingJSON := `{
 		"success": true,
 		"data": [
+			{"model_name":"nano-banana","group_prices":{"官转香蕉":{"currency":"CNY","unit":"image","request":0.18}}},
+			{"model_name":"nano-banana-2","price":{"currency":"CNY","unit":"image","request":0.06},
+				"group_prices":{"生图":{"currency":"CNY","unit":"image","request":0.05,
+					"tiers":[{"tier_key":"4k","request":0.06}]},"稳定香蕉":{"currency":"CNY","unit":"image","request":0.12}}},
+			{"model_name":"flux-2-max","price":{"currency":"CNY","unit":"image","request":0.19,"tiers":[
+				{"label":"Tier 1","request":0.42},{"label":"Tier 2","request":0.28},
+				{"label":"Tier 3","request":0.20},{"label":"Tier 4","request":0.19}]}},
+			{"model_name":"flux-3-image","price":{"currency":"CNY","unit":"image","request":0.16,"tiers":[
+				{"tier_key":"4k","request":2},{"tier_key":"2k","request":0.38},
+				{"tier_key":"1k","request":0.19},{"label":"Tier 1","request":0.16}]}},
 			{
 				"model_name": "muse-image-2.0",
 				"quota_type": 1,
@@ -753,7 +773,7 @@ func TestChannelPriceMaintenanceStructuredNewAPIPricing(t *testing.T) {
 				}
 			},
 			{
-				"model_name": "seedream-5.5-3K",
+				"model_name": "seedream-5.5-3K-官转",
 				"quota_type": 1,
 				"model_price": 0.117,
 				"billing_mode": "tiered",
@@ -834,7 +854,7 @@ func TestChannelPriceMaintenanceStructuredNewAPIPricing(t *testing.T) {
 		Status:  common.ChannelStatusEnabled,
 		Key:     "sk-test",
 		BaseURL: &baseURL,
-		Models:  "muse-image-2.0,mj-v8.2,nano-banana-3,seedream-5.5-3K,gpt-image2,Midjourney-X,gpt-image-2.5-flare-official",
+		Models:  "flux-2-max,flux-3-image,muse-image-2.0,mj-v8.2,nano-banana-3,seedream-5.5-3K-官转,gpt-image2,Midjourney-X,gpt-image-2.5-flare-official",
 		Group:   "default",
 	}
 	ch.SetOtherSettings(dto.ChannelOtherSettings{UpstreamCurrency: "CNY", PriceMarkupPercent: 0})
@@ -843,40 +863,80 @@ func TestChannelPriceMaintenanceStructuredNewAPIPricing(t *testing.T) {
 	res, err := probeChannelCostPrices(context.Background(), ch, false)
 	require.NoError(t, err)
 	assert.Equal(t, "api_pricing", res.Source)
-	assert.Equal(t, 7, res.ProbedCount)
-
-	assert.Equal(t, `tier("image", fixed(0.00274)) * image_count`, res.ProbedPrices["muse-image-2.0"].BillingExpr)
-	assert.Equal(t, `tier("request", fixed(0.068493))`, res.ProbedPrices["mj-v8.2"].BillingExpr)
-	assert.Equal(t, `(param("resolution") == "8192x8192" || (param("resolution") == nil && param("size") == "8192x8192") || param("resolution") == "8K" || (param("resolution") == nil && param("size") == "8K") || param("resolution") == "8k" || (param("resolution") == nil && param("size") == "8k") ? tier("8k", fixed(0.010959)) : tier("image", fixed(0.009589))) * image_count`, res.ProbedPrices["nano-banana-3"].BillingExpr)
-	assert.Equal(t, `(param("resolution") == "2048x2048" || (param("resolution") == nil && param("size") == "2048x2048") || param("resolution") == "2K" || (param("resolution") == nil && param("size") == "2K") || param("resolution") == "2k" || (param("resolution") == nil && param("size") == "2k") ? tier("2k", fixed(0.023151)) : param("resolution") == "3072x3072" || (param("resolution") == nil && param("size") == "3072x3072") || param("resolution") == "3K" || (param("resolution") == nil && param("size") == "3K") || param("resolution") == "3k" || (param("resolution") == nil && param("size") == "3k") ? tier("3k", fixed(0.04274)) : tier("image", fixed(0.016027))) * image_count`, res.ProbedPrices["seedream-5.5-3K"].BillingExpr)
-
-	// Quality-specific tier must precede resolution-only tier.
-	gpt2Expr := res.ProbedPrices["gpt-image2"].BillingExpr
-	assert.Contains(t, gpt2Expr, `param("quality") == "high" ? tier("4k-high", fixed(0.021918))`)
-	assert.Contains(t, gpt2Expr, `param("quality") == "high" ? tier("1k-high", fixed(0.010959))`)
-	assert.Contains(t, gpt2Expr, `tier("4k", fixed(0.016438))`)
-	assert.Less(t, strings.Index(gpt2Expr, `"4k-high"`), strings.Index(gpt2Expr, `"4k",`), "4k-high must precede 4k")
-	assert.True(t, strings.HasSuffix(gpt2Expr, ") * image_count"))
-
-	mjXExpr := res.ProbedPrices["Midjourney-X"].BillingExpr
-	assert.Contains(t, mjXExpr, `tier("v9-4k", fixed(0.061644))`)
-	assert.True(t, strings.HasSuffix(mjXExpr, `tier("request", fixed(0.054795))`))
-	assert.NotContains(t, mjXExpr, "image_count")
-
-	officialExpr := res.ProbedPrices["gpt-image-2.5-flare-official"].BillingExpr
-	assert.Equal(t, `tier("token", p * 3.219178 + c * 19.315068 + cr * 1.287671 + img * 5.150685)`, officialExpr)
-
-	// Markup scales all nested fixed amounts and img token coefficients.
-	markedOfficial, err := applyMarkupToCostPrice(res.ProbedPrices["gpt-image-2.5-flare-official"], 10)
+	assert.Equal(t, 9, res.ProbedCount)
+	count := 2
+	for _, tc := range []struct {
+		model   string
+		body    string
+		costCNY float64
+	}{
+		{"muse-image-2.0", `{}`, 0.04},
+		{"mj-v8.2", `{}`, 0.5},
+		{"nano-banana-3", `{"size":"8K"}`, 0.16},
+		{"nano-banana-3", `{"resolution":"4k","size":"8K"}`, 0.14},
+		{"seedream-5.5-3K-官转", `{}`, 0.338},
+		{"seedream-5.5-3K-官转", `{"resolution":"1k"}`, 0.234},
+		{"seedream-5.5-3K-官转", `{"resolution":"3K"}`, 0.624},
+		{"gpt-image2", `{"quality":"high"}`, 0.16},
+		{"gpt-image2", `{"size":"3840x2160","quality":"high"}`, 0.32},
+		{"gpt-image2", `{"resolution":"4k"}`, 0.24},
+		{"Midjourney-X", `{"resolution":"4k"}`, 0.45},
+		{"Midjourney-X", `{}`, 0.40},
+		{"flux-2-max", `{"resolution":"4"}`, 0.84},
+		{"flux-2-max", `{"resolution":2}`, 0.56},
+		{"flux-2-max", `{}`, 0.38},
+		{"flux-3-image", `{}`, 0.38},
+		{"flux-3-image", `{"resolution":"768"}`, 0.32},
+	} {
+		cost := res.ProbedPrices[tc.model]
+		marked, err := applyMarkupToCostPrice(cost, 25)
+		require.NoError(t, err)
+		for _, price := range []struct {
+			expr  string
+			ratio float64
+		}{{cost.BillingExpr, 1}, {marked, 1.25}} {
+			val, _, err := billingexpr.RunExprWithRequest(price.expr, billingexpr.TokenParams{}, billingexpr.RequestInput{ImageCount: &count, Body: []byte(tc.body)})
+			require.NoError(t, err, "%s %s", tc.model, tc.body)
+			assert.InDelta(t, tc.costCNY*price.ratio, val/1e6*7.3, 1e-9, "%s %s", tc.model, tc.body)
+		}
+	}
+	official := res.ProbedPrices["gpt-image-2.5-flare-official"]
+	marked, err := applyMarkupToCostPrice(official, 10)
 	require.NoError(t, err)
-	assert.Equal(t, `tier("token", p * 3.541096 + c * 21.246575 + cr * 1.416438 + img * 5.665754)`, markedOfficial)
+	for _, price := range []struct {
+		expr  string
+		ratio float64
+	}{{official.BillingExpr, 1}, {marked, 1.1}} {
+		val, _, err := billingexpr.RunExpr(price.expr, billingexpr.TokenParams{P: 1, C: 2, CR: 3, Img: 4})
+		require.NoError(t, err)
+		assert.InDelta(t, (23.5+2*141+3*9.4+4*37.6)*price.ratio, val*7.3, 1e-9)
+	}
 
-	markedSeedream, err := applyMarkupToCostPrice(res.ProbedPrices["seedream-5.5-3K"], 20)
-	require.NoError(t, err)
-	assert.Contains(t, markedSeedream, `tier("2k", fixed(0.027781))`)
-	assert.Contains(t, markedSeedream, `tier("3k", fixed(0.051288))`)
-	assert.Contains(t, markedSeedream, `tier("image", fixed(0.019232))`)
-	assert.NoError(t, billing_setting.SmokeTestExpr(markedSeedream))
+	t.Run("use configured upstream group and explicit banana exceptions", func(t *testing.T) {
+		const key = "billing_setting.upstream_pricing_group"
+		previous := config.GlobalConfig.ExportAllConfigs()[key]
+		t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{key: previous})) })
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{key: `{"24":"生图","25":"未开通"}`}))
+		groupChannel := &model.Channel{Id: 24, Type: constant.ChannelTypeNewAPI, Models: "nano-banana,nano-banana-2", BaseURL: &baseURL}
+		prices, _, err := tryProbeNewAPIPricing(t.Context(), groupChannel, baseURL)
+		require.NoError(t, err)
+		for _, tc := range []struct {
+			model string
+			body  string
+			total float64
+		}{
+			{"nano-banana", `{}`, 0.36},
+			{"nano-banana-2", `{}`, 0.10},
+			{"nano-banana-2", `{"resolution":"4k"}`, 0.12},
+		} {
+			value, _, err := billingexpr.RunExprWithRequest(prices[tc.model].BillingExpr, billingexpr.TokenParams{}, billingexpr.RequestInput{ImageCount: &count, Body: []byte(tc.body)})
+			require.NoError(t, err)
+			assert.InDelta(t, tc.total, value/1e6, 1e-9)
+		}
+		groupChannel.Id = 25
+		_, err = fetchChannelCostPrices(t.Context(), groupChannel, false, nil)
+		require.ErrorIs(t, err, errUpstreamPricingGroup)
+	})
 }
 
 func TestProbeChannelCostPricesMarketplaceFallback(t *testing.T) {
@@ -939,7 +999,7 @@ func TestProbeChannelCostPricesMarketplaceFallback(t *testing.T) {
     { models: ["veo-req", "seedance-2.6-flash OR-t"], schema: { count: { type: "number", unit: "count", description: "Video unit price" }, resolution: { enum: ["480p", "720p"], description: "Resolution" } } },
     { models: ["doubao-seedance-2-5-260628"], schema: { tokens: { type: "number", unit: "token", description: "Token unit price" }, resolution: { enum: ["480p", "720p", "1080p", "4k"], description: "Resolution" }, reference_video: { enum: ["no", "yes"], description: "Reference video" } }, examples: [{ label: "720p", facts: { tokens: 100000, resolution: "720p", reference_video: "no" } }] },
     { models: ["seedance-2.5 jm"], schema: { seconds: { type: "number", unit: "second", description: "Video unit price" }, resolution: { enum: ["480p", "720p", "1080p", "4k"], description: "Resolution" }, reference_video: { enum: ["no", "yes"], description: "Reference video" } } },
-    { models: ["happywan"], schema: { seconds: { type: "number", unit: "second", description: "Video unit price" }, reference_seconds: { type: "number", unit: "second", description: "Ref video unit price" }, resolution: { enum: ["480p", "720p", "1080p"], description: "Resolution" } } },
+    { models: ["happywan","wan3.0-video"], schema: { seconds: { type: "number", unit: "second", description: "Video unit price" }, reference_seconds: { type: "number", unit: "second", description: "Ref video unit price" }, resolution: { enum: ["480p", "720p", "1080p"], description: "Resolution" } } },
     { models: ["seedream-5.5", "gpt-image-2.6-sunburst"], schema: { image_count: { type: "number", unit: "count", description: "Image unit price" }, resolution: { enum: ["1k", "2k", "4k"], description: "Resolution" } } },
     { models: ["seed-audio-1.5"], schema: { seconds: { type: "number", unit: "second", description: "Audio unit price" }, video_input: { enum: ["no", "yes"], description: "Video input" } } },
     { models: ["seed-audio-1.5 OR"], schema: { count: { type: "number", unit: "count", description: "Audio unit price" }, mode: { enum: ["audio_generation", "audio_separation", "video_dubbing", "video_translation_dubbing"], description: "Mode" } } },
@@ -971,13 +1031,13 @@ export const protocols = { openai_video: { decodeRequest: () => ({ kind: "submit
 					{"model_name":"doubao-seedance-2-5-260628","billing_mode":"tiered_expr","billing_expr":"(lower(u(\"resolution\")) == \"720p\" && u(\"video_count\") == 0 ? tier(\"volcengine/720p/without_video\", 56) : lower(u(\"resolution\")) == \"720p\" && u(\"video_count\") > 0 ? tier(\"volcengine/720p/with_video\", 35) : tier(\"volcengine_unpriced\", 0)) * u(\"completion_tokens\") / 1000000"},
 					{"model_name":"seedance-2.5 jm","billing_mode":"tiered_expr","billing_expr":"(lower(u(\"resolution\")) == \"720p\" && u(\"video_count\") == 0 ? tier(\"video_ref_output/720p/without_video\", 0.35) : lower(u(\"resolution\")) == \"720p\" && u(\"video_count\") > 0 ? tier(\"video_ref_output/720p/with_video\", 0.42) : tier(\"video_ref_output_unpriced\", 0)) * u(\"output_video_seconds\")"},
 					{"model_name":"HappyWan","billing_mode":"tiered_expr","billing_expr":"lower(u(\"resolution\")) == \"480p\" ? tier(\"video_input_output/480p\", (u(\"input_video_seconds\") + u(\"seconds\")) * 0.21) : lower(u(\"resolution\")) == \"720p\" ? tier(\"video_input_output/720p\", (u(\"input_video_seconds\") + u(\"seconds\")) * 0.42) : lower(u(\"resolution\")) == \"1080p\" ? tier(\"video_input_output/1080p\", (u(\"input_video_seconds\") + u(\"seconds\")) * 0.84) : tier(\"video_input_output_unpriced\", 0)"},
-					{"model_name":"wan3.0-video","billing_mode":"tiered_expr","billing_expr":"lower(u(\"resolution\")) == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.14) : lower(u(\"resolution\")) == \"720p\" ? tier(\"720p\", u(\"seconds\") * 0.28) : tier(\"1080p\", u(\"seconds\") * 0.56)"},
+					{"model_name":"wan3.0-video","billing_mode":"tiered_expr","video_seconds_basis":"input_output","billing_expr":"lower(u(\"resolution\")) == \"480p\" ? tier(\"480p\", u(\"seconds\") * 0.14) : lower(u(\"resolution\")) == \"720p\" ? tier(\"720p\", u(\"seconds\") * 0.28) : tier(\"1080p\", u(\"seconds\") * 0.56)"},
 					{"model_name":"gemini-omni-1.2-flash","billing_mode":"tiered_expr","billing_expr":"u(\"seconds\") == 10 ? tier(\"tier_1\", 0.70) : u(\"seconds\") == 15 ? tier(\"tier_2\", 1.40) : tier(\"tier_3\", 0)"},
 					{"model_name":"seedance-2.6-flash OR-t","billing_mode":"tiered_expr","billing_expr":"lower(u(\"resolution\")) == \"480p\" ? tier(\"request/480p\", 1.4) : tier(\"request/720p\", 2.8)"},
 					{"model_name":"seedream-5.5","billing_mode":"tiered_expr","billing_expr":"(param(\"size\") == \"1K\" ? tier(\"image/size=1K\", 0.14) : param(\"size\") == \"2K\" ? tier(\"image/size=2K\", 0.21) : tier(\"image_matrix_unpriced\", 0)) * min(max(param(\"n\") ?? 1.0, 1), 128) * 1000000"},
 					{"model_name":"gpt-image-2.6-sunburst","billing_mode":"tiered_expr","billing_expr":"(param(\"size\") == \"1024x1024\" ? tier(\"image/size=1024x1024\", 0.07) : param(\"size\") == \"2048x2048\" ? tier(\"image/size=2048x2048\", 0.14) : param(\"size\") == \"3840x2160\" ? tier(\"image/size=3840x2160\", 0.21) : tier(\"image_matrix_unpriced\", 0)) * min(max(param(\"n\") ?? 1.0, 1), 128) * 1000000"},
 					{"model_name":"seed-audio-1.5","billing_mode":"tiered_expr","billing_expr":"u(\"video_count\") > 0 ? tier(\"tier_1\", ceil(u(\"seconds\")) * 0.07) : tier(\"tier_2\", ceil(u(\"seconds\")) * 0.014)"},
-					{"model_name":"seed-audio-1.5 OR","billing_mode":"tiered_expr","billing_expr":"u(\"mode\") == \"video_dubbing\" ? tier(\"audio/video_dubbing\", ceil(u(\"source_seconds\") / 60.0) * 0.7) : u(\"mode\") == \"audio_separation\" ? tier(\"audio/audio_separation\", ceil(u(\"source_seconds\") / 60.0) * 0.28) : tier(\"audio/audio_generation\", ceil(max(u(\"prompt_chars\"), 1.0) / 800.0) * 0.35)"},
+					{"model_name":"seed-audio-1.5 OR","billing_mode":"tiered_expr","billing_expr":"u(\"mode\") == \"video_dubbing\" ? tier(\"audio/video_dubbing\", ceil(u(\"source_seconds\") / 60.0) * 0.7) : u(\"mode\") == \"video_translation_dubbing\" ? tier(\"audio/video_translation_dubbing\", ceil(u(\"source_seconds\") / 60.0) * u(\"language_count\") * 0.7) : u(\"mode\") == \"audio_separation\" ? tier(\"audio/audio_separation\", ceil(u(\"source_seconds\") / 60.0) * 0.28) : tier(\"audio/audio_generation\", ceil(max(u(\"prompt_chars\"), 1.0) / 800.0) * 0.35)"},
 					{"model_name":"seed-audio-1.0 OR","billing_mode":"tiered_expr","billing_expr":"tier(\"audio/audio_generation\", ceil(max(u(\"prompt_chars\"), 1.0) / 800.0) * 0.21)"}
 				]
 			}`))
@@ -1011,11 +1071,15 @@ export const protocols = { openai_video: { decodeRequest: () => ({ kind: "submit
 	assert.Equal(t, 13, res.ProbedCount)
 	assert.Equal(t, `tier("request", u("count") * 0.05)`, res.ProbedPrices["veo-req"].BillingExpr)
 	assert.Equal(t, `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.03 + u("reference_seconds") * 0.03) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.06 + u("reference_seconds") * 0.06) : tier("1080p", u("seconds") * 0.12 + u("reference_seconds") * 0.12)`, res.ProbedPrices["happywan"].BillingExpr)
-	assert.Equal(t, `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.02) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.04) : tier("1080p", u("seconds") * 0.08)`, res.ProbedPrices["wan3.0-video"].BillingExpr)
+	wanCost, _, err := billingexpr.RunExprWithRequest(res.ProbedPrices["wan3.0-video"].BillingExpr, billingexpr.TokenParams{}, billingexpr.RequestInput{
+		Usage: map[string]any{"seconds": 5.0, "reference_seconds": 3.0, "resolution": "1080p"},
+	})
+	require.NoError(t, err)
+	assert.InDelta(t, 0.64, wanCost, 1e-10)
 	assert.Equal(t, `u("reference_video") == "yes" ? tier("720p_ref", u("tokens") * 5 / 1000000) : tier("720p", u("tokens") * 8 / 1000000)`, res.ProbedPrices["doubao-seedance-2-5-260628"].BillingExpr)
 	assert.Equal(t, `u("resolution") == "4k" ? tier("4k", u("image_count") * 0.03) : u("resolution") == "2k" ? tier("2k", u("image_count") * 0.02) : tier("1k", u("image_count") * 0.01)`, res.ProbedPrices["gpt-image-2.6-sunburst"].BillingExpr)
 	assert.Equal(t, `u("video_input") == "yes" ? tier("video_dubbing", u("seconds") * 0.01) : tier("audio_generation", u("seconds") * 0.002)`, res.ProbedPrices["seed-audio-1.5"].BillingExpr)
-	assert.Equal(t, `u("mode") == "video_dubbing" ? tier("video_dubbing", u("count") * 0.1) : u("mode") == "audio_separation" ? tier("audio_separation", u("count") * 0.04) : tier("audio_generation", u("count") * 0.05)`, res.ProbedPrices["seed-audio-1.5 OR"].BillingExpr)
+	assert.Equal(t, `u("mode") == "video_dubbing" ? tier("video_dubbing", u("count") * 0.1) : u("mode") == "video_translation_dubbing" ? tier("video_translation_dubbing", u("count") * 0.1) : u("mode") == "audio_separation" ? tier("audio_separation", u("count") * 0.04) : tier("audio_generation", u("count") * 0.05)`, res.ProbedPrices["seed-audio-1.5 OR"].BillingExpr)
 
 	refreshed, err := model.GetChannelById(ch.Id, true)
 	require.NoError(t, err)
@@ -1062,15 +1126,15 @@ func TestChannelPriceMaintenanceTkeAPIMarketplace(t *testing.T) {
 
 	const pluginSrc = `export const meta = {
 		apiVersion: 1, key: "tke-test", name: "TKE Test", version: "1.0.0", author: { name: "Test" },
-		models: ["doubao-seedance-2-6-261215", "kling-4.0", "happywan", "artsdance-tx-2-5-260901", "MiniMax-H3", "doubao-seed-audio-1-5-261128", "seed-audio-1.0", "doubao-seedream-5-5-261028", "hy-image-v3.5-preview", "MJ-niji_8"],
+		models: ["doubao-seedance-2-6-261215", "doubao-seedance-2-6-flash-tj", "doubao-seedance-2-6-flash-stj", "kling-4.0", "happywan", "artsdance-tx-2-5-260901", "MiniMax-H3", "doubao-seed-audio-1-5-261128", "seed-audio-1.0", "doubao-seedream-5-5-261028", "hy-image-v3.5-preview", "MJ-niji_8"],
 		fetchMode: "per_task", protocols: ["openai_video"],
 		usageSchema: { seconds: { type: "number", unit: "second" }, resolution: { enum: ["480p", "720p", "768p", "1080p", "2k", "4k"] } },
 		usageProfiles: [
-			{ models: ["doubao-seedance-2-6-261215"], schema: { tokens: { type: "number", unit: "token" }, resolution: { enum: ["480p", "720p", "1080p", "4k"] }, video_input: { enum: ["none", "video"] } }, examples: [{ label: "720p", facts: { tokens: 1000, resolution: "720p", video_input: "none" } }] },
-			{ models: ["kling-4.0"], schema: { seconds: { type: "number", unit: "second" }, resolution: { enum: ["720p", "1080p"] }, video_input: { enum: ["none", "video"] } } },
+			{ models: ["doubao-seedance-2-6-261215", "doubao-seedance-2-6-flash-tj"], schema: { tokens: { type: "number", unit: "token" }, resolution: { enum: ["480p", "720p", "1080p", "4k"] }, video_input: { enum: ["none", "video"] } }, examples: [{ label: "720p", facts: { tokens: 1000, resolution: "720p", video_input: "none" } }] },
+			{ models: ["kling-4.0"], schema: { reference_seconds: { type:"number", unit:"second" }, seconds: { type: "number", unit: "second" }, resolution: { enum: ["720p", "1080p"] }, video_input: { enum: ["none", "video"] } } },
 			{ models: ["happywan", "artsdance-tx-2-5-260901"], schema: { seconds: { type: "number", unit: "second" }, reference_seconds: { type: "number", unit: "second" }, resolution: { enum: ["480p", "720p", "1080p", "2k", "4k"] }, video_input: { enum: ["none", "video"] } } },
 			{ models: ["doubao-seed-audio-1-5-261128"], schema: { seconds: { type: "number", unit: "second" }, mode: { enum: ["text", "separate", "dubbing", "video_ref"] } } },
-			{ models: ["seed-audio-1.0"], schema: { seconds: { type: "number", unit: "second" } } },
+			{ models: ["seed-audio-1.0", "doubao-seedance-2-6-flash-stj"], schema: { seconds: { type: "number", unit: "second" } } },
 			{ models: ["doubao-seedream-5-5-261028"], schema: { image_count: { type: "number", unit: "count" }, resolution: { enum: ["1k", "1.5k", "2k"] } } },
 			{ models: ["hy-image-v3.5-preview"], schema: { image_count: { type: "number", unit: "count" }, resolution: { enum: ["1k", "2k", "4k"] } } },
 			{ models: ["MJ-niji_8"], schema: { count: { type: "number", unit: "count" }, resolution: { enum: ["1k", "2k"] } } }
@@ -1100,6 +1164,9 @@ func TestChannelPriceMaintenanceTkeAPIMarketplace(t *testing.T) {
 		if r.URL.Path == "/api/v1/marketplace/public" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"models":[
+				{"created_at":"2026-12-25T00:00:00Z","model_id":"doubao-seedance-2-6-flash-stj","name":"doubao-seedance-2-6-flash-tj","billing":{"billing_type":"duration","billing_rule":"standard","duration_rate":0.7}},
+				{"created_at":"2026-04-21T00:00:00Z","model_id":"doubao-seedance-2-6-flash-stj","billing":{"billing_type":"duration","billing_rule":"standard","duration_rate":0.35}},
+                {"model_id":"doubao-seedance-2-6-flash-tj","global_discount":0.7,"global_discount_enabled":1,"billing":{"billing_type":"tokens","billing_rule":"seedance2.0","extended_config":"{\"resolution_rates\":{\"720p\":{\"with_video\":40,\"without_video\":70},\"1080p\":{\"with_video\":50,\"without_video\":80}}}"}},
 				{"model_id":"doubao-seedance-2-6-261215","global_discount":0.7,"global_discount_enabled":1,"billing":{"billing_type":"tokens","billing_rule":"seedance2.0","extended_config":"{\"resolution_rates\":{\"720p\":{\"with_video\":40,\"without_video\":70},\"1080p\":{\"with_video\":50,\"without_video\":80}}}"}},
 				{"model_id":"kling-4.0","global_discount":0.7,"global_discount_enabled":1,"billing":{"billing_type":"duration","billing_rule":"kling4_video","extended_config":"{\"resolution_rates\":{\"720p\":{\"no_input\":1.0,\"with_input\":0.6},\"1080p\":{\"no_input\":1.5,\"with_input\":0.9}}}"}},
 				{"model_id":"happywan","global_discount":1.0,"global_discount_enabled":1,"billing":{"billing_type":"duration","billing_rule":"video_seconds_io","pricing_tiers":"[{\"enabled\":true,\"resolution\":\"720P\",\"rate\":0.7,\"input_rate\":0.7}]"}},
@@ -1128,7 +1195,7 @@ func TestChannelPriceMaintenanceTkeAPIMarketplace(t *testing.T) {
 		Status:  common.ChannelStatusEnabled,
 		Key:     "sk-km",
 		BaseURL: &base,
-		Models:  "doubao-seedance-2-6-261215,kling-4.0,happywan,artsdance-tx-2-5-260901,MiniMax-H3,doubao-seed-audio-1-5-261128,seed-audio-1.0,doubao-seedream-5-5-261028,hy-image-v3.5-preview,MJ-niji_8",
+		Models:  "doubao-seedance-2-6-261215,doubao-seedance-2-6-flash-tj,doubao-seedance-2-6-flash-stj,kling-4.0,happywan,artsdance-tx-2-5-260901,MiniMax-H3,doubao-seed-audio-1-5-261128,seed-audio-1.0,doubao-seedream-5-5-261028,hy-image-v3.5-preview,MJ-niji_8",
 		Group:   "default",
 	}
 	chPlugin.SetSetting(dto.ChannelSettings{TaskPluginKey: "tke-test"})
@@ -1137,14 +1204,16 @@ func TestChannelPriceMaintenanceTkeAPIMarketplace(t *testing.T) {
 	res, err := probeChannelCostPrices(context.Background(), chPlugin, false)
 	require.NoError(t, err)
 	assert.Equal(t, "tkeapi_marketplace", res.Source)
-	assert.Equal(t, 10, res.ProbedCount)
+	assert.Equal(t, 12, res.ProbedCount)
+	assert.Contains(t, res.ProbedPrices["doubao-seedance-2-6-flash-tj"].BillingExpr, `u("tokens") * 7 / 1000000`)
+	assert.Contains(t, res.ProbedPrices["doubao-seedance-2-6-flash-stj"].BillingExpr, `u("seconds") * 0.1`)
 	reloadedPlugin, err := model.GetChannelById(chPlugin.Id, true)
 	require.NoError(t, err)
 	assert.Equal(t, "CNY", reloadedPlugin.GetOtherSettings().UpstreamCurrency)
 	assert.Contains(t, res.ProbedPrices["doubao-seedance-2-6-261215"].BillingExpr, `u("tokens") * 7 / 1000000`)
 	assert.Contains(t, res.ProbedPrices["kling-4.0"].BillingExpr, `u("seconds") * 0.1`)
-	assert.Contains(t, res.ProbedPrices["happywan"].BillingExpr, `(u("seconds") + u("reference_seconds")) * 0.1`)
-	assert.Contains(t, res.ProbedPrices["artsdance-tx-2-5-260901"].BillingExpr, `(u("seconds") + u("reference_seconds")) * 0.1`)
+	assert.Contains(t, res.ProbedPrices["happywan"].BillingExpr, `u("seconds") * 0.1 + u("reference_seconds") * 0.1`)
+	assert.Contains(t, res.ProbedPrices["artsdance-tx-2-5-260901"].BillingExpr, `u("seconds") * 0.1 + u("reference_seconds") * 0.1`)
 	assert.Equal(t, `tier("base", u("seconds") * 0.1)`, res.ProbedPrices["MiniMax-H3"].BillingExpr)
 	assert.Contains(t, res.ProbedPrices["doubao-seed-audio-1-5-261128"].BillingExpr, `u("mode") == "separate"`)
 	assert.Equal(t, `tier("seconds", u("seconds") * 0.002)`, res.ProbedPrices["seed-audio-1.0"].BillingExpr)
@@ -1175,4 +1244,114 @@ func TestChannelPriceMaintenanceTkeAPIMarketplace(t *testing.T) {
 	assert.InDelta(t, 0.8, resText.ProbedPrices["deepseek-v4.1-flash-1214"].OutputPerM, 1e-6)
 	assert.Contains(t, resText.ProbedPrices["gpt-6.2-sol"].BillingExpr, "len <= 272000")
 	assert.InDelta(t, 30.0, resText.ProbedPrices["seed-tts-2.0"].InputPerM, 1e-6)
+}
+
+func TestChannelPriceMaintenanceTkeTextPricing(t *testing.T) {
+	cacheDiscount := 1.1
+	item := tkeAPIMarketplaceItem{TypeName: "聊天", GlobalDiscountEnabled: 1, GlobalDiscount: 0.5, CacheReadGlobalDiscount: &cacheDiscount}
+	item.Billing.BillingType = "tokens"
+	item.Billing.BillingRule = "gpt_chat"
+	item.Billing.ExtendedConfig = `{"service_tier_fast_multiplier":2}`
+	item.Billing.PricingTiers = `[
+		{"max_prompt_tokens":272,"prompt_rate":10,"completion_rate":50,"cached_rate":2,"cache_write_rate":20,"cache_write_12h_rate":30},
+		{"max_prompt_tokens":1000,"prompt_rate":20,"completion_rate":75,"cached_rate":4,"cache_write_rate":30,"cache_write_12h_rate":60}
+	]`
+	for _, tc := range []struct {
+		length  float64
+		forward bool
+		body    string
+		want    float64
+	}{
+		{272000, true, "{}", 35.75},
+		{272001, false, `{"service_tier":"priority"}`, 60.5625},
+		{272001, true, `{"service_tier":"priority"}`, 121.125},
+	} {
+		cost, err := convertTkeAPIItemToOrdinaryCost(item, 0.5, 0, tc.forward, false)
+		require.NoError(t, err)
+		require.NotNil(t, cost)
+		selling, err := applyMarkupToCostPrice(*cost, 25)
+		require.NoError(t, err)
+		got, _, err := billingexpr.RunExprWithRequest(selling, billingexpr.TokenParams{Len: tc.length, P: 1, C: 1, CR: 1, CC: 1, CC12h: 1}, billingexpr.RequestInput{Body: []byte(tc.body)})
+		require.NoError(t, err)
+		assert.InDelta(t, tc.want, got, 1e-8)
+	}
+
+	item.Billing.BillingRule = "doubao_chat"
+	item.Billing.ExtendedConfig = `{"doubao_fast_enabled":true}`
+	item.Billing.PricingTiers = `[{"prompt_rate":1,"completion_rate":2,"audio_prompt_rate":15,"fast_prompt_rate":2,"fast_completion_rate":4,"fast_audio_prompt_rate":30}]`
+	cost, err := convertTkeAPIItemToOrdinaryCost(item, 1, 0, true, false)
+	require.NoError(t, err)
+	require.NotNil(t, cost)
+	got, _, err := billingexpr.RunExprWithRequest(cost.BillingExpr, billingexpr.TokenParams{AI: 1}, billingexpr.RequestInput{Body: []byte(`{"service_tier":"fast"}`)})
+	require.NoError(t, err)
+	assert.Equal(t, 15.0, got)
+
+	item.Billing.BillingRule = "standard"
+	item.Billing.PricingTiers = ""
+	item.Billing.PromptRate = 6
+	item.Billing.ExtendedConfig = `{"enable_time_multipliers":true,"time_multipliers":[{"days":[1,2,3,4,5,6,7],"all_day":true,"multiplier":2}]}`
+	cost, err = convertTkeAPIItemToOrdinaryCost(item, 1, 0, false, false)
+	require.NoError(t, err)
+	require.NotNil(t, cost)
+	got, _, err = billingexpr.RunExpr(cost.BillingExpr, billingexpr.TokenParams{P: 1})
+	require.NoError(t, err)
+	assert.Equal(t, 6.0, got)
+
+	item.Billing.ExtendedConfig = `{"enable_time_multipliers":true,"time_multipliers":[{"start":"bad","end":"12:00","multiplier":2}]}`
+	_, err = convertTkeAPIItemToOrdinaryCost(item, 1, 0, false, false)
+	require.Error(t, err)
+}
+
+func TestChannelPriceMaintenanceXCM(t *testing.T) {
+	var catalog xcmPublicPrices
+	require.NoError(t, common.UnmarshalJsonStr(`{"status":"ok","models":[{"model":"demo","enabled":true,"groups":[
+		{"name":"国模【稳定全模型】海外企业部署","enabled":true,"multiplier":"0.08","billing_mode":"token",
+		"local_price":{"input_price":2,"output_price":8,"cache_read_price":0.04,"cache_write_price":null,"cache_write_1h_price":null},
+		"final_price":{"input_price":0.16,"output_price":0.64,"cache_read_price":0.0032,"cache_write_price":null,"cache_write_1h_price":null,"per_request_price":null}}
+	]}]}`, &catalog))
+	prices, err := catalog.costs([]string{"demo"}, "", "xcm:domestic:0.08", 1.0/7)
+	require.NoError(t, err)
+	sale, err := applyMarkupToCostPrice(prices.ProbedPrices["demo"], 25)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		input   float64
+		wantCNY float64
+	}{{1, 0.000625}, {1e6, 0.2}} {
+		got, _, err := billingexpr.RunExpr(sale, billingexpr.TokenParams{P: tc.input})
+		require.NoError(t, err)
+		assert.InDelta(t, tc.wantCNY, got*7/1e6, 1e-10)
+	}
+	for _, modelNames := range [][]string{{"demo", "missing"}, {"demo"}} {
+		if len(modelNames) == 1 {
+			catalog.Models[0].Groups[0].Multiplier = "0.15"
+		}
+		prices, err = catalog.costs(modelNames, "", "xcm:domestic:0.08", 1.0/7)
+		require.Error(t, err)
+		assert.Empty(t, prices.ProbedPrices)
+	}
+}
+
+func TestChannelPriceMaintenanceXCMFreeFast(t *testing.T) {
+	var catalog xcmPublicPrices
+	require.NoError(t, common.UnmarshalJsonStr(`{"status":"ok","models":[{"model":"gpt-6.2-sol","enabled":true,"groups":[]}]}`, &catalog))
+	for _, name := range []string{"GPT【免费Fast】【Pro大客户组】", "GPT【免费Fast】【精养不降智】"} {
+		catalog.Models[0].Groups = append(catalog.Models[0].Groups, xcmGroupPrice{
+			Name: name, Enabled: true, Multiplier: "0.12", BillingMode: "token",
+			LocalPrice: map[string]any{"input_price": 2.0, "output_price": 10.0, "cache_read_price": 0.1, "cache_write_price": 2.5, "cache_write_1h_price": 5.0},
+			FinalPrice: map[string]any{"input_price": 0.24, "output_price": 1.2, "cache_read_price": 0.012, "cache_write_price": 0.3, "cache_write_1h_price": 0.6, "per_request_price": nil},
+		})
+	}
+	prices, err := catalog.costs([]string{"gpt-6.2-sol"}, "", "xcm:gpt:0.12", 1.0/7)
+	require.NoError(t, err)
+	for _, tc := range []struct{ length, want float64 }{{272000, 2.352}, {272001, 4.104}} {
+		got, _, err := billingexpr.RunExpr(prices.ProbedPrices["gpt-6.2-sol"].BillingExpr, billingexpr.TokenParams{P: 1, C: 1, CR: 1, CC: 1, CC12h: 1, Len: tc.length})
+		require.NoError(t, err)
+		assert.InDelta(t, tc.want, got*7, 1e-10)
+	}
+	group := &catalog.Models[0].Groups[1]
+	group.LocalPrice["output_price"] = 20.0
+	group.FinalPrice["output_price"] = 2.4
+	prices, err = catalog.costs([]string{"gpt-6.2-sol"}, "", "xcm:gpt:0.12", 1.0/7)
+	require.Error(t, err)
+	assert.Empty(t, prices.ProbedPrices)
 }

@@ -19,12 +19,12 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -40,8 +40,12 @@ const (
 )
 
 var (
+	// Prompt Hubs publishes reference input prices in the CNY model description only.
+	promptHubsReferencePrice = regexp.MustCompile(`参考图≤(?:14（|5张，)(每张|首张免费，第2张起)\s*([0-9]+(?:\.[0-9]+)?)\s*元`)
+
+	billingMinimumCoeffRe = regexp.MustCompile(`(tier\("[^"]+",\s*max\(\s*)([0-9]+(?:\.[0-9]+)?)(,\s*p\s*\*)`)
 	// Matches `p * 1.23`, `cr * 0.044`, `c * 3.96`, `cc * 2`, `cc1h * 4`, `cc12h * 4`, `img * 8`, `img_cr * 2`, `ai * 1`, `ao * 2`.
-	billingTokenCoeffRe = regexp.MustCompile(`\b(p|cr|cc12h|cc1h|cc|img_cr|img_o|img|ai|ao|c)(\s*\*\s*)([0-9]+(?:\.[0-9]+)?)`)
+	billingUnitCoeffRe = regexp.MustCompile(`\b(p|cr|cc12h|cc1h|cc|img_cr|img_o|img|ai|ao|c|image_count|max\(0, \(param\("reference_image_count"\) \?\? 0\.0\) - [01]\))(\s*\*\s*)([0-9]+(?:\.[0-9]+)?)`)
 	// Matches `fixed(0.01)`.
 	billingFixedCoeffRe = regexp.MustCompile(`\bfixed(\s*\(\s*)([0-9]+(?:\.[0-9]+)?)(\s*\))`)
 	// Matches `u("seconds") * 0.06` or `0.06 * u("seconds")`.
@@ -50,8 +54,8 @@ var (
 )
 
 func scaleBillingExpr(raw string, factor float64) string {
-	scaled := billingTokenCoeffRe.ReplaceAllStringFunc(raw, func(match string) string {
-		groups := billingTokenCoeffRe.FindStringSubmatch(match)
+	scaled := billingUnitCoeffRe.ReplaceAllStringFunc(raw, func(match string) string {
+		groups := billingUnitCoeffRe.FindStringSubmatch(match)
 		if len(groups) != 4 {
 			return match
 		}
@@ -59,7 +63,15 @@ func scaleBillingExpr(raw string, factor float64) string {
 		if err != nil {
 			return match
 		}
-		return groups[1] + groups[2] + formatPriceNumber(val*factor)
+		return groups[1] + groups[2] + precisePrice(val*factor)
+	})
+	scaled = billingMinimumCoeffRe.ReplaceAllStringFunc(scaled, func(match string) string {
+		groups := billingMinimumCoeffRe.FindStringSubmatch(match)
+		val, err := strconv.ParseFloat(groups[2], 64)
+		if err != nil {
+			return match
+		}
+		return groups[1] + precisePrice(val*factor) + groups[3]
 	})
 	scaled = billingFixedCoeffRe.ReplaceAllStringFunc(scaled, func(match string) string {
 		groups := billingFixedCoeffRe.FindStringSubmatch(match)
@@ -70,7 +82,7 @@ func scaleBillingExpr(raw string, factor float64) string {
 		if err != nil {
 			return match
 		}
-		return "fixed" + groups[1] + formatPriceNumber(val*factor) + groups[3]
+		return "fixed" + groups[1] + precisePrice(val*factor) + groups[3]
 	})
 	scaled = billingUsageCoeffRe.ReplaceAllStringFunc(scaled, func(match string) string {
 		groups := billingUsageCoeffRe.FindStringSubmatch(match)
@@ -81,7 +93,7 @@ func scaleBillingExpr(raw string, factor float64) string {
 		if err != nil {
 			return match
 		}
-		return groups[1] + formatPriceNumber(val*factor)
+		return groups[1] + precisePrice(val*factor)
 	})
 	scaled = billingUsagePrefixCoeffRe.ReplaceAllStringFunc(scaled, func(match string) string {
 		groups := billingUsagePrefixCoeffRe.FindStringSubmatch(match)
@@ -92,7 +104,7 @@ func scaleBillingExpr(raw string, factor float64) string {
 		if err != nil {
 			return match
 		}
-		return formatPriceNumber(val*factor) + groups[2]
+		return precisePrice(val*factor) + groups[2]
 	})
 	return scaled
 }
@@ -223,6 +235,12 @@ func roundPrice6(value float64) float64 {
 		return 0
 	}
 	return math.Round(value*1e6) / 1e6
+}
+
+// Keep sub-cent rates through currency conversion and markup. Round quota
+// only after multiplying by actual usage.
+func precisePrice(value float64) string {
+	return strconv.FormatFloat(math.Round(value*1e12)/1e12, 'f', -1, 64)
 }
 
 func formatPriceNumber(value float64) string {
@@ -401,18 +419,21 @@ type newAPIStructuredPrice struct {
 }
 
 type newAPIPricingItem struct {
-	ModelName        string                 `json:"model_name"`
-	QuotaType        int                    `json:"quota_type"`
-	ModelRatio       float64                `json:"model_ratio"`
-	CompletionRatio  float64                `json:"completion_ratio"`
-	CacheRatio       float64                `json:"cache_ratio"`
-	CreateCacheRatio float64                `json:"create_cache_ratio"`
-	ModelPrice       float64                `json:"model_price"`
-	BillingMode      string                 `json:"billing_mode"`
-	BillingUnit      string                 `json:"billing_unit"`
-	BillingExpr      string                 `json:"billing_expr"`
-	EnableGroups     []string               `json:"enable_groups"`
-	Price            *newAPIStructuredPrice `json:"price"`
+	Description       string                           `json:"description"`
+	ModelName         string                           `json:"model_name"`
+	QuotaType         int                              `json:"quota_type"`
+	ModelRatio        float64                          `json:"model_ratio"`
+	CompletionRatio   float64                          `json:"completion_ratio"`
+	CacheRatio        float64                          `json:"cache_ratio"`
+	CreateCacheRatio  float64                          `json:"create_cache_ratio"`
+	ModelPrice        float64                          `json:"model_price"`
+	BillingMode       string                           `json:"billing_mode"`
+	BillingUnit       string                           `json:"billing_unit"`
+	VideoSecondsBasis string                           `json:"video_seconds_basis"`
+	BillingExpr       string                           `json:"billing_expr"`
+	EnableGroups      []string                         `json:"enable_groups"`
+	Price             *newAPIStructuredPrice           `json:"price"`
+	GroupPrices       map[string]newAPIStructuredPrice `json:"group_prices"`
 }
 
 var (
@@ -421,7 +442,7 @@ var (
 	marketplaceResRefRe       = regexp.MustCompile(`lower\(u\("resolution"\)\)\s*==\s*"([^"]+)"\s*&&\s*u\("video_count"\)\s*(==\s*0|>\s*0)\s*\?\s*tier\("[^"]+",\s*([0-9]+(?:\.[0-9]+)?)\)`)
 	marketplaceSizePairRe     = regexp.MustCompile(`param\("size"\)\s*==\s*"([^"]+)"\s*\?\s*tier\("[^"]+",\s*([0-9]+(?:\.[0-9]+)?)\)`)
 	marketplaceAudioDubRe     = regexp.MustCompile(`u\("video_count"\)\s*>\s*0\s*\?\s*tier\("[^"]+",[^*]+\*\s*([0-9]+(?:\.[0-9]+)?)\)\s*:\s*tier\("[^"]+",[^*]+\*\s*([0-9]+(?:\.[0-9]+)?)\)`)
-	marketplaceAudioModeRe    = regexp.MustCompile(`u\("mode"\)\s*==\s*"([^"]+)"\s*\?\s*tier\("[^"]+",[^*]+\*\s*([0-9]+(?:\.[0-9]+)?)\)`)
+	marketplaceAudioModeRe    = regexp.MustCompile(`u\("mode"\)\s*==\s*"([^"]+)"\s*\?\s*tier\("[^"]+",\s*ceil\(u\("source_seconds"\)\s*/\s*60(?:\.0+)?\)\s*\*\s*(?:u\("language_count"\)\s*\*\s*)?([0-9]+(?:\.[0-9]+)?)\)`)
 	marketplaceTrailingMultRe = regexp.MustCompile(`\*\s*([0-9]+(?:\.[0-9]+)?)\s*\)?\s*$`)
 	marketplaceStepDurRe      = regexp.MustCompile(`u\("seconds"\)\s*==\s*([0-9]+)\s*\?\s*tier\("[^"]+",\s*([0-9]+(?:\.[0-9]+)?)\)`)
 	marketplaceSingleTierRe   = regexp.MustCompile(`^\s*tier\("([^"]+)",\s*(?:u\("seconds"\)\s*\*\s*)?([0-9]+(?:\.[0-9]+)?)\)\s*$`)
@@ -523,6 +544,29 @@ func formatMarketplaceResRefChain(expr string, valueFn func(price float64) strin
 	return strings.Join(parts, " : ")
 }
 
+// The supplier's non-square canvases follow pixel area, not the longest edge.
+// Keep the bands in sync with tack2ai-image's normalizeResolution.
+func marketplaceImageResolution(size string) string {
+	switch size {
+	case "1k", "2k", "4k", "8k":
+		return size
+	}
+	w, h, ok := strings.Cut(size, "x")
+	width, errW := strconv.ParseUint(w, 10, 16)
+	height, errH := strconv.ParseUint(h, 10, 16)
+	if !ok || errW != nil || errH != nil || width == 0 || height == 0 {
+		return ""
+	}
+	switch pixels := width * height; {
+	case pixels >= 1280*3840:
+		return "4k"
+	case pixels > 1536*1024:
+		return "2k"
+	default:
+		return "1k"
+	}
+}
+
 func convertMarketplaceItemToTaskExpr(item newAPIPricingItem, schema map[string]jsplugin.UsageFieldSchema) string {
 	bm := strings.ToLower(strings.TrimSpace(item.BillingMode))
 	expr := strings.TrimSpace(item.BillingExpr)
@@ -563,17 +607,14 @@ func convertMarketplaceItemToTaskExpr(item newAPIPricingItem, schema map[string]
 			return fmt.Sprintf(`u("seconds") * %s`, formatPriceNumber(p))
 		})
 	}
-	// 5. Total seconds: input_video_seconds + seconds
-	if strings.Contains(expr, `u("input_video_seconds")`) && hasSeconds {
-		rmap := parseMarketplaceResMap(expr)
-		if hasRefSeconds {
-			return formatMarketplaceResChain(rmap, []string{"480p", "720p", "768p", "1080p", "2k", "4k"}, func(p float64) string {
-				s := formatPriceNumber(p)
-				return fmt.Sprintf(`u("seconds") * %s + u("reference_seconds") * %s`, s, s)
-			})
+	// WAN folds input time into seconds. Other models name both durations explicitly.
+	if item.VideoSecondsBasis == "input_output" || strings.Contains(expr, `u("input_video_seconds")`) {
+		if !hasSeconds || !hasRefSeconds {
+			return ""
 		}
-		return formatMarketplaceResChain(rmap, []string{"480p", "720p", "768p", "1080p", "2k", "4k"}, func(p float64) string {
-			return fmt.Sprintf(`u("seconds") * %s`, formatPriceNumber(p))
+		return formatMarketplaceResChain(parseMarketplaceResMap(expr), []string{"480p", "720p", "768p", "1080p", "2k", "4k"}, func(p float64) string {
+			s := formatPriceNumber(p)
+			return fmt.Sprintf(`u("seconds") * %s + u("reference_seconds") * %s`, s, s)
 		})
 	}
 	// 6. Image size matrix: param("size")
@@ -582,41 +623,26 @@ func convertMarketplaceItemToTaskExpr(item newAPIPricingItem, schema map[string]
 		if len(pairs) > 0 {
 			tierMap := map[string]float64{}
 			allTiers := true
-			priceSet := map[float64]bool{}
 			for _, m := range pairs {
 				val, err := strconv.ParseFloat(m[2], 64)
-				if err != nil || val < 0 {
-					continue
-				}
 				sz := strings.ToLower(strings.TrimSpace(m[1]))
-				priceSet[val] = true
-				switch sz {
-				case "1k", "2k", "4k", "8k":
-					tierMap[sz] = val
-				default:
-					allTiers = false
+				res := marketplaceImageResolution(sz)
+				if err != nil || val < 0 || res == "" {
+					return ""
 				}
+				if previous, ok := tierMap[res]; ok && val != previous {
+					return ""
+				}
+				allTiers = allTiers && sz == res
+				tierMap[res] = val
 			}
-			if allTiers && len(tierMap) > 0 {
-				return formatMarketplaceResChain(tierMap, []string{"1k", "2k", "4k", "8k"}, func(p float64) string {
-					return fmt.Sprintf(`u("image_count") * %s`, formatPriceNumber(p))
-				})
+			order := []string{"1k", "2k", "4k", "8k"}
+			if !allTiers && len(tierMap) >= 3 {
+				slices.Reverse(order)
 			}
-			prices := make([]float64, 0, len(priceSet))
-			for p := range priceSet {
-				prices = append(prices, p)
-			}
-			slices.Sort(prices)
-			switch len(prices) {
-			case 1:
-				return fmt.Sprintf(`tier("image", u("image_count") * %s)`, formatPriceNumber(prices[0]))
-			case 2:
-				return fmt.Sprintf(`u("resolution") == "1k" ? tier("1k", u("image_count") * %s) : tier("2k", u("image_count") * %s)`,
-					formatPriceNumber(prices[0]), formatPriceNumber(prices[1]))
-			default:
-				return fmt.Sprintf(`u("resolution") == "4k" ? tier("4k", u("image_count") * %s) : u("resolution") == "2k" ? tier("2k", u("image_count") * %s) : tier("1k", u("image_count") * %s)`,
-					formatPriceNumber(prices[len(prices)-1]), formatPriceNumber(prices[1]), formatPriceNumber(prices[0]))
-			}
+			return formatMarketplaceResChain(tierMap, order, func(p float64) string {
+				return fmt.Sprintf(`u("image_count") * %s`, formatPriceNumber(p))
+			})
 		}
 	}
 	// 7. Audio dubbing vs generation: u("video_count") > 0 + u("seconds")
@@ -634,6 +660,9 @@ func convertMarketplaceItemToTaskExpr(item newAPIPricingItem, schema map[string]
 	if (strings.Contains(expr, `u("mode")`) || strings.Contains(expr, `u("prompt_chars")`)) && hasCount {
 		if strings.Contains(expr, `u("mode")`) && hasMode {
 			modeMatches := marketplaceAudioModeRe.FindAllStringSubmatch(expr, -1)
+			if len(modeMatches) != strings.Count(expr, `u("mode")`) {
+				return ""
+			}
 			fallback := 0.0
 			if fm := marketplaceTrailingMultRe.FindStringSubmatch(expr); len(fm) == 2 {
 				fallback, _ = strconv.ParseFloat(fm[1], 64)
@@ -806,11 +835,14 @@ func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, bas
 }
 
 type tkeAPIMarketplaceItem struct {
-	ModelID               string  `json:"model_id"`
-	Name                  string  `json:"name"`
-	GlobalDiscount        float64 `json:"global_discount"`
-	GlobalDiscountEnabled int     `json:"global_discount_enabled"`
-	Billing               struct {
+	CreatedAt               string   `json:"created_at"`
+	TypeName                string   `json:"type_name"`
+	CacheReadGlobalDiscount *float64 `json:"cache_read_global_discount"`
+	ModelID                 string   `json:"model_id"`
+	Name                    string   `json:"name"`
+	GlobalDiscount          float64  `json:"global_discount"`
+	GlobalDiscountEnabled   int      `json:"global_discount_enabled"`
+	Billing                 struct {
 		BillingType             string  `json:"billing_type"`
 		BillingRule             string  `json:"billing_rule"`
 		PromptRate              float64 `json:"prompt_rate"`
@@ -826,19 +858,29 @@ type tkeAPIMarketplaceItem struct {
 }
 
 type tkeAPIPricingTier struct {
-	Enabled         *bool   `json:"enabled"`
-	Resolution      string  `json:"resolution"`
-	MaxPixelsWan    float64 `json:"max_pixels_wan"`
-	MaxPromptTokens float64 `json:"max_prompt_tokens"`
-	Rate            float64 `json:"rate"`
-	InputRate       float64 `json:"input_rate"`
-	RateNoRef       float64 `json:"rate_no_ref"`
-	RateRef         float64 `json:"rate_ref"`
-	InputRateRef    float64 `json:"input_rate_ref"`
-	PromptRate      float64 `json:"prompt_rate"`
-	CompletionRate  float64 `json:"completion_rate"`
-	CachedRate      float64 `json:"cached_rate"`
-	CacheWriteRate  float64 `json:"cache_write_rate"`
+	HDR                 bool    `json:"hdr"`
+	LayerRate           float64 `json:"layer_rate"`
+	MaxCompletionTokens float64 `json:"max_completion_tokens"`
+	CacheWrite1hRate    float64 `json:"cache_write_1h_rate"`
+	CacheWrite12hRate   float64 `json:"cache_write_12h_rate"`
+	AudioPromptRate     float64 `json:"audio_prompt_rate"`
+	FastPromptRate      float64 `json:"fast_prompt_rate"`
+	FastCompletionRate  float64 `json:"fast_completion_rate"`
+	FastCachedRate      float64 `json:"fast_cached_rate"`
+	FastAudioPromptRate float64 `json:"fast_audio_prompt_rate"`
+	Enabled             *bool   `json:"enabled"`
+	Resolution          string  `json:"resolution"`
+	MaxPixelsWan        float64 `json:"max_pixels_wan"`
+	MaxPromptTokens     float64 `json:"max_prompt_tokens"`
+	Rate                float64 `json:"rate"`
+	InputRate           float64 `json:"input_rate"`
+	RateNoRef           float64 `json:"rate_no_ref"`
+	RateRef             float64 `json:"rate_ref"`
+	InputRateRef        float64 `json:"input_rate_ref"`
+	PromptRate          float64 `json:"prompt_rate"`
+	CompletionRate      float64 `json:"completion_rate"`
+	CachedRate          float64 `json:"cached_rate"`
+	CacheWriteRate      float64 `json:"cache_write_rate"`
 }
 
 type tkeAPIExtendedConfig struct {
@@ -860,7 +902,7 @@ func tkeAPICNYToUSDFactor(settings dto.ChannelOtherSettings) float64 {
 }
 
 func tkeAPIFormatPrice(cny, mult float64) string {
-	return formatPriceNumber(roundPrice6(cny * mult))
+	return precisePrice(cny * mult)
 }
 
 func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schema map[string]jsplugin.UsageFieldSchema) string {
@@ -931,6 +973,14 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 		return strings.Join(parts, " : ")
 
 	case "duration:video_res_ref", "duration:kling4_video":
+		withInput := func(rate float64) string {
+			price := tkeAPIFormatPrice(rate, mult)
+			term := `u("seconds") * ` + price
+			if b.BillingRule == "kling4_video" {
+				term += ` + u("reference_seconds") * ` + price
+			}
+			return term
+		}
 		rates := normResMap(ext.ResolutionRates)
 		if len(rates) == 0 {
 			return ""
@@ -954,7 +1004,7 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 				continue
 			}
 			if wi := rv["with_input"]; wi > 0 {
-				parts = append(parts, fmt.Sprintf(`u("resolution") == %q && u("video_input") == "video" ? tier("%s_v2v", u("seconds") * %s)`, r, r, tkeAPIFormatPrice(wi, mult)))
+				parts = append(parts, fmt.Sprintf(`u("resolution") == %q && u("video_input") == "video" ? tier("%s_v2v", %s)`, r, r, withInput(wi)))
 			}
 			if ni := rv["no_input"]; ni > 0 {
 				parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("seconds") * %s)`, r, r, tkeAPIFormatPrice(ni, mult)))
@@ -962,7 +1012,7 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 		}
 		base := rates[defaultRes]
 		if wi := base["with_input"]; wi > 0 {
-			parts = append(parts, fmt.Sprintf(`u("video_input") == "video" ? tier("%s_v2v", u("seconds") * %s)`, defaultRes, tkeAPIFormatPrice(wi, mult)))
+			parts = append(parts, fmt.Sprintf(`u("video_input") == "video" ? tier("%s_v2v", %s)`, defaultRes, withInput(wi)))
 		}
 		if ni := base["no_input"]; ni > 0 {
 			parts = append(parts, fmt.Sprintf(`tier("%s", u("seconds") * %s)`, defaultRes, tkeAPIFormatPrice(ni, mult)))
@@ -970,10 +1020,15 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 		return strings.Join(parts, " : ")
 
 	case "duration:video_seconds_io":
+		hdr := map[string]tkeAPIPricingTier{}
 		byRes := map[string]tkeAPIPricingTier{}
 		for _, t := range enabledTiers {
 			r := strings.ToLower(strings.TrimSpace(t.Resolution))
 			if r != "" && t.Rate > 0 {
+				if t.HDR {
+					hdr[r] = t
+					continue
+				}
 				byRes[r] = t
 			}
 		}
@@ -991,13 +1046,16 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 		}
 		tierExpr := func(label string, t tkeAPIPricingTier) string {
 			inRate := t.InputRate
-			if inRate <= 0 || inRate == t.Rate {
-				return fmt.Sprintf(`tier(%q, (u("seconds") + u("reference_seconds")) * %s)`, label, tkeAPIFormatPrice(t.Rate, mult))
+			if inRate <= 0 {
+				inRate = t.Rate
 			}
 			return fmt.Sprintf(`tier(%q, u("seconds") * %s + u("reference_seconds") * %s)`, label, tkeAPIFormatPrice(t.Rate, mult), tkeAPIFormatPrice(inRate, mult))
 		}
-		parts := make([]string, 0, len(byRes))
+		parts := make([]string, 0, len(byRes)+len(hdr))
 		for _, r := range resOrder {
+			if h, ok := hdr[r]; ok {
+				parts = append(parts, fmt.Sprintf(`u("resolution") == %q && u("dynamic_range") == "hdr" ? %s`, r, tierExpr(r+"_hdr", h)))
+			}
 			if r == defaultRes {
 				continue
 			}
@@ -1042,16 +1100,16 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 			out := make([]string, 0, 2)
 			if withRef != noRef {
 				if condPrefix != "" {
-					out = append(out, fmt.Sprintf(`%s && u("video_input") == "video" ? tier("%s_v2v", (u("seconds") + u("reference_seconds")) * %s)`, condPrefix, r, tkeAPIFormatPrice(withRef, mult)))
+					out = append(out, fmt.Sprintf(`%s && u("video_input") == "video" ? tier("%s_v2v", u("seconds") * %s + u("reference_seconds") * %[3]s)`, condPrefix, r, tkeAPIFormatPrice(withRef, mult)))
 					out = append(out, fmt.Sprintf(`%s ? tier("%s", u("seconds") * %s)`, condPrefix, r, tkeAPIFormatPrice(noRef, mult)))
 				} else {
-					out = append(out, fmt.Sprintf(`u("video_input") == "video" ? tier("%s_v2v", (u("seconds") + u("reference_seconds")) * %s)`, r, tkeAPIFormatPrice(withRef, mult)))
+					out = append(out, fmt.Sprintf(`u("video_input") == "video" ? tier("%s_v2v", u("seconds") * %s + u("reference_seconds") * %[2]s)`, r, tkeAPIFormatPrice(withRef, mult)))
 					out = append(out, fmt.Sprintf(`tier("%s", u("seconds") * %s)`, r, tkeAPIFormatPrice(noRef, mult)))
 				}
 			} else if condPrefix != "" {
-				out = append(out, fmt.Sprintf(`%s ? tier("%s", (u("seconds") + u("reference_seconds")) * %s)`, condPrefix, r, tkeAPIFormatPrice(noRef, mult)))
+				out = append(out, fmt.Sprintf(`%s ? tier("%s", u("seconds") * %s + u("reference_seconds") * %[3]s)`, condPrefix, r, tkeAPIFormatPrice(noRef, mult)))
 			} else {
-				out = append(out, fmt.Sprintf(`tier("%s", (u("seconds") + u("reference_seconds")) * %s)`, r, tkeAPIFormatPrice(noRef, mult)))
+				out = append(out, fmt.Sprintf(`tier("%s", u("seconds") * %s + u("reference_seconds") * %[2]s)`, r, tkeAPIFormatPrice(noRef, mult)))
 			}
 			return out
 		}
@@ -1070,6 +1128,10 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 		return strings.Join(parts, " : ")
 
 	case "duration:minimax_h3", "duration:video_resolution":
+		extra := ""
+		if b.BillingRule == "minimax_h3" && b.PromptRate > 0 {
+			extra = ` + u("extra_images") * ` + tkeAPIFormatPrice(b.PromptRate, mult)
+		}
 		byRes := map[string]float64{}
 		for _, t := range enabledTiers {
 			r := strings.ToLower(strings.TrimSpace(t.Resolution))
@@ -1102,9 +1164,9 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 			if !ok {
 				continue
 			}
-			parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("seconds") * %s)`, r, r, tkeAPIFormatPrice(rate, mult)))
+			parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("seconds") * %s%s)`, r, r, tkeAPIFormatPrice(rate, mult), extra))
 		}
-		parts = append(parts, fmt.Sprintf(`tier("base", u("seconds") * %s)`, tkeAPIFormatPrice(byRes[defaultRes], mult)))
+		parts = append(parts, fmt.Sprintf(`tier("base", u("seconds") * %s%s)`, tkeAPIFormatPrice(byRes[defaultRes], mult), extra))
 		return strings.Join(parts, " : ")
 
 	case "duration:standard":
@@ -1141,6 +1203,25 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 		return strings.Join(parts, " : ")
 
 	case "requests:volc_seedream_pro":
+		if _, ok := schema["image_count_261"]; ok {
+			var generated, layers []string
+			for _, t := range enabledTiers {
+				key := "image_count_" + strconv.FormatFloat(t.MaxPixelsWan, 'f', -1, 64)
+				if _, exists := schema[key]; !exists || t.Rate <= 0 || t.LayerRate <= 0 {
+					return ""
+				}
+				generated = append(generated, fmt.Sprintf(`u(%q) * %s`, key, tkeAPIFormatPrice(t.Rate, mult)))
+				layers = append(layers, fmt.Sprintf(`u(%q) * %s`, key, tkeAPIFormatPrice(t.LayerRate, mult)))
+			}
+			if len(generated) == 0 {
+				return ""
+			}
+			ref := ` + u("input_images") * ` + tkeAPIFormatPrice(b.PromptRate, mult)
+			if slices.Equal(generated, layers) {
+				return `tier("base", ` + strings.Join(generated, " + ") + ref + ")"
+			}
+			return fmt.Sprintf(`u("mode") == "layer" ? tier("layer", %s) : tier("generate", %s)`, strings.Join(layers, " + ")+ref, strings.Join(generated, " + ")+ref)
+		}
 		var baseRate, highRate float64
 		for _, t := range enabledTiers {
 			if t.Rate <= 0 {
@@ -1171,10 +1252,14 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 		return fmt.Sprintf(`tier("base", u("image_count") * %s)`, tkeAPIFormatPrice(b.FixedRate, mult))
 
 	case "requests:image_resolution", "requests:image_resolution_io":
+		ref := map[string]string{}
 		byRes := map[string]float64{}
 		for _, t := range enabledTiers {
 			r := strings.ToLower(strings.TrimSpace(t.Resolution))
 			if r != "" && t.Rate > 0 {
+				if t.InputRate > 0 {
+					ref[r] = ` + u("input_images") * ` + tkeAPIFormatPrice(t.InputRate, mult)
+				}
 				byRes[r] = t.Rate
 			}
 		}
@@ -1203,131 +1288,252 @@ func convertTkeAPIItemToTaskExpr(item tkeAPIMarketplaceItem, mult float64, schem
 			if !ok {
 				continue
 			}
-			parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("%s") * %s)`, r, r, countField, tkeAPIFormatPrice(rate, mult)))
+			parts = append(parts, fmt.Sprintf(`u("resolution") == %q ? tier("%s", u("%s") * %s%s)`, r, r, countField, tkeAPIFormatPrice(rate, mult), ref[r]))
 		}
-		parts = append(parts, fmt.Sprintf(`tier("%s", u("%s") * %s)`, baseRes, countField, tkeAPIFormatPrice(byRes[baseRes], mult)))
+		parts = append(parts, fmt.Sprintf(`tier("%s", u("%s") * %s%s)`, baseRes, countField, tkeAPIFormatPrice(byRes[baseRes], mult), ref[baseRes]))
 		return strings.Join(parts, " : ")
 	}
 	return ""
 }
 
-func convertTkeAPIItemToOrdinaryCost(item tkeAPIMarketplaceItem, mult float64, now int64) (dto.ChannelProbedCostPrice, bool) {
+type tkeAPITextConfig struct {
+	CacheWriteRate            float64 `json:"cache_write_rate"`
+	CacheWrite1hRate          float64 `json:"cache_write_1h_rate"`
+	CacheWrite12hRate         float64 `json:"cache_write_12h_rate"`
+	ClaudeCacheCreation1h     float64 `json:"claude_cache_creation_1h_rate"`
+	ImagePromptRate           float64 `json:"image_prompt_rate"`
+	ServiceTierFastMultiplier float64 `json:"service_tier_fast_multiplier"`
+	DoubaoFastEnabled         bool    `json:"doubao_fast_enabled"`
+	EnableTimeMultipliers     bool    `json:"enable_time_multipliers"`
+	InvertTimeMultipliers     bool    `json:"invert_time_multipliers"`
+	InvertRemainderMultiplier float64 `json:"invert_remainder_multiplier"`
+	TimeMultipliers           []struct {
+		Days       []int   `json:"days"`
+		AllDay     bool    `json:"all_day"`
+		Start      string  `json:"start"`
+		End        string  `json:"end"`
+		Multiplier float64 `json:"multiplier"`
+	} `json:"time_multipliers"`
+}
+
+func (cfg tkeAPITextConfig) timeTierExpr(base string) (string, error) {
+	fallback := 1.0
+	if cfg.InvertTimeMultipliers {
+		fallback = cfg.InvertRemainderMultiplier
+	}
+	if fallback <= 0 || len(cfg.TimeMultipliers) == 0 {
+		return "", errors.New("invalid time-based pricing")
+	}
+	var parts []string
+	for idx, slot := range cfg.TimeMultipliers {
+		var conditions []string
+		if len(slot.Days) > 0 {
+			days := make([]string, 0, len(slot.Days))
+			for _, day := range slot.Days {
+				if day < 1 || day > 7 {
+					return "", fmt.Errorf("invalid pricing weekday %d", day)
+				}
+				// The marketplace uses Sunday=7, billingexpr uses Sunday=0.
+				days = append(days, fmt.Sprintf(`weekday("Asia/Shanghai") == %d`, day%7))
+			}
+			conditions = append(conditions, "("+strings.Join(days, " || ")+")")
+		}
+		if !slot.AllDay {
+			start, err := time.Parse("15:04", slot.Start)
+			if err != nil {
+				return "", err
+			}
+			end, err := time.Parse("15:04", slot.End)
+			if err != nil || !start.Before(end) {
+				return "", fmt.Errorf("invalid pricing interval %s-%s", slot.Start, slot.End)
+			}
+			if start.Minute() == 0 && end.Minute() == 0 {
+				conditions = append(conditions, fmt.Sprintf(`hour("Asia/Shanghai") >= %d && hour("Asia/Shanghai") < %d`, start.Hour(), end.Hour()))
+			} else {
+				const clock = `(hour("Asia/Shanghai") * 60 + minute("Asia/Shanghai"))`
+				conditions = append(conditions, fmt.Sprintf("%s >= %d && %s < %d", clock, start.Hour()*60+start.Minute(), clock, end.Hour()*60+end.Minute()))
+			}
+		}
+		if len(conditions) == 0 || slot.Multiplier <= 0 {
+			return "", errors.New("invalid pricing time slot")
+		}
+		// The catalogue and usage logs need concrete token tiers for each time window.
+		label := fmt.Sprintf(`tier("slot_%d_`, idx+1)
+		rate := strings.ReplaceAll(scaleBillingExpr(base, slot.Multiplier), `tier("`, label)
+		parts = append(parts, strings.Join(conditions, " && ")+" ? ("+rate+")")
+	}
+	return strings.Join(append(parts, scaleBillingExpr(base, fallback)), " : "), nil
+}
+
+func doubaoFastMultiplier(tiers []tkeAPIPricingTier) float64 {
+	if tiers[0].PromptRate <= 0 {
+		return 0
+	}
+	ratio := tiers[0].FastPromptRate / tiers[0].PromptRate
+	for _, t := range tiers {
+		if roundPrice6(t.PromptRate*ratio) != t.FastPromptRate || roundPrice6(t.CompletionRate*ratio) != t.FastCompletionRate ||
+			roundPrice6(t.CachedRate*ratio) != t.FastCachedRate || roundPrice6(t.AudioPromptRate*ratio) != t.FastAudioPromptRate ||
+			t.CacheWriteRate > 0 || t.CacheWrite1hRate > 0 || t.CacheWrite12hRate > 0 {
+			return 0
+		}
+	}
+	return ratio
+}
+
+func tkeAPITextTierExpr(tiers []tkeAPIPricingTier, mult, cacheMult, imageRate float64, fast bool) (string, error) {
+	parts := make([]string, 0, len(tiers))
+	for idx, t := range tiers {
+		label := "standard"
+		if len(tiers) > 1 {
+			label = fmt.Sprintf("tier_%d", idx+1)
+		}
+		if fast {
+			label = "fast_" + label
+			t.PromptRate, t.CompletionRate = t.FastPromptRate, t.FastCompletionRate
+			t.CachedRate, t.AudioPromptRate = t.FastCachedRate, t.FastAudioPromptRate
+		}
+		if t.PromptRate <= 0 && t.CompletionRate <= 0 {
+			return "", fmt.Errorf("missing token prices for %s", label)
+		}
+		terms := make([]string, 0, 8)
+		for _, field := range []struct {
+			name             string
+			rate, multiplier float64
+		}{
+			{"p", t.PromptRate, mult}, {"c", t.CompletionRate, mult}, {"cr", t.CachedRate, cacheMult},
+			{"cc", t.CacheWriteRate, mult}, {"cc1h", t.CacheWrite1hRate, mult}, {"cc12h", t.CacheWrite12hRate, mult},
+			{"ai", t.AudioPromptRate, mult}, {"img", imageRate, mult},
+		} {
+			if field.rate < 0 || field.multiplier < 0 {
+				return "", fmt.Errorf("invalid %s price in %s", field.name, label)
+			}
+			if field.rate > 0 || field.name == "p" || field.name == "c" {
+				terms = append(terms, field.name+" * "+tkeAPIFormatPrice(field.rate, field.multiplier))
+			}
+		}
+		expr := fmt.Sprintf(`tier(%q, %s)`, label, strings.Join(terms, " + "))
+		if idx < len(tiers)-1 {
+			if t.MaxPromptTokens <= 0 {
+				return "", fmt.Errorf("missing context limit in %s", label)
+			}
+			cond := fmt.Sprintf("len <= %.0f", t.MaxPromptTokens*1000)
+			if t.MaxCompletionTokens > 0 {
+				cond += fmt.Sprintf(" && c <= %.0f", t.MaxCompletionTokens*1000)
+			}
+			expr = cond + " ? " + expr
+		}
+		parts = append(parts, expr)
+	}
+	return strings.Join(parts, " : "), nil
+}
+
+func convertTkeAPIItemToOrdinaryCost(item tkeAPIMarketplaceItem, cnyToUSD float64, now int64, allowTier, allowSpeed bool) (*dto.ChannelProbedCostPrice, error) {
 	b := item.Billing
+	mult := cnyToUSD
+	if item.GlobalDiscountEnabled == 1 && item.GlobalDiscount > 0 {
+		mult *= item.GlobalDiscount
+	}
+	cost := &dto.ChannelProbedCostPrice{Source: "tkeapi_marketplace", UpdatedAt: now}
 	switch b.BillingType + ":" + b.BillingRule {
-	case "tokens:standard", "tokens:glm_5_3", "tokens:kimi_chat", "tokens:claude":
-		if b.PromptRate <= 0 && b.CompletionRate <= 0 {
-			return dto.ChannelProbedCostPrice{}, false
+	case "requests:characters":
+		if b.FixedRate <= 0 {
+			return nil, errors.New("missing character rate")
 		}
-		cacheRead := b.CachedRate
-		if cacheRead <= 0 {
-			cacheRead = b.ClaudeCacheReadRate
-		}
-		cost := dto.ChannelProbedCostPrice{
-			InputPerM:     roundPrice6(b.PromptRate * mult),
-			OutputPerM:    roundPrice6(b.CompletionRate * mult),
-			CacheReadPerM: roundPrice6(cacheRead * mult),
-			Source:        "tkeapi_marketplace",
-			UpdatedAt:     now,
-		}
-		if b.ClaudeCacheCreationRate > 0 {
-			terms := []string{
-				fmt.Sprintf(`p * %s`, formatPriceNumber(cost.InputPerM)),
-				fmt.Sprintf(`c * %s`, formatPriceNumber(cost.OutputPerM)),
-			}
-			if cost.CacheReadPerM > 0 {
-				terms = append(terms, fmt.Sprintf(`cr * %s`, formatPriceNumber(cost.CacheReadPerM)))
-			}
-			terms = append(terms, fmt.Sprintf(`cc * %s`, tkeAPIFormatPrice(b.ClaudeCacheCreationRate, mult)))
-			expr := fmt.Sprintf(`tier("base", %s)`, strings.Join(terms, " + "))
-			if _, err := billingexpr.CompileFromCache(expr); err == nil {
-				cost.BillingExpr = expr
-			}
-		}
-		return cost, true
+		// The marketplace quotes per 10k characters. AudioRequest counts characters.
+		cost.InputPerM = b.FixedRate * 100 * mult
+		cost.BillingExpr = fmt.Sprintf(`tier("characters", p * %s + c * 0)`, precisePrice(cost.InputPerM))
+		return cost, nil
+	case "tokens:standard", "tokens:glm_5_3", "tokens:kimi_chat", "tokens:claude", "tokens:multimodal",
+		"tokens:tiered", "tokens:doubao_chat", "tokens:gpt_chat":
+	default:
+		return nil, nil
+	}
 
-	case "tokens:multimodal":
-		if b.PromptRate <= 0 {
-			return dto.ChannelProbedCostPrice{}, false
+	// Chat cache reads have their own discount, independent of input/output.
+	cacheMult := mult
+	if item.GlobalDiscountEnabled == 1 && item.CacheReadGlobalDiscount != nil && strings.Contains(item.TypeName, "聊天") {
+		cacheMult = cnyToUSD * *item.CacheReadGlobalDiscount
+	}
+	var cfg tkeAPITextConfig
+	if strings.TrimSpace(b.ExtendedConfig) != "" {
+		if err := common.UnmarshalJsonStr(b.ExtendedConfig, &cfg); err != nil {
+			return nil, fmt.Errorf("invalid text pricing configuration: %w", err)
 		}
-		return dto.ChannelProbedCostPrice{
-			InputPerM: roundPrice6(b.PromptRate * mult),
-			Source:    "tkeapi_marketplace",
-			UpdatedAt: now,
-		}, true
-
-	case "tokens:tiered", "tokens:doubao_chat", "tokens:gpt_chat":
-		var rawTiers []tkeAPIPricingTier
-		if strings.TrimSpace(b.PricingTiers) != "" {
-			_ = common.UnmarshalJsonStr(b.PricingTiers, &rawTiers)
+	}
+	var tiers []tkeAPIPricingTier
+	if strings.TrimSpace(b.PricingTiers) != "" {
+		if err := common.UnmarshalJsonStr(b.PricingTiers, &tiers); err != nil {
+			return nil, fmt.Errorf("invalid text pricing tiers: %w", err)
 		}
-		tiers := make([]tkeAPIPricingTier, 0, len(rawTiers))
-		for _, t := range rawTiers {
-			if t.Enabled != nil && !*t.Enabled {
-				continue
+	}
+	if len(tiers) == 0 {
+		t := tkeAPIPricingTier{
+			PromptRate: b.PromptRate, CompletionRate: b.CompletionRate, CachedRate: b.CachedRate,
+			CacheWriteRate: cfg.CacheWriteRate, CacheWrite1hRate: cfg.CacheWrite1hRate, CacheWrite12hRate: cfg.CacheWrite12hRate,
+		}
+		if b.BillingRule == "claude" {
+			if t.CachedRate == 0 {
+				t.CachedRate = b.ClaudeCacheReadRate
 			}
-			if t.PromptRate > 0 || t.CompletionRate > 0 {
-				tiers = append(tiers, t)
-			}
+			t.CacheWriteRate, t.CacheWrite1hRate = b.ClaudeCacheCreationRate, cfg.ClaudeCacheCreation1h
 		}
+		tiers = []tkeAPIPricingTier{t}
+	} else {
+		tiers = slices.DeleteFunc(tiers, func(t tkeAPIPricingTier) bool { return t.Enabled != nil && !*t.Enabled })
 		if len(tiers) == 0 {
-			if b.PromptRate <= 0 && b.CompletionRate <= 0 {
-				return dto.ChannelProbedCostPrice{}, false
-			}
-			return dto.ChannelProbedCostPrice{
-				InputPerM:     roundPrice6(b.PromptRate * mult),
-				OutputPerM:    roundPrice6(b.CompletionRate * mult),
-				CacheReadPerM: roundPrice6(b.CachedRate * mult),
-				Source:        "tkeapi_marketplace",
-				UpdatedAt:     now,
-			}, true
+			return nil, errors.New("no enabled text pricing tiers")
 		}
 		sort.SliceStable(tiers, func(i, j int) bool {
 			return tiers[i].MaxPromptTokens < tiers[j].MaxPromptTokens
 		})
-		cost := dto.ChannelProbedCostPrice{
-			InputPerM:     roundPrice6(tiers[0].PromptRate * mult),
-			OutputPerM:    roundPrice6(tiers[0].CompletionRate * mult),
-			CacheReadPerM: roundPrice6(tiers[0].CachedRate * mult),
-			Source:        "tkeapi_marketplace",
-			UpdatedAt:     now,
-		}
-		if len(tiers) > 1 {
-			parts := make([]string, 0, len(tiers))
-			for idx, t := range tiers {
-				terms := []string{
-					fmt.Sprintf(`p * %s`, tkeAPIFormatPrice(t.PromptRate, mult)),
-					fmt.Sprintf(`c * %s`, tkeAPIFormatPrice(t.CompletionRate, mult)),
-				}
-				if t.CachedRate > 0 {
-					terms = append(terms, fmt.Sprintf(`cr * %s`, tkeAPIFormatPrice(t.CachedRate, mult)))
-				}
-				label := fmt.Sprintf("tier_%d", idx+1)
-				if idx < len(tiers)-1 && t.MaxPromptTokens > 0 {
-					maxTokens := int64(math.Round(t.MaxPromptTokens * 1000))
-					parts = append(parts, fmt.Sprintf(`len <= %d ? tier(%q, %s)`, maxTokens, label, strings.Join(terms, " + ")))
-				} else {
-					parts = append(parts, fmt.Sprintf(`tier(%q, %s)`, label, strings.Join(terms, " + ")))
-				}
-			}
-			expr := strings.Join(parts, " : ")
-			if _, err := billingexpr.CompileFromCache(expr); err == nil {
-				cost.BillingExpr = expr
-			}
-		}
-		return cost, true
-
-	case "requests:characters":
-		if b.FixedRate <= 0 {
-			return dto.ChannelProbedCostPrice{}, false
-		}
-		// fixed_rate is CNY per 10k chars -> *100 converts to CNY per 1M chars
-		return dto.ChannelProbedCostPrice{
-			InputPerM: roundPrice6(b.FixedRate * 100.0 * mult),
-			Source:    "tkeapi_marketplace",
-			UpdatedAt: now,
-		}, true
 	}
-	return dto.ChannelProbedCostPrice{}, false
+	cost.InputPerM = tiers[0].PromptRate * mult
+	cost.OutputPerM = tiers[0].CompletionRate * mult
+	cost.CacheReadPerM = tiers[0].CachedRate * cacheMult
+	expr, err := tkeAPITextTierExpr(tiers, mult, cacheMult, cfg.ImagePromptRate, false)
+	if err != nil {
+		return nil, err
+	}
+	// Only price premium fields the relay forwards. An incoming flex request
+	// alone cannot establish that the upstream applied a discount.
+	if cfg.DoubaoFastEnabled && allowTier {
+		if factor := doubaoFastMultiplier(tiers); factor > 0 {
+			expr = fmt.Sprintf(`(%s) * (param("service_tier") == "fast" ? %s : 1)`, expr, precisePrice(factor))
+		} else {
+			fast, err := tkeAPITextTierExpr(tiers, mult, cacheMult, cfg.ImagePromptRate, true)
+			if err != nil {
+				return nil, err
+			}
+			expr = `param("service_tier") == "fast" ? (` + fast + ") : (" + expr + ")"
+		}
+	}
+	if cfg.ServiceTierFastMultiplier > 1 {
+		var conditions []string
+		if b.BillingRule == "claude" {
+			if allowSpeed {
+				conditions = append(conditions, `param("speed") == "fast"`)
+			}
+			if allowTier {
+				conditions = append(conditions, `param("service_tier") == "fast"`)
+			}
+		} else if allowTier {
+			conditions = append(conditions, `param("service_tier") == "priority"`)
+		}
+		if len(conditions) > 0 {
+			expr = fmt.Sprintf("(%s) * (%s ? %s : 1)", expr, strings.Join(conditions, " || "), formatPriceNumber(cfg.ServiceTierFastMultiplier))
+		}
+	}
+	if cfg.EnableTimeMultipliers {
+		expr, err = cfg.timeTierExpr(expr)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := billing_setting.SmokeTestExpr(expr); err != nil {
+		return nil, err
+	}
+	cost.BillingExpr = expr
+	return cost, nil
 }
 
 func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, []string, error) {
@@ -1351,21 +1557,26 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 	if err := common.Unmarshal(body, &payload); err != nil || !payload.complete() || len(payload.Models) == 0 {
 		return nil, nil, nil
 	}
-	cnyToUSD := tkeAPICNYToUSDFactor(channel.GetOtherSettings())
-	itemsByModel := make(map[string]tkeAPIMarketplaceItem, len(payload.Models)*2)
-	itemsByLower := make(map[string]tkeAPIMarketplaceItem, len(payload.Models)*2)
+	settings := channel.GetOtherSettings()
+	cnyToUSD := tkeAPICNYToUSDFactor(settings)
+	itemsByModel := make(map[string]tkeAPIMarketplaceItem, len(payload.Models))
+	itemsByLower := make(map[string]tkeAPIMarketplaceItem, len(payload.Models))
 	for _, item := range payload.Models {
-		for _, rawName := range []string{item.ModelID, item.Name} {
-			name := strings.TrimSpace(rawName)
-			if name == "" {
+		if id := strings.TrimSpace(item.ModelID); id != "" {
+			// The marketplace can retain an older tariff under the same ID.
+			if prev, ok := itemsByModel[id]; ok && prev.CreatedAt >= item.CreatedAt {
 				continue
 			}
-			if _, exists := itemsByModel[name]; !exists {
-				itemsByModel[name] = item
-			}
-			low := strings.ToLower(name)
-			if _, exists := itemsByLower[low]; !exists {
-				itemsByLower[low] = item
+			itemsByModel[id] = item
+			itemsByLower[strings.ToLower(id)] = item
+		}
+	}
+	if channel.Type != constant.ChannelTypeTaskPlugin {
+		// Text aliases may use the display name, but never shadow an actual model ID.
+		for _, item := range payload.Models {
+			name := strings.ToLower(strings.TrimSpace(item.Name))
+			if _, exists := itemsByLower[name]; name != "" && !exists {
+				itemsByLower[name] = item
 			}
 		}
 	}
@@ -1386,15 +1597,6 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 			target := resolveMappedModelName(modelName, modelMapping)
 			item, found := itemsByModel[target]
 			if !found {
-				item, found = itemsByModel[modelName]
-			}
-			if !found {
-				item, found = itemsByLower[strings.ToLower(target)]
-			}
-			if !found {
-				item, found = itemsByLower[strings.ToLower(modelName)]
-			}
-			if !found {
 				continue
 			}
 			disc := 1.0
@@ -1408,17 +1610,18 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 			}
 			expr := convertTkeAPIItemToTaskExpr(item, disc*cnyToUSD, schema)
 			if expr == "" {
-				continue
+				return nil, nil, fmt.Errorf("unsupported upstream billing rule for %s: %s/%s", target, item.Billing.BillingType, item.Billing.BillingRule)
 			}
-			if billing_setting.SmokeTestTaskExpr(expr, schema) == nil {
-				matched[modelName] = dto.ChannelProbedCostPrice{
-					BillingExpr: expr,
-					Source:      "tkeapi_marketplace",
-					UpdatedAt:   now,
-				}
+			if err := billing_setting.SmokeTestTaskExpr(expr, schema); err != nil {
+				return nil, nil, fmt.Errorf("upstream price does not match plugin usage for %s: %w", target, err)
+			}
+			matched[modelName] = dto.ChannelProbedCostPrice{
+				BillingExpr: expr, Source: "tkeapi_marketplace", UpdatedAt: now,
 			}
 		}
 	} else {
+		passThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled || channel.GetSetting().PassThroughBodyEnabled
+		allowTier, allowSpeed := passThrough || settings.AllowServiceTier, passThrough || settings.AllowSpeed
 		for _, modelName := range channel.GetModels() {
 			target := resolveMappedModelName(modelName, modelMapping)
 			item, found := itemsByModel[target]
@@ -1434,12 +1637,12 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 			if !found {
 				continue
 			}
-			disc := 1.0
-			if item.GlobalDiscountEnabled == 1 && item.GlobalDiscount > 0 && !math.IsNaN(item.GlobalDiscount) && !math.IsInf(item.GlobalDiscount, 0) {
-				disc = item.GlobalDiscount
+			cost, err := convertTkeAPIItemToOrdinaryCost(item, cnyToUSD, now, allowTier, allowSpeed)
+			if err != nil {
+				return nil, nil, fmt.Errorf("invalid upstream price for %s: %w", modelName, err)
 			}
-			if cost, ok := convertTkeAPIItemToOrdinaryCost(item, disc*cnyToUSD, now); ok {
-				matched[modelName] = cost
+			if cost != nil {
+				matched[modelName] = *cost
 			}
 		}
 	}
@@ -1455,16 +1658,20 @@ func imageResolutionExpr(res string) (string, bool) {
 		return `param("resolution") == "512" || param("resolution") == "0.5k" || param("resolution") == "0.5K"`, true
 	case "768":
 		return `param("resolution") == "768" || param("resolution") == 768`, true
+	case "1", "2", "4":
+		return fmt.Sprintf(`param("resolution") == "%[1]s" || param("resolution") == %[1]s`, res), true
 	case "1k":
 		return `param("resolution") == "1024x1024" || (param("resolution") == nil && param("size") == "1024x1024") || param("resolution") == "1K" || (param("resolution") == nil && param("size") == "1K") || param("resolution") == "1k" || (param("resolution") == nil && param("size") == "1k")`, true
 	case "1.5k":
 		return `param("resolution") == "1.5K" || (param("resolution") == nil && param("size") == "1.5K") || param("resolution") == "1.5k" || (param("resolution") == nil && param("size") == "1.5k")`, true
 	case "2k":
-		return `param("resolution") == "2048x2048" || (param("resolution") == nil && param("size") == "2048x2048") || param("resolution") == "2K" || (param("resolution") == nil && param("size") == "2K") || param("resolution") == "2k" || (param("resolution") == nil && param("size") == "2k")`, true
+		const sizes = `["2k","2K","2048x2048","2560x1440","1440x2560","2048x1152","1152x2048","2048x1536","1536x2048","2304x1536","1536x2304","2560x1280","1280x2560","2240x1792","1792x2240","3072x1024","1024x3072","3136x1344","1344x3136"]`
+		return `param("resolution") in ` + sizes + ` || (param("resolution") == nil && param("size") in ` + sizes + `)`, true
 	case "3k":
 		return `param("resolution") == "3072x3072" || (param("resolution") == nil && param("size") == "3072x3072") || param("resolution") == "3K" || (param("resolution") == nil && param("size") == "3K") || param("resolution") == "3k" || (param("resolution") == nil && param("size") == "3k")`, true
 	case "4k":
-		return `param("resolution") == "4096x4096" || (param("resolution") == nil && param("size") == "4096x4096") || param("resolution") == "4K" || (param("resolution") == nil && param("size") == "4K") || param("resolution") == "4k" || (param("resolution") == nil && param("size") == "4k")`, true
+		const sizes = `["4k","4K","4096x4096","3840x2160","2160x3840","3840x1280","1280x3840","3840x1920","1920x3840","3808x1632","1632x3808","3456x2304","2304x3456","3264x2448","2448x3264","3200x2560","2560x3200","2880x2880"]`
+		return `param("resolution") in ` + sizes + ` || (param("resolution") == nil && param("size") in ` + sizes + `)`, true
 	case "8k":
 		return `param("resolution") == "8192x8192" || (param("resolution") == nil && param("size") == "8192x8192") || param("resolution") == "8K" || (param("resolution") == nil && param("size") == "8K") || param("resolution") == "8k" || (param("resolution") == nil && param("size") == "8k")`, true
 	default:
@@ -1524,6 +1731,22 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 	case "image", "request":
 		isImage := unit == "image"
 		basePrice := p.Request
+		// Prompt Hubs lists the minimum price even when the default resolution costs more.
+		defaultTier := ""
+		switch item.ModelName {
+		case "flux-3-image":
+			defaultTier = "1k"
+		case "seedream-5.5-3K-官转":
+			defaultTier = "2k"
+		}
+		if defaultTier != "" {
+			for _, tier := range p.Tiers {
+				if tier.TierKey == defaultTier {
+					basePrice = tier.Request
+					break
+				}
+			}
+		}
 		if basePrice <= 0 && item.ModelPrice > 0 {
 			basePrice = item.ModelPrice
 		}
@@ -1555,6 +1778,17 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 			key := strings.ToLower(strings.TrimSpace(t.TierKey))
 			if key == "" {
 				key = strings.ToLower(strings.TrimSpace(t.Label))
+				// The public catalog numbers the FLUX MP tiers in descending resolution order.
+				switch item.ModelName {
+				case "flux-2-max":
+					key = map[string]string{"tier 1": "4", "tier 2": "2", "tier 3": "1"}[key]
+				case "flux-2-klein":
+					key = map[string]string{"tier 1": "2", "tier 2": "1"}[key]
+				case "flux-3-image":
+					if key == "tier 1" {
+						key = "768"
+					}
+				}
 			}
 			if key == "" || seen[key] {
 				continue
@@ -1572,6 +1806,14 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 					case "low", "medium", "high", "xhigh", "max":
 						cond = fmt.Sprintf(`(%s) && param("quality") == %q`, resCond, qual)
 						priority = 1
+						if res == "1k" && strings.HasPrefix(item.ModelName, "gpt-image") {
+							// The omitted size defaults to 1K. Evaluate larger resolutions first.
+							cond = fmt.Sprintf(`param("quality") == %q`, qual)
+							priority = 3
+						} else if qual == "low" && strings.HasSuffix(item.ModelName, "-official") {
+							cond = resCond
+							priority = 2
+						}
 					}
 				}
 			} else if resCond, ok := imageResolutionExpr(key); ok {
@@ -1601,12 +1843,30 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 		if isImage {
 			fallbackTierName = "image"
 		}
-		expr := fmt.Sprintf(`tier(%q, fixed(%s))`, fallbackTierName, formatPriceNumber(basePrice))
+		leaf := `tier(%q, fixed(%s))`
+		refPrice := promptHubsReferencePrice.FindStringSubmatch(item.Description)
+		hasReferences := isImage && p.Currency == "CNY" &&
+			(item.ModelName == "seedream-5.5-官转" || item.ModelName == "seedream-5.0-pro-官转" || item.ModelName == "grok-imagine-image-2.0-稳定")
+		if hasReferences {
+			if len(refPrice) == 0 {
+				return dto.ChannelProbedCostPrice{}, false
+			}
+			rate, err := strconv.ParseFloat(refPrice[2], 64)
+			if err != nil || math.IsInf(rate, 0) {
+				return dto.ChannelProbedCostPrice{}, false
+			}
+			free := 0
+			if refPrice[1] == "首张免费，第2张起" {
+				free = 1
+			}
+			leaf = fmt.Sprintf(`tier(%%q, (image_count * %%s + max(0, (param("reference_image_count") ?? 0.0) - %d) * %s) * 1000000)`, free, precisePrice(rate*groupRatio))
+		}
+		expr := fmt.Sprintf(leaf, fallbackTierName, formatPriceNumber(basePrice))
 		for i := len(branches) - 1; i >= 0; i-- {
 			b := branches[i]
-			expr = fmt.Sprintf(`%s ? tier(%q, fixed(%s)) : %s`, b.cond, b.key, formatPriceNumber(b.price), expr)
+			expr = fmt.Sprintf("%s ? %s : %s", b.cond, fmt.Sprintf(leaf, b.key, formatPriceNumber(b.price)), expr)
 		}
-		if isImage {
+		if isImage && !hasReferences {
 			if len(branches) > 0 {
 				expr = fmt.Sprintf("(%s) * image_count", expr)
 			} else {
@@ -1626,6 +1886,8 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 		return dto.ChannelProbedCostPrice{}, false
 	}
 }
+
+var errUpstreamPricingGroup = errors.New("upstream pricing group unavailable")
 
 func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, []string, error) {
 	endpoint := pricingAPIRootURL(baseURL) + "/api/pricing"
@@ -1721,15 +1983,41 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 		return matched, listed, nil
 	}
 
-	upstreamByModel := make(map[string]dto.ChannelProbedCostPrice, len(itemsByModel))
-	for name, item := range itemsByModel {
+	matched := map[string]dto.ChannelProbedCostPrice{}
+	group := billing_setting.GetUpstreamPricingGroup(channel.Id)
+	for _, modelName := range channel.GetModels() {
+		target := resolveMappedModelName(modelName, modelMapping)
+		item, found := itemsByModel[target]
+		if !found {
+			item, found = itemsByModel[modelName]
+		}
+		if !found {
+			continue
+		}
+		if group != "" {
+			selected, ok := item.GroupPrices[group]
+			if group == "生图" && (target == "nano-banana" || target == "nano-banana-2-lite") {
+				selected, ok = item.GroupPrices["官转香蕉"]
+			}
+			if !ok {
+				return nil, nil, fmt.Errorf("%w: %s has no %q price", errUpstreamPricingGroup, item.ModelName, group)
+			}
+			// Structured group prices already include the group's multiplier.
+			item.Price, item.ModelPrice = &selected, 0
+			cost, ok := buildNewAPIStructuredPriceCost(item, 1, now)
+			if !ok {
+				return nil, nil, fmt.Errorf("%w: %s has no usable group price", errUpstreamPricingGroup, item.ModelName)
+			}
+			matched[modelName] = cost
+			continue
+		}
 		if item.BillingMode == billing_setting.BillingModeTieredExpr && strings.TrimSpace(item.BillingExpr) != "" {
 			expr := strings.TrimSpace(item.BillingExpr)
 			if defaultGroupRatio != 1.0 {
 				expr = scaleBillingExpr(expr, defaultGroupRatio)
 			}
 			if billing_setting.SmokeTestExpr(expr) == nil {
-				upstreamByModel[name] = dto.ChannelProbedCostPrice{
+				matched[modelName] = dto.ChannelProbedCostPrice{
 					BillingExpr: expr,
 					Source:      "api_pricing",
 					UpdatedAt:   now,
@@ -1739,12 +2027,12 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 		}
 		if item.Price != nil {
 			if cost, ok := buildNewAPIStructuredPriceCost(item, defaultGroupRatio, now); ok {
-				upstreamByModel[name] = cost
+				matched[modelName] = cost
 				continue
 			}
 		}
 		if item.QuotaType == 1 && item.ModelPrice > 0 {
-			upstreamByModel[name] = dto.ChannelProbedCostPrice{
+			matched[modelName] = dto.ChannelProbedCostPrice{
 				BillingExpr: fmt.Sprintf(`tier("request", fixed(%s))`, formatPriceNumber(item.ModelPrice*defaultGroupRatio)),
 				Source:      "api_pricing",
 				UpdatedAt:   now,
@@ -1773,7 +2061,7 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 				parts = append(parts, fmt.Sprintf("c * %s", formatPriceNumber(outPerM)))
 				expr = fmt.Sprintf(`tier("standard", %s)`, strings.Join(parts, " + "))
 			}
-			upstreamByModel[name] = dto.ChannelProbedCostPrice{
+			matched[modelName] = dto.ChannelProbedCostPrice{
 				InputPerM:     inPerM,
 				OutputPerM:    outPerM,
 				CacheReadPerM: cachePerM,
@@ -1784,15 +2072,6 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 		}
 	}
 
-	matched := map[string]dto.ChannelProbedCostPrice{}
-	for _, modelName := range channel.GetModels() {
-		target := resolveMappedModelName(modelName, modelMapping)
-		if price, ok := upstreamByModel[target]; ok {
-			matched[modelName] = price
-		} else if price, ok := upstreamByModel[modelName]; ok {
-			matched[modelName] = price
-		}
-	}
 	if len(matched) == 0 {
 		return nil, nil, nil
 	}
@@ -2176,9 +2455,15 @@ func fetchChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 	if baseURL == "" {
 		return result, errors.New("channel base_url is empty")
 	}
+	if pricingAPIRootURL(baseURL) == "https://xcmapi.org" {
+		return probeXCMPricing(ctx, channel)
+	}
 	settings := channel.GetOtherSettings()
 	factor := upstreamToInternalUSDFactor(settings)
 	prices, listed, probeErr := tryProbeNewAPIPricing(ctx, channel, baseURL)
+	if errors.Is(probeErr, errUpstreamPricingGroup) {
+		return result, probeErr
+	}
 	source := "api_pricing"
 	if len(prices) == 0 && channel.Type == constant.ChannelTypeTaskPlugin {
 		var err error
@@ -2429,6 +2714,7 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 		taskSchema map[string]jsplugin.UsageFieldSchema
 	}
 	ordinaryWinners := map[string]winnerCandidate{}
+	ordinaryRoutes := map[string][]winnerCandidate{}
 	pluginWinners := map[string]map[string]winnerCandidate{} // modelName -> pluginKey -> winner
 	for _, ch := range enabled {
 		var settings dto.ChannelOtherSettings
@@ -2473,6 +2759,7 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 				}
 				continue
 			}
+			ordinaryRoutes[modelName] = append(ordinaryRoutes[modelName], winnerCandidate{channel: ch, cost: cost, markup: settings.PriceMarkupPercent})
 			if _, alreadyWon := ordinaryWinners[modelName]; alreadyWon {
 				continue
 			}
@@ -2482,6 +2769,41 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 				markup:  settings.PriceMarkupPercent,
 			}
 		}
+	}
+
+	// A shared ordinary ID retains its primary list price. Each route
+	// has its own validated tariff, including retries at equal group ratios.
+	routePrices := billing_setting.GetChannelBillingExprCopy()
+	routesChanged := false
+	for name, candidates := range ordinaryRoutes {
+		if locked[name] {
+			continue
+		}
+		for _, cand := range candidates {
+			if onlyChannelID > 0 && cand.channel.Id != onlyChannelID {
+				continue
+			}
+			id := strconv.Itoa(cand.channel.Id)
+			previous, configured := routePrices[id][name]
+			if !configured && len(candidates) < 2 {
+				continue
+			}
+			price, err := applyMarkupToCostPrice(cand.cost, cand.markup)
+			if err != nil {
+				return summary, fmt.Errorf("channel %d price for %s: %w", cand.channel.Id, name, err)
+			}
+			if previous == price {
+				continue
+			}
+			if routePrices[id] == nil {
+				routePrices[id] = map[string]string{}
+			}
+			routePrices[id][name] = price
+			routesChanged = true
+		}
+	}
+	if !routesChanged {
+		routePrices = nil
 	}
 
 	if onlyChannelID > 0 {
@@ -2596,14 +2918,14 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 		})
 	}
 
-	if len(changes) == 0 && len(updates) == 0 {
+	if len(changes) == 0 && len(updates) == 0 && !routesChanged {
 		return summary, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return summary, err
 	}
 	modelChanges := finalizeChannelListings(updates, changes, &summary)
-	if err := model.UpdateModelPricingAndChannels(changes, updates); err != nil {
+	if err := model.UpdateModelPricingAndChannels(changes, updates, routePrices); err != nil {
 		return summary, err
 	}
 	summary.ModelChanges = modelChanges
@@ -2641,7 +2963,7 @@ func finalizeChannelListings(updates []model.ChannelPriceUpdate, changes []model
 		removed := subtractModelNames(original, projected)
 		var pending []string
 		for _, name := range added {
-			if !hasListingPrice(ch, name, pricing[name]) {
+			if _, priced := update.Settings.ProbedCostPrices[name]; !priced || !hasListingPrice(ch, name, pricing[name]) {
 				pending = append(pending, name)
 			}
 		}
@@ -2876,6 +3198,9 @@ func buildChannelPriceMaintenanceResponse(channel *model.Channel) (gin.H, error)
 				row.CurrentMode = billing_setting.BillingModeTieredExpr
 				row.CurrentExpr = expr
 			}
+		} else if price, ok := billing_setting.GetChannelBillingExpr(channel.Id, modelName); ok {
+			row.CurrentMode = billing_setting.BillingModeTieredExpr
+			row.CurrentExpr = price
 		} else if entry, ok := entries[modelName]; ok {
 			if mode, ok := entry.Effective["billing_setting.billing_mode"].(string); ok {
 				row.CurrentMode = mode

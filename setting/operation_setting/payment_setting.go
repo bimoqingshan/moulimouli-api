@@ -9,11 +9,12 @@ import (
 )
 
 type PaymentSetting struct {
-	XunHuPayAppID     string `json:"xunhupay_app_id"`
-	XunHuPayAppSecret string `json:"xunhupay_app_secret"`
-	XunHuPayGateway   string `json:"xunhupay_gateway"`
-	XunHuPayMode      string `json:"xunhupay_mode"`
-	XunHuPayPublicURL string `json:"xunhupay_public_url"`
+	XunHuPayDisplayName string `json:"xunhupay_display_name"`
+	XunHuPayAppID       string `json:"xunhupay_app_id"`
+	XunHuPayAppSecret   string `json:"xunhupay_app_secret"`
+	XunHuPayGateway     string `json:"xunhupay_gateway"`
+	XunHuPayMode        string `json:"xunhupay_mode"`
+	XunHuPayPublicURL   string `json:"xunhupay_public_url"`
 
 	AmountOptions  []int           `json:"amount_options"`
 	AmountDiscount map[int]float64 `json:"amount_discount"` // 充值金额对应的折扣，例如 100 元 0.9 表示 100 元充值享受 9 折优惠
@@ -33,6 +34,8 @@ type PaymentSetting struct {
 const CurrentComplianceTermsVersion = "v1"
 
 const (
+	XunHuPayDisplayNameOptionKey = "payment_setting.xunhupay_display_name"
+
 	EpaySignTypeMD5 = "MD5"
 	EpaySignTypeRSA = "RSA"
 

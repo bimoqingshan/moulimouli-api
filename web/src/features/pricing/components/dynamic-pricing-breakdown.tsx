@@ -34,7 +34,7 @@ import {
   MATCH_LT,
   MATCH_RANGE,
   SOURCE_TIME,
-  parseTiersFromExpr,
+  parseDisplayTiersFromExpr,
   requestRuleGroupsFromTrace,
   splitBillingExprAndRequestRules,
   tryParseRequestRuleExpr,
@@ -54,6 +54,7 @@ import {
 } from '../lib/cache-pricing'
 import {
   formatTaskUsageUnitPrice,
+  getAdditionalPrice,
   type DynamicPriceLabelKind,
   type DynamicPriceOptions,
 } from '../lib/dynamic-price'
@@ -319,7 +320,7 @@ export function DynamicPricingBreakdown({
     const split = splitBillingExprAndRequestRules(expr)
     const parsedTiers = usageSchema
       ? getTaskPricingDisplayTiers(split.billingExpr, usageSchema)
-      : parseTiersFromExpr(split.billingExpr)
+      : parseDisplayTiersFromExpr(split.billingExpr)
     let parsedRules =
       requestRules != null
         ? requestRuleGroupsFromTrace(requestRules)
@@ -460,6 +461,23 @@ export function DynamicPricingBreakdown({
           !isTaskBreakdownTier(tier) && tier.billingUnit === 'request'
             ? Number(tier.fixedPrice)
             : Number.NaN,
+      })
+    }
+    const first = tiers[0]
+    const extra =
+      first && !isTaskBreakdownTier(first) && getAdditionalPrice(first)
+    if (extra) {
+      if (extra.unit === 'request') {
+        for (const field of fields) field.showTokenUnit = true
+      }
+      fields.push({
+        id: extra.field,
+        label: extra.label,
+        labelKind: 'i18n',
+        unit: extra.unit,
+        showZero: true,
+        value: (tier) =>
+          isTaskBreakdownTier(tier) ? Number.NaN : Number(tier[extra.field]),
       })
     }
     return fields

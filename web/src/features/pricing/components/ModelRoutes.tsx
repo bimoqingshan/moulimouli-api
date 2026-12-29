@@ -1,8 +1,10 @@
+import { Link } from '@tanstack/react-router'
 import {
   Activity,
   ChevronsUpDown,
   ChevronsDownUp,
   ChevronDown,
+  ArrowUpRight,
   TrendingDown,
   Info,
 } from 'lucide-react'
@@ -10,12 +12,13 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import type {
   RouteMetricsIndex,
   RouteMetricsState,
@@ -51,7 +54,7 @@ import {
   groupRoutes,
   matchingFamilies,
 } from '../lib/route-families'
-import type { PricingModel } from '../types'
+import type { ChannelRoute, PricingModel } from '../types'
 import { ModelDetailsIcon } from './model-details-icon'
 import { ModelPerfStrip } from './model-perf-strip'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
@@ -62,6 +65,11 @@ function routeSavings(model: PricingModel, groups: string[]) {
     groups.length < 2 ||
     model.price_unset ||
     model.billing_expr ||
+    model.channel_routes?.some(
+      (route) => route.billing_expr || route.plugin_key
+    ) ||
+    model.route_billing_expr ||
+    model.route_plugins ||
     model.billing_plugin_variants?.length ||
     model.billing_usage_schema ||
     model.billing_mode === 'tiered_expr'
@@ -89,12 +97,13 @@ function routeSavings(model: PricingModel, groups: string[]) {
 }
 
 export function ModelRoutes(props: {
+  showRouting?: boolean
   favorites?: string[]
   onFavorite?: (model: string) => void
   models: PricingModel[]
   catalog?: PricingModel[]
   options: ModelPriceCellOptions
-  onDetails: (name: string) => void
+  onDetails: (name: string, channel?: ChannelRoute) => void
   perfByModel?: ReadonlyMap<string, PerfModelSummary>
   metrics?: RouteMetricsIndex
   metricState?: RouteMetricsState
@@ -126,7 +135,12 @@ export function ModelRoutes(props: {
       0
     )
     const savings =
-      model.members.length === 1 ? routeSavings(model, visibleGroups) : null
+      model.members.length === 1
+        ? routeSavings(
+            model,
+            groups.map((route) => route.group)
+          )
+        : null
     return { model, matchedId: match.model_name, groups, routeCount, savings }
   })
   const keys = rows.map((row) => row.model.model_name)
@@ -326,6 +340,28 @@ export function ModelRoutes(props: {
                 >
                   {t('View details')}
                 </Button>
+                {props.showRouting !== false && (
+                  <Link
+                    to='/smart-routing'
+                    preload={false}
+                    onClick={promptForSignIn}
+                    search={{ model: name }}
+                    className={cn(
+                      buttonVariants({
+                        variant: open ? 'default' : 'outline',
+                        size: 'sm',
+                      }),
+                      'group/routing h-10 max-w-full rounded-xl px-3 text-[13px] whitespace-normal @max-[21rem]:px-1.5 @max-[21rem]:text-xs @min-[41rem]:h-9',
+                      open && 'gateway-action'
+                    )}
+                  >
+                    {t('Smart Routing')}
+                    <ArrowUpRight
+                      aria-hidden='true'
+                      className='motion-safe:transition-transform motion-safe:group-hover/routing:translate-x-0.5 motion-safe:group-hover/routing:-translate-y-0.5'
+                    />
+                  </Link>
+                )}
               </div>
             </div>
             {open && (

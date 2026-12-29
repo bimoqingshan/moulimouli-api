@@ -102,6 +102,10 @@ export function Wallet(props: WalletProps) {
     loading: topupLoading,
     refetch: reloadTopup,
   } = useTopupInfo()
+  const xunHuPayName =
+    topupInfo?.pay_methods.find(
+      (method) => method.type === PAYMENT_TYPES.XUNHUPAY
+    )?.name ?? t('XunHuPay')
 
   // Calculate effective exchange rate - when display type is USD, use rate of 1
   const isCNYTopup = currency?.quotaDisplayType === 'CNY'
@@ -496,14 +500,14 @@ export function Wallet(props: WalletProps) {
           onOpenChange={(open) => {
             if (!open) setCheckout(null)
           }}
-          title={t('XunHuPay')}
+          title={xunHuPayName}
           description={
             qrExpired
               ? t('Expired')
               : t('Scan to pay. The QR code is valid for 5 minutes.')
           }
           contentClassName='rounded-3xl sm:max-w-sm'
-          titleClassName='console-page-title text-xl'
+          titleClassName='console-page-title text-xl wrap-anywhere'
           footer={
             <Button
               className='h-auto min-h-11 rounded-xl px-4 py-2 whitespace-normal'
@@ -549,6 +553,7 @@ export function Wallet(props: WalletProps) {
       <BillingHistoryDialog
         open={billingDialogOpen}
         onOpenChange={setBillingDialogOpen}
+        xunHuPayName={xunHuPayName}
       />
 
       <CreemConfirmDialog

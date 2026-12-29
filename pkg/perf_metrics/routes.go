@@ -17,6 +17,7 @@ type RouteDay struct {
 type RouteSummary struct {
 	ModelName    string       `json:"model_name"`
 	Group        string       `json:"group"`
+	ChannelID    int          `json:"channel_id,omitempty"`
 	RequestCount int64        `json:"request_count"`
 	SuccessRate  float64      `json:"success_rate"`
 	AvgLatencyMs int64        `json:"avg_latency_ms"`
@@ -43,21 +44,25 @@ func QueryRoutes(groups []string) (RouteMetrics, error) {
 	if len(groups) == 0 {
 		return result, nil
 	}
+	flushMu.RLock()
+	defer flushMu.RUnlock()
 	rows, err := model.GetRoutePerfMetrics(groups, start, end)
 	if err != nil {
 		return RouteMetrics{}, err
 	}
-	type route struct{ model, group string }
+	type route struct {
+		model, group string
+		channelID    int
+	}
 	type history struct {
 		total counters
 		days  [7]counters
 	}
 	histories := make(map[route]*history)
-	add := func(name, group string, ts int64, value counters) {
-		if value.requestCount <= 0 {
+	add := func(k route, ts int64, value counters) {
+		if value.requestCount == 0 {
 			return
 		}
-		k := route{name, group}
 		h := histories[k]
 		if h == nil {
 			h = &history{}
@@ -67,24 +72,37 @@ func QueryRoutes(groups []string) (RouteMetrics, error) {
 		h.days[(ts-start)/86400].add(value)
 	}
 	for _, row := range rows {
-		add(row.ModelName, row.Group, row.BucketTs, counters{
+		value := counters{
 			requestCount: row.RequestCount, successCount: row.SuccessCount,
 			totalLatencyMs: row.TotalLatencyMs, ttftSumMs: row.TtftSumMs, ttftCount: row.TtftCount,
 			outputTokens: row.OutputTokens, generationMs: row.GenerationMs,
-		})
+		}
+		add(route{row.ModelName, row.Group, row.ChannelID}, row.BucketTs, value)
+		if row.ChannelID != 0 {
+			// The persisted total also contains every channel sample. Leave
+			// only genuinely unattributed history in the channel-less row.
+			add(route{model: row.ModelName, group: row.Group}, row.BucketTs, counters{
+				requestCount: -value.requestCount, successCount: -value.successCount,
+				totalLatencyMs: -value.totalLatencyMs, ttftSumMs: -value.ttftSumMs, ttftCount: -value.ttftCount,
+				outputTokens: -value.outputTokens, generationMs: -value.generationMs,
+			})
+		}
 	}
 	allowed := allowedGroupSet(groups)
 	hotBuckets.Range(func(key, value any) bool {
 		k := key.(bucketKey)
 		if _, ok := allowed[k.group]; ok && k.bucketTs >= start && k.bucketTs <= end {
-			add(k.model, k.group, k.bucketTs, value.(*atomicBucket).snapshot())
+			add(route{k.model, k.group, k.channelID}, k.bucketTs, value.(*atomicBucket).snapshot())
 		}
 		return true
 	})
 	for key, h := range histories {
 		total := h.total
+		if total.requestCount == 0 {
+			continue
+		}
 		summary := RouteSummary{
-			ModelName: key.model, Group: key.group,
+			ModelName: key.model, Group: key.group, ChannelID: key.channelID,
 			RequestCount: total.requestCount, SuccessRate: successRate(total),
 			AvgLatencyMs: avg(total.totalLatencyMs, total.requestCount),
 			AvgTtftMs:    avg(total.ttftSumMs, total.ttftCount), AvgTps: avgTps(total),
@@ -97,7 +115,7 @@ func QueryRoutes(groups []string) (RouteMetrics, error) {
 		result.Routes = append(result.Routes, summary)
 	}
 	slices.SortFunc(result.Routes, func(a, b RouteSummary) int {
-		return cmp.Or(cmp.Compare(a.ModelName, b.ModelName), cmp.Compare(a.Group, b.Group))
+		return cmp.Or(cmp.Compare(a.ModelName, b.ModelName), cmp.Compare(a.Group, b.Group), cmp.Compare(a.ChannelID, b.ChannelID))
 	})
 	return result, nil
 }

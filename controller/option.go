@@ -210,6 +210,13 @@ func UpdateOption(c *gin.Context) {
 		return
 	}
 	switch option.Key {
+	case operation_setting.XunHuPayDisplayNameOptionKey:
+		name, ok := option.Value.(string)
+		if !ok {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		option.Value = strings.TrimSpace(name)
 	case common.BotProtectionOption, "BotProtectionProvider", "GeetestCaptchaID", "GeetestCaptchaKey", "GeetestSecretConfigured", "TurnstileSecretConfigured":
 		common.ApiErrorT(c, "Invalid parameters")
 		return

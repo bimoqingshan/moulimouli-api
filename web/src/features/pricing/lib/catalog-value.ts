@@ -27,6 +27,7 @@ import {
 import { getModelCategory } from './model-category'
 import { calculateTokenPrice } from './price'
 import type { Reference } from './promotion'
+import { channelLines } from './route-families'
 
 // Standard text prices, USD per million. DeepSeek publishes two time bands.
 const source = 'https://api-docs.deepseek.com/quick_start/pricing'
@@ -71,6 +72,16 @@ export function unitPrice(
   model: PricingModel,
   selected?: string
 ): UnitPrice | undefined {
+  if (model.channel_routes) {
+    let best: UnitPrice | undefined
+    for (const line of channelLines(model, selected)) {
+      const price = unitPrice(line, line.group)
+      if (!price) continue
+      if (best && best.unit !== price.unit) return
+      if (!best || price.price < best.price) best = price
+    }
+    return best
+  }
   if (model.price_unset || model.billing_plugin_variants?.length) return
   const groups = model.enable_groups.filter(
     (g) =>
@@ -84,6 +95,7 @@ export function unitPrice(
   const group = groups.sort((a, b) => ratios[a] - ratios[b])[0]
   const ratio = ratios[group]
   let input: number, output: number, cache: number | undefined
+  let minimumCharge = 0
   if (model.billing_expr || model.billing_mode === 'tiered_expr') {
     const tiers = getDynamicPricingTiers(model)
     if (
@@ -117,6 +129,7 @@ export function unitPrice(
     }
     input = tier.inputPrice * ratio
     output = tier.outputPrice * ratio
+    minimumCharge = (tier.minimumCharge ?? 0) * ratio
     if (typeof tier.cacheReadPrice === 'number') {
       cache = tier.cacheReadPrice * ratio
     }
@@ -148,7 +161,7 @@ export function unitPrice(
     input,
     output,
     cache,
-    price: (input * 1000 + output * 500) / 1e6,
+    price: Math.max(minimumCharge, (input * 1000 + output * 500) / 1e6),
   }
 }
 export function estimateUnits(budget: number, quote: UnitPrice) {

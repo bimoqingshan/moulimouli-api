@@ -353,6 +353,50 @@ it('shows one standard task price and the effective price without exposing group
   ).toHaveLength(2)
 })
 
+it('opens the selected channel price and switches providers without exposing internal names', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  render(
+    <QueryClientProvider client={client}>
+      <ModelDetailsContent
+        model={{
+          ...model,
+          channel_routes: [
+            { channel_id: 24, group: 'default', plugin_key: 'p1' },
+            { channel_id: 25, group: 'default', plugin_key: 'p2' },
+          ],
+          billing_plugin_variants: [1, 2].map((n) => ({
+            plugin_key: `p${n}`,
+            plugin_name: `Internal supplier ${n}`,
+            billing_expr: `tier("music", u("clips") * ${n})`,
+            billing_usage_schema: model.billing_usage_schema ?? {},
+          })),
+        }}
+        initialChannel={{ channel_id: 25, group: 'default' }}
+        groupRatio={{ default: 3 }}
+        usableGroup={{ default: { desc: '', ratio: 3 } }}
+        endpointMap={{}}
+        priceRate={1}
+        usdExchangeRate={1}
+        tokenUnit='M'
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.queryByText(/Internal supplier/)).toBeNull()
+  expect(screen.getByRole('button', { name: '#25' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  expect(screen.getByText('$6')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '#24' }))
+  expect(screen.getByText('$3')).toBeVisible()
+  expect(screen.queryByText('$6')).toBeNull()
+})
+
 it('lists distinct effective prices once and preserves free routes without group labels', () => {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
   const client = new QueryClient({
@@ -546,7 +590,7 @@ it('uses the same recharge conversion and token unit in task condition prices', 
   expect(screen.getAllByText('$3/1M token')).toHaveLength(2)
 })
 
-it('switches provider group prices, localized conditions and examples, and shows unconfigured providers', async () => {
+it('switches anonymous prices with the keyboard and preserves localized conditions and examples', async () => {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -624,20 +668,23 @@ it('switches provider group prices, localized conditions and examples, and shows
     </QueryClientProvider>
   )
   const user = userEvent.setup()
-  const alpha = screen.getByRole('tab', { name: 'Alpha' })
+  const tabs = screen.getByRole('tablist', { name: 'Example price' })
+  expect(tabs).not.toHaveTextContent(/Alpha|Beta|Gamma|Delta/)
+  expect(within(tabs).queryByTitle('Alpha')).toBeNull()
+  const alpha = within(tabs).getByRole('tab', { name: 'Price 1' })
   expect(alpha).toHaveAttribute('aria-selected', 'true')
-  let panel = screen.getByRole('tabpanel', { name: 'Alpha' })
+  let panel = screen.getByRole('tabpanel', { name: 'Price 1' })
   expect(within(panel).getByText('Alpha sample')).toBeVisible()
   expect(within(panel).getByText('$0.8')).toBeVisible()
   await user.click(alpha)
   await user.keyboard('{ArrowRight}')
-  expect(screen.getByRole('tab', { name: 'Beta' })).toHaveFocus()
+  expect(screen.getByRole('tab', { name: 'Price 2' })).toHaveFocus()
   await user.keyboard('{Enter}')
-  expect(screen.getByRole('tab', { name: 'Beta' })).toHaveAttribute(
+  expect(screen.getByRole('tab', { name: 'Price 2' })).toHaveAttribute(
     'aria-selected',
     'true'
   )
-  panel = screen.getByRole('tabpanel', { name: 'Beta' })
+  panel = screen.getByRole('tabpanel', { name: 'Price 2' })
   expect(within(panel).getByText('Beta sample')).toBeVisible()
   expect(within(panel).queryByText('Alpha sample')).not.toBeInTheDocument()
   expect(within(panel).getByText('Professional mode')).toBeVisible()
@@ -646,16 +693,16 @@ it('switches provider group prices, localized conditions and examples, and shows
   await act(() => i18next.changeLanguage('zhCN'))
   expect(within(panel).getByText('专业模式')).toBeVisible()
   await act(() => i18next.changeLanguage('en'))
-  await user.click(screen.getByRole('tab', { name: 'Gamma' }))
-  panel = screen.getByRole('tabpanel', { name: 'Gamma' })
+  await user.click(screen.getByRole('tab', { name: 'Price 3' }))
+  panel = screen.getByRole('tabpanel', { name: 'Price 3' })
   expect(
     within(panel).getByText(
       'This model is billed by usage, but the administrator has not configured its pricing yet.'
     )
   ).toBeVisible()
   expect(within(panel).queryByRole('table')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('tab', { name: 'Delta' }))
-  panel = screen.getByRole('tabpanel', { name: 'Delta' })
+  await user.click(screen.getByRole('tab', { name: 'Price 4' }))
+  panel = screen.getByRole('tabpanel', { name: 'Price 4' })
   expect(within(panel).getByText('$0.5')).toBeVisible()
 })
 
@@ -725,13 +772,34 @@ it('shows the chat token price beside a plugin that cannot use it when ordinary 
   let panel = screen.getByRole('tabpanel', { name: 'Default price' })
   expect(within(panel).getByText('$6')).toBeVisible()
   expect(within(panel).getByText('$24')).toBeVisible()
-  await userEvent.setup().click(screen.getByRole('tab', { name: 'Alpha' }))
-  panel = screen.getByRole('tabpanel', { name: 'Alpha' })
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'Price 1' }))
+  panel = screen.getByRole('tabpanel', { name: 'Price 1' })
   expect(
     within(panel).getByText(
       'This model is billed by usage, but the administrator has not configured its pricing yet.'
     )
   ).toBeVisible()
+})
+
+it('shows a single example price without a supplier tab or logo', () => {
+  renderModelDetails({
+    ...model,
+    billing_plugin_variants: [
+      {
+        plugin_key: 'internal-image',
+        plugin_name: 'Internal Image',
+        icon: 'https://supplier.example/logo.png',
+        billing_expr: 'tier("images", u("image_count") * 0.05)',
+        billing_usage_schema: {
+          image_count: { type: 'number', unit: 'count' },
+        },
+      },
+    ],
+  })
+  expect(screen.queryByText('Internal Image')).toBeNull()
+  expect(screen.queryByRole('tablist', { name: 'Example price' })).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Example price' })).toBeVisible()
+  expect(screen.getByText('$0.1')).toBeVisible()
 })
 
 it('shows the ordinary per-image price beside a plugin price of its own', async () => {
@@ -757,8 +825,9 @@ it('shows the ordinary per-image price beside a plugin price of its own', async 
   )
   let panel = screen.getByRole('tabpanel', { name: 'Default price' })
   expect(within(panel).getByText('$0.08')).toBeVisible()
-  await userEvent.setup().click(screen.getByRole('tab', { name: 'Alpha' }))
-  panel = screen.getByRole('tabpanel', { name: 'Alpha' })
+  expect(screen.queryByText('Alpha')).toBeNull()
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'Price 1' }))
+  panel = screen.getByRole('tabpanel', { name: 'Price 1' })
   expect(within(panel).getByText('$0.1')).toBeVisible()
 })
 

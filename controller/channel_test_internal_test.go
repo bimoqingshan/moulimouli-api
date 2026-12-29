@@ -85,6 +85,21 @@ func TestValidateChannelProxy(t *testing.T) {
 	}
 }
 
+func TestChannelUsesDefaultGroup(t *testing.T) {
+	channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Key: "test", Models: "example"}
+	require.NoError(t, validateChannel(channel, true))
+	assert.Equal(t, "default", channel.Group)
+	channel.Group = "default,Route-B"
+	require.Error(t, validateChannel(channel, false))
+
+	response := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(response)
+	c.Request = httptest.NewRequest(http.MethodPut, "/api/channel/tag", bytes.NewBufferString(`{"tag":"images","groups":"Route-C"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	EditTagChannels(c)
+	assert.Contains(t, response.Body.String(), `"success":false`)
+}
+
 func TestValidateChannelRequiresNewAPIBaseURL(t *testing.T) {
 	tests := []struct {
 		name    string

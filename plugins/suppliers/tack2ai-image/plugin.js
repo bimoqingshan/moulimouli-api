@@ -103,7 +103,7 @@ export const meta = {
     en: "Tack2AI image generation via unified Images API",
     zh: "源点图片生成统一协议适配",
   },
-  version: "1.0.1",
+  version: "1.0.2",
   author: { name: "MouliMouli" },
   baseUrl: "https://ai.tack2ai.cn",
   models: ALL_IMAGE_MODELS,
@@ -150,6 +150,15 @@ function collectImages(req) {
 }
 
 function normalizeResolution(req, model) {
+  // These models submit the literal size even if a competing resolution was set.
+  // A wide 3136x1344 canvas is 2K, while 2880x2880 is 4K.
+  const size = trimmed(req.size).toLowerCase();
+  if (isWxHSize(size) && (hasModel(GPT_IMAGE_MODELS, model) || model === "midjourney-v8.2")) {
+    const [width, height] = size.split("x");
+    const pixels = Number(width) * Number(height);
+    if (pixels >= 1280 * 3840) return "4k";
+    return pixels > 1536 * 1024 ? "2k" : "1k";
+  }
   const raw = trimmed(req.resolution || req.tier).toLowerCase();
   const isBanana3 = hasModel(BANANA3_MODELS, model);
   if (isBanana3 && (raw === "8k" || raw === "4320p")) return "8k";
@@ -157,7 +166,6 @@ function normalizeResolution(req, model) {
   if (raw === "2k" || raw === "1440p") return "2k";
   if (raw === "1k" || raw === "1080p") return "1k";
 
-  const size = trimmed(req.size).toLowerCase();
   if (isBanana3 && (size === "8k" || size === "8192x8192")) return "8k";
   if (size === "4k" || size === "4096x4096" || size === "3840x2160" || size === "2160x3840") return "4k";
   if (size === "2k" || size === "2048x2048" || size === "2560x1440" || size === "1440x2560") return "2k";
