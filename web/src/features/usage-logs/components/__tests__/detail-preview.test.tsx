@@ -22,7 +22,14 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -82,6 +89,8 @@ function DetailPreview(props: {
   const table = useReactTable({
     data: [makeLog(props.other, props.type)],
     columns: useCommonLogsColumns(props.isAdmin, false),
+    // As in UsageLogsTable, refreshed rows must not schedule a page reset.
+    manualPagination: true,
     getCoreRowModel: getCoreRowModel(),
   })
   const cell = table
@@ -118,6 +127,8 @@ beforeEach(async () => {
   )
 })
 afterEach(() => {
+  // Unsubscribe before clearing the cache so mounted readers cannot refetch.
+  cleanup()
   client.clear()
   useSystemConfigStore.getState().setConfig(previousConfig)
 })

@@ -38,6 +38,36 @@ import {
 } from '../lib/model-category'
 
 afterEach(cleanup)
+it('keeps the full root ID readable in table view and opens details from the keyboard', async () => {
+  const user = userEvent.setup()
+  const root = 'provider/reasoning-very-long-context-version-20261229-preview'
+  const selected: string[] = []
+  render(
+    <PricingTable
+      models={[
+        {
+          id: 1,
+          model_name: 'route-1',
+          route_root: root,
+          quota_type: 0,
+          completion_ratio: 1,
+          model_ratio: 1,
+          enable_groups: ['default'],
+          group_ratio: { default: 1 },
+        },
+      ]}
+      onModelClick={(name) => selected.push(name)}
+    />
+  )
+
+  const trigger = screen.getByRole('button', { name: root })
+  expect(within(trigger).getByText(root)).toHaveClass('wrap-anywhere')
+  expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+  trigger.focus()
+  await user.keyboard('{Enter}')
+  expect(selected).toEqual(['route-1'])
+})
+
 it('expands one model into multiple routes and collapses them from the keyboard', async () => {
   const user = userEvent.setup()
   const model = {
@@ -69,14 +99,17 @@ it('expands one model into multiple routes and collapses them from the keyboard'
   expect(within(pool).getAllByRole('listitem')).toHaveLength(2)
   expect(screen.queryByText('vip')).toBeNull()
   expect(screen.getByText('Lowest route price')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'View by group' }))
-  expect(screen.getByText('vip')).toBeVisible()
-  expect(screen.getByRole('region', { name: 'Default group' })).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Combine routes' }))
-  expect(screen.queryByText('vip')).toBeNull()
+  for (const action of within(pool).getAllByRole('button', {
+    name: 'Details',
+  })) {
+    expect(action).toHaveAttribute('aria-haspopup', 'dialog')
+  }
+  expect(screen.queryByRole('button', { name: 'View by group' })).toBeNull()
+  expect(screen.queryByText('Automatic selection')).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
   row.focus()
   await user.keyboard('{Enter}')
-  expect(screen.queryByText('vip')).toBeNull()
+  expect(pool).not.toBeInTheDocument()
 })
 
 it('groups Seedance route aliases while preserving quality and speed variants', () => {
@@ -551,7 +584,7 @@ it('keeps same-group variants under the root with each original model ID', async
   await user.click(label)
   expect(screen.getByText('root-alt')).toBeVisible()
   expect(screen.queryByText('vip')).toBeNull()
-  expect(screen.getAllByRole('link', { name: 'Smart Routing' })).toHaveLength(2)
+  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
   expect(screen.getAllByText('root')).toHaveLength(3)
 })
 

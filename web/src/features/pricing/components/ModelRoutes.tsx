@@ -1,17 +1,16 @@
-import { Link } from '@tanstack/react-router'
 import {
   Activity,
+  ChevronsUpDown,
+  ChevronsDownUp,
   ChevronDown,
-  ArrowUpRight,
   TrendingDown,
-  Route,
   Info,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import {
   Collapsible,
   CollapsibleContent,
@@ -24,7 +23,6 @@ import type {
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCompactNumber, formatNumber } from '@/lib/format'
-import { getLobeIcon } from '@/lib/lobe-icon'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -43,7 +41,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { resolveModelProvider } from '@/lib/model-provider'
 import { cn } from '@/lib/utils'
 
 import { FILTER_ALL } from '../constants'
@@ -55,6 +52,7 @@ import {
   matchingFamilies,
 } from '../lib/route-families'
 import type { PricingModel } from '../types'
+import { ModelDetailsIcon } from './model-details-icon'
 import { ModelPerfStrip } from './model-perf-strip'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 import { RouteCounts, RouteGroupList } from './route-group-list'
@@ -91,7 +89,6 @@ function routeSavings(model: PricingModel, groups: string[]) {
 }
 
 export function ModelRoutes(props: {
-  showRouting?: boolean
   favorites?: string[]
   onFavorite?: (model: string) => void
   models: PricingModel[]
@@ -138,16 +135,22 @@ export function ModelRoutes(props: {
   ).length
   const all = keys.length > 0 && keys.every((name) => expanded.has(name))
   return (
-    <div className='space-y-3'>
-      <div className='flex flex-wrap items-center justify-between gap-2 text-sm'>
-        <span className='text-muted-foreground'>
-          {formatNumber(rows.length, locale)} {t('Model families')} ·{' '}
+    <div className='min-w-0 space-y-2.5 sm:space-y-3'>
+      <div className='flex min-w-0 items-center justify-between gap-2 text-sm'>
+        <span className='text-muted-foreground min-w-0 text-xs leading-5 tabular-nums sm:text-[13px]'>
+          <strong className='text-foreground font-semibold'>
+            {formatNumber(rows.length, locale)}
+          </strong>{' '}
+          {t('Model families')} ·{' '}
           <RouteCounts
             routes={rows.reduce((sum, row) => sum + row.routeCount, 0)}
           />
           {sampled > 0 && props.metricState === 'ready' && (
-            <span className='ms-2 inline-flex items-center gap-1.5 text-xs'>
-              <Activity className='size-3.5' aria-hidden='true' />
+            <span className='ms-2 inline-flex items-center gap-1 text-xs'>
+              <Activity
+                className='text-brand-accent-ink size-3.5'
+                aria-hidden='true'
+              />
               {sampled === 1
                 ? t('1 model with samples')
                 : t('{{amount}} models with samples', {
@@ -159,16 +162,20 @@ export function ModelRoutes(props: {
         <Button
           variant='ghost'
           size='sm'
+          className='text-muted-foreground hover:text-brand-accent-ink h-9 gap-1 rounded-xl px-1.5 text-xs sm:h-8 sm:px-2.5'
           onClick={() => setExpanded(new Set(all ? [] : keys))}
         >
+          {all ? (
+            <ChevronsDownUp aria-hidden='true' />
+          ) : (
+            <ChevronsUpDown aria-hidden='true' />
+          )}
           {all ? t('Collapse all') : t('Expand all')}
         </Button>
       </div>
       {rows.map(({ model, matchedId, groups, routeCount, savings }) => {
         const name = model.model_name
         const open = expanded.has(name)
-        const icon =
-          model.icon || model.vendor_icon || resolveModelProvider(name)?.icon
         const category = getModelCategory(model)
         const details = [
           model.vendor_name,
@@ -218,14 +225,15 @@ export function ModelRoutes(props: {
             key={name}
             aria-label={name}
             className={cn(
-              'bg-card @container hover:border-foreground/25 overflow-hidden rounded-2xl border transition-colors [contain-intrinsic-size:auto_136px] [content-visibility:auto]',
-              open && 'border-foreground/25 shadow-sm'
+              'bg-card @container hover:border-brand-accent/35 focus-within:border-brand-accent/50 overflow-hidden rounded-2xl border shadow-xs [contain-intrinsic-size:auto_125px] [content-visibility:auto] hover:shadow-[0_6px_20px_-10px_rgb(64_42_22/0.16)] motion-safe:transition-[border-color,box-shadow] motion-safe:duration-200',
+              open &&
+                'border-brand-accent/45 shadow-md shadow-black/5 hover:border-brand-accent/45'
             )}
           >
             <Button
               variant='ghost'
               aria-expanded={open}
-              className='grid h-auto w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 rounded-none p-4 text-left whitespace-normal focus-visible:ring-inset aria-expanded:bg-transparent @min-[44rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,15rem)_auto] @min-[44rem]:p-5'
+              className='group/model hover:bg-card dark:hover:bg-card aria-expanded:bg-card aria-expanded:text-foreground focus-visible:ring-brand-accent/60 grid h-auto w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 rounded-none px-3.5 py-3 text-start whitespace-normal focus-visible:ring-inset @min-[41rem]:grid-cols-[auto_minmax(0,1fr)_minmax(15rem,36%)_auto] @min-[41rem]:gap-x-4 @min-[41rem]:px-4 @min-[41rem]:py-3.5'
               onClick={() => {
                 const next = new Set(expanded)
                 if (open) next.delete(name)
@@ -233,15 +241,17 @@ export function ModelRoutes(props: {
                 setExpanded(next)
               }}
             >
-              <span className='bg-background grid size-10 shrink-0 place-items-center rounded-xl border'>
-                {(icon && getLobeIcon(icon, 24)) || name.slice(0, 1)}
-              </span>
+              <ModelDetailsIcon model={model} />
               <span className='min-w-0 space-y-1'>
-                <span className='block text-[15px] leading-snug font-semibold wrap-anywhere @min-[44rem]:text-base'>
+                <span className='text-foreground block text-base leading-snug font-semibold tracking-[-0.018em] wrap-anywhere @min-[41rem]:text-[17px]'>
                   {name}
                 </span>
-                <span className='text-muted-foreground block text-xs font-normal wrap-anywhere'>
+                <span className='text-muted-foreground block text-[13px] leading-5 font-normal wrap-anywhere'>
                   {details.join(' · ')}
+                  <span className='@min-[28rem]:hidden'>
+                    {' · '}
+                    {counts}
+                  </span>
                 </span>
                 {savings !== null && (
                   <span className='inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400'>
@@ -252,14 +262,21 @@ export function ModelRoutes(props: {
                   </span>
                 )}
               </span>
-              <span className='order-last col-span-full min-w-0 border-t pt-2.5 @min-[44rem]:order-none @min-[44rem]:col-auto @min-[44rem]:border-t-0 @min-[44rem]:border-l @min-[44rem]:pt-0 @min-[44rem]:pl-4'>
+              <span className='order-last col-span-full min-w-0 border-t pt-2.5 @min-[41rem]:order-none @min-[41rem]:col-auto @min-[41rem]:border-s @min-[41rem]:border-t-0 @min-[41rem]:ps-4 @min-[41rem]:pt-0'>
                 {example &&
                 example.group_ratio?.[exampleGroup.group] !== undefined ? (
                   <>
-                    <span className='text-muted-foreground mb-1 block truncate text-xs font-normal'>
+                    <span
+                      className={
+                        routeCount > 1
+                          ? 'text-muted-foreground mb-1 block text-xs font-medium wrap-anywhere'
+                          : 'sr-only'
+                      }
+                    >
                       {routeCount > 1 ? t('Example price') : t('Price')}
                     </span>
                     <ModelPriceCell
+                      compact
                       model={example}
                       options={{
                         ...props.options,
@@ -273,78 +290,46 @@ export function ModelRoutes(props: {
                 )}
               </span>
               <span className='inline-flex min-w-0 items-center gap-1.5'>
-                <span className='bg-muted text-foreground/80 hidden rounded-lg px-2.5 py-1.5 text-xs font-medium tabular-nums @min-[28rem]:inline'>
+                <span className='text-muted-foreground group-aria-expanded/model:text-brand-accent-ink hidden max-w-28 text-xs leading-tight font-medium wrap-anywhere tabular-nums @min-[28rem]:inline'>
                   {counts}
                 </span>
-                <ChevronDown
-                  aria-hidden='true'
-                  className={cn(
-                    'size-4 transition-transform',
-                    open && 'rotate-180'
-                  )}
-                />
+                <span className='bg-muted/60 text-muted-foreground group-hover/model:bg-brand-accent-wash group-hover/model:text-brand-accent-ink group-aria-expanded/model:bg-brand-accent-wash group-aria-expanded/model:text-brand-accent-ink grid size-8 shrink-0 place-items-center rounded-full motion-safe:transition-colors'>
+                  <ChevronDown
+                    aria-hidden='true'
+                    className={cn(
+                      'size-4 motion-safe:transition-transform motion-safe:duration-200',
+                      open && 'rotate-180'
+                    )}
+                  />
+                </span>
               </span>
             </Button>
-            <div className='border-border/60 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-4 py-2.5 @min-[44rem]:px-5'>
+            <div className='border-border/70 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t px-3.5 py-2 @min-[41rem]:px-4 @min-[41rem]:py-1.5'>
               <ModelPerfStrip
+                className='[&>svg+span]:shrink-0'
                 perf={props.perfByModel?.get(name)}
                 state={props.metricState}
                 windowStart={props.metrics?.start}
               />
-              <div className='ms-auto flex max-w-full flex-wrap items-center justify-end gap-1.5'>
-                <span className='text-muted-foreground me-auto text-xs @min-[28rem]:hidden'>
-                  {counts}
-                </span>
+              <div className='ms-auto flex w-full max-w-full flex-wrap items-center justify-end gap-1.5 @max-[21rem]:gap-1 @min-[28rem]:w-auto'>
                 <CopyButton
                   value={name}
-                  className='text-muted-foreground size-8'
+                  className='text-muted-foreground hover:text-brand-accent-ink size-10 rounded-xl @max-[28rem]:me-auto @min-[41rem]:size-9'
                   tooltip={t('Copy root model ID')}
                 />
                 <Button
                   variant='ghost'
                   size='sm'
-                  className='h-8 px-2 text-xs'
+                  className='hover:text-brand-accent-ink h-10 rounded-xl px-2.5 text-[13px] @max-[21rem]:px-1.5 @max-[21rem]:text-xs @min-[41rem]:h-9'
                   aria-haspopup='dialog'
                   onClick={() => props.onDetails(matchedId)}
                 >
                   {t('View details')}
                 </Button>
-                {props.showRouting !== false && (
-                  <Link
-                    to='/smart-routing'
-                    search={{ model: name }}
-                    className={cn(
-                      buttonVariants({
-                        variant: open ? 'default' : 'outline',
-                        size: 'sm',
-                      }),
-                      'h-8 rounded-lg text-xs'
-                    )}
-                  >
-                    {t('Smart Routing')}
-                    <ArrowUpRight aria-hidden='true' />
-                  </Link>
-                )}
               </div>
             </div>
             {open && (
               <>
-                {routeCount > 1 && (
-                  <div className='border-border/70 bg-muted/20 flex items-start gap-2.5 border-t px-4 py-3 text-xs leading-relaxed sm:px-5'>
-                    <Route
-                      className='text-muted-foreground mt-0.5 size-4 shrink-0'
-                      aria-hidden='true'
-                    />
-                    <p className='text-muted-foreground'>
-                      <strong className='text-foreground me-1.5 font-semibold'>
-                        {t('Automatic selection')}
-                      </strong>
-                      {t(
-                        'Use the root model ID with an Auto key. Your strategy selects a compatible route and its price applies.'
-                      )}
-                    </p>
-                  </div>
-                )}
                 <RouteGroupList
                   root={name}
                   groups={groups}
@@ -362,15 +347,15 @@ export function ModelRoutes(props: {
                 />
                 {showMetadata && (
                   <Collapsible className='border-t'>
-                    <CollapsibleTrigger className='text-muted-foreground hover:text-foreground group flex w-full items-center gap-2 px-4 py-3 text-start text-xs font-medium sm:px-5'>
+                    <CollapsibleTrigger className='text-muted-foreground hover:text-brand-accent-ink focus-visible:ring-brand-accent/50 group flex min-h-11 w-full items-center gap-2 px-4 py-3 text-start text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-inset sm:px-5'>
                       <Info className='size-3.5' aria-hidden='true' />
                       {t('Model information')}
                       <ChevronDown
-                        className='ms-auto size-3.5 transition-transform group-aria-expanded:rotate-180'
+                        className='ms-auto size-3.5 group-aria-expanded:rotate-180 motion-safe:transition-transform'
                         aria-hidden='true'
                       />
                     </CollapsibleTrigger>
-                    <CollapsibleContent className='text-muted-foreground space-y-2 px-4 pb-4 text-xs leading-relaxed wrap-anywhere sm:px-5'>
+                    <CollapsibleContent className='text-muted-foreground space-y-2.5 px-4 pb-4 text-[13px] leading-relaxed wrap-anywhere sm:px-5'>
                       {model.description && <p>{model.description}</p>}
                       {maxOutput > 0 && (
                         <p>
@@ -391,7 +376,12 @@ export function ModelRoutes(props: {
                                 {title}
                               </span>
                               {items.map((item) => (
-                                <span key={item}>{item}</span>
+                                <span
+                                  key={item}
+                                  className='bg-muted/60 max-w-full rounded-md px-2 py-1 text-xs wrap-anywhere'
+                                >
+                                  {item}
+                                </span>
                               ))}
                             </div>
                           )

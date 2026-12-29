@@ -167,13 +167,13 @@ export function DataTableRowActions<TData>({
 
   let statusIcon = <Power className='size-4' />
   if (isTogglingStatus) {
-    statusIcon = <Loader2 className='size-4 animate-spin' />
+    statusIcon = <Loader2 className='size-4 motion-safe:animate-spin' />
   } else if (isEnabled) {
     statusIcon = <PowerOff className='size-4' />
   }
 
   return (
-    <div className='-ml-1.5 flex items-center gap-1'>
+    <div className='-ms-1.5 flex items-center gap-1 max-sm:gap-1.5'>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -185,8 +185,8 @@ export function DataTableRowActions<TData>({
               aria-label={toggleLabel}
               className={
                 isEnabled
-                  ? 'text-destructive hover:text-destructive'
-                  : 'text-emerald-600 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-400'
+                  ? 'text-destructive hover:text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/10 rounded-lg max-sm:size-10'
+                  : 'rounded-lg text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-600 max-sm:size-10 dark:text-emerald-400 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400'
               }
             />
           }
@@ -207,6 +207,7 @@ export function DataTableRowActions<TData>({
                 setOpen('update')
               }}
               aria-label={t('Edit')}
+              className='hover:bg-brand-accent-wash hover:text-brand-accent-ink dark:hover:bg-brand-accent-wash rounded-lg max-sm:size-10'
             />
           }
         >

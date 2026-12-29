@@ -22,7 +22,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { Playground } from '..'
-import { DEFAULT_CONFIG } from '../constants'
+import { DEFAULT_GROUP } from '../constants'
 import { setPendingHomePrompt } from '../lib/storage/prompt-handoff'
 
 const sendChat = vi.hoisted(() => vi.fn())
@@ -41,10 +41,8 @@ it('edits a starter prompt in the existing draft and waits for an explicit submi
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false } },
   })
-  const group = DEFAULT_CONFIG.group
-  client.setQueryData(['playground-groups'], [{ value: group, label: group }])
   client.setQueryData(
-    ['playground-models', group],
+    ['playground-models', DEFAULT_GROUP],
     [{ value: 'example', label: 'example' }]
   )
   setPendingHomePrompt('Use a table.')
@@ -55,7 +53,12 @@ it('edits a starter prompt in the existing draft and waits for an explicit submi
   )
   const input = await screen.findByRole('textbox', { name: 'Ask anything' })
   expect(input).toHaveValue('Use a table.')
-  await user.click(await screen.findByRole('button', { name: 'Analyze data' }))
+  const example = await screen.findByRole('button', { name: 'Analyze data' })
+  expect(example).toHaveAccessibleDescription(
+    'Calculate the median and mean response times for 80, 95, 110, 130 and 950 ms. Why do they differ?'
+  )
+  example.focus()
+  await user.keyboard('{Enter}')
   expect(input).toHaveFocus()
   expect(input).toHaveValue(
     'Use a table.\n\nCalculate the median and mean response times for 80, 95, 110, 130 and 950 ms. Why do they differ?'
@@ -72,4 +75,32 @@ it('edits a starter prompt in the existing draft and waits for an explicit submi
     `${draft} Be concise.`
   )
   expect(input).toHaveValue('')
+})
+
+it('lets users switch models without a group list or strategy controls', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  })
+  client.setQueryData(
+    ['playground-models', DEFAULT_GROUP],
+    [
+      { value: 'example', label: 'example' },
+      { value: 'second-model', label: 'second-model' },
+    ]
+  )
+  render(
+    <QueryClientProvider client={client}>
+      <Playground requestedModel='example' />
+    </QueryClientProvider>
+  )
+  const selectors = await screen.findAllByRole('combobox', { name: /example/ })
+  expect(selectors[0]).toBeEnabled()
+  await user.click(selectors[0])
+  const option = await screen.findByRole('option', { name: 'second-model' })
+  expect(screen.queryByText('Model Group')).toBeNull()
+  expect(screen.queryByText('Routing Strategy')).toBeNull()
+  await user.click(option)
+  expect(selectors[0]).toHaveAccessibleName('second-model')
+  client.clear()
 })

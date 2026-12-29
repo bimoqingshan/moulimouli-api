@@ -1,6 +1,8 @@
 import { Activity, BarChart3, WalletCards } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import profileScene from '@/assets/scenes/profile-cutout.webp'
+import { CopyButton } from '@/components/copy-button'
 import { StatusBadge } from '@/components/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
@@ -26,7 +28,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { memberGroupLabel } from '@/lib/member-group'
 import { getRoleLabel } from '@/lib/roles'
 
 import { getDisplayName } from '../lib'
@@ -46,33 +47,29 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
 
   if (loading) {
     return (
-      <Card data-card-hover='false' className='gap-0 overflow-hidden py-0'>
-        <CardContent className='p-4 sm:p-5'>
-          <div className='flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left'>
-            <Skeleton className='h-16 w-16 rounded-2xl' />
-            <div className='space-y-3'>
-              <div className='flex flex-col items-center gap-2 sm:flex-row sm:justify-start'>
-                <Skeleton className='h-8 w-48' />
-                <Skeleton className='h-5 w-16' />
-              </div>
-              <div className='flex flex-col items-center gap-1 sm:flex-row sm:justify-start sm:gap-4'>
-                <Skeleton className='h-4 w-24' />
-                <Skeleton className='h-4 w-40' />
-                <Skeleton className='h-4 w-20' />
-              </div>
-            </div>
+      <Card
+        data-card-hover='false'
+        aria-busy='true'
+        className='@container gap-0 rounded-3xl py-0'
+      >
+        <CardContent className='flex min-h-40 items-center gap-4 p-5 sm:p-7'>
+          <Skeleton className='size-14 shrink-0 rounded-2xl sm:size-16' />
+          <div className='min-w-0 flex-1 space-y-3'>
+            <Skeleton className='h-8 w-44 max-w-full' />
+            <Skeleton className='h-4 w-64 max-w-full' />
           </div>
         </CardContent>
-        <div className='border-t'>
-          <div className='divide-border/60 grid grid-cols-1 divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0'>
-            {['balance', 'usage', 'requests'].map((key) => (
-              <div key={key} className='px-4 py-3.5 sm:px-5 sm:py-4'>
-                <Skeleton className='h-3.5 w-20' />
-                <Skeleton className='mt-2 h-7 w-28' />
-                <Skeleton className='mt-1.5 h-3.5 w-24' />
-              </div>
-            ))}
-          </div>
+        <div className='divide-border/60 grid divide-y border-t @xl:grid-cols-3 @xl:divide-x @xl:divide-y-0'>
+          {['balance', 'usage', 'requests'].map((key) => (
+            <div
+              key={key}
+              className='flex items-center justify-between gap-2 px-5 py-4 @xl:grid @xl:p-6'
+            >
+              <Skeleton className='h-5 w-24' />
+              <Skeleton className='h-6 w-24 @xl:h-8' />
+              <Skeleton className='hidden h-4 w-28 @xl:block' />
+            </div>
+          ))}
         </div>
       </Card>
     )
@@ -111,33 +108,35 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
       value: formatCompactNumber(profile.request_count),
       description: t('Total requests made'),
       icon: Activity,
-      tone: 'chart-4',
+      tone: 'warning',
     },
   ]
 
   return (
     <Card
       data-card-hover='false'
-      className='relative gap-0 overflow-hidden py-0'
+      className='@container gap-0 rounded-3xl py-0 shadow-xs'
     >
-      <div
-        aria-hidden='true'
-        className='orbis-dot-grid pointer-events-none absolute inset-x-0 top-0 h-32 opacity-50 [mask-image:linear-gradient(to_bottom,black,transparent)]'
-      />
-      <CardContent className='relative p-4 sm:p-6'>
-        <div className='flex items-center gap-3.5 text-left sm:gap-5'>
-          <Avatar className='ring-[var(--brand-accent)]/35 h-14 w-14 rounded-2xl text-sm ring-2 sm:h-16 sm:w-16 sm:rounded-2xl sm:text-lg'>
+      <CardContent className='from-card via-brand-accent-wash/60 relative isolate flex min-h-40 items-center overflow-hidden bg-linear-to-r to-orange-100 py-5 ps-5 pe-4 @min-[17rem]:pe-[35%] @xl:ps-7 @xl:pe-[min(36%,17rem)] dark:to-orange-900/35'>
+        <img
+          alt=''
+          src={profileScene}
+          width={448}
+          height={448}
+          className='pointer-events-none absolute end-[4%] top-1/2 -z-10 hidden h-auto w-[30%] max-w-36 -translate-y-1/2 object-contain drop-shadow-lg motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-focus-within/card:scale-[1.04] motion-safe:group-hover/card:rotate-3 @min-[17rem]:block @xl:end-[min(8%,6rem)] @xl:max-w-40 dark:brightness-90'
+        />
+        <div className='flex w-full min-w-0 items-start gap-3 @xl:items-center @xl:gap-5'>
+          <Avatar className='ring-card size-11 rounded-2xl shadow-sm ring-4 after:rounded-2xl @xl:size-16'>
             <AvatarFallback
-              className='rounded-2xl font-semibold text-white'
+              className='rounded-2xl text-lg font-semibold text-white sm:text-xl'
               style={avatarFallbackStyle}
             >
               {avatarFallback}
             </AvatarFallback>
           </Avatar>
-
-          <div className='min-w-0 flex-1 space-y-1.5 sm:space-y-2.5'>
-            <div className='flex min-w-0 flex-wrap items-center gap-2'>
-              <h1 className='display-heading truncate text-2xl font-semibold tracking-tight sm:text-3xl'>
+          <div className='min-w-0 flex-1 space-y-2'>
+            <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
+              <h1 className='console-page-title me-1 text-xl wrap-anywhere @xl:text-3xl'>
                 {displayName}
               </h1>
               <StatusBadge
@@ -145,56 +144,48 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
                 variant='neutral'
                 copyable={false}
               />
-              <StatusBadge
-                label={`${t('User ID')} ${profile.id}`}
-                variant='info'
-                copyText={String(profile.id)}
-              />
+              <CopyButton
+                size='sm'
+                variant='outline'
+                className='h-auto min-h-8 max-w-full flex-row-reverse rounded-lg px-2 py-1 text-xs whitespace-normal'
+                value={String(profile.id)}
+                aria-label={`${t('Copy to clipboard')} ${t('User ID')} ${profile.id}`}
+              >
+                <span className='wrap-anywhere'>
+                  {t('User ID')} {profile.id}
+                </span>
+              </CopyButton>
             </div>
-
-            <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:gap-x-4 sm:text-sm'>
-              <span className='truncate font-mono'>@{profile.username}</span>
-              {profile.email && (
-                <>
-                  <span>•</span>
-                  <span className='truncate'>{profile.email}</span>
-                </>
-              )}
-              {profile.group && (
-                <>
-                  <span>•</span>
-                  <span className='truncate'>
-                    {memberGroupLabel(profile.group, t)}
-                  </span>
-                </>
-              )}
+            <div className='text-muted-foreground flex flex-col flex-wrap gap-x-5 gap-y-1 text-xs wrap-anywhere @xl:flex-row @xl:text-sm'>
+              <span className='font-mono'>@{profile.username}</span>
+              {profile.email && <span>{profile.email}</span>}
             </div>
           </div>
         </div>
       </CardContent>
-      <div className='border-border/70 border-t'>
-        <div className='divide-border/60 grid grid-cols-3 divide-x'>
-          {stats.map((item) => (
-            <div key={item.label} className='min-w-0 px-3 py-3 sm:px-5 sm:py-4'>
-              <div className='flex items-center gap-2'>
-                <IconBadge tone={item.tone} size='stat'>
-                  <item.icon />
-                </IconBadge>
-                <div className='text-muted-foreground truncate text-xs font-medium tracking-wider uppercase'>
-                  {item.label}
-                </div>
-              </div>
-
-              <div className='text-foreground mt-1.5 truncate font-mono text-lg font-bold tracking-tight tabular-nums sm:mt-2 sm:text-2xl'>
+      <dl className='divide-border/60 grid divide-y border-t @xl:grid-cols-3 @xl:divide-x @xl:divide-y-0'>
+        {stats.map((item) => (
+          <div
+            key={item.label}
+            className='flex min-w-0 flex-wrap items-center justify-between gap-2 px-5 py-3 @xl:block @xl:p-6'
+          >
+            <dt className='text-muted-foreground flex items-center gap-2 text-sm font-medium wrap-anywhere'>
+              <IconBadge tone={item.tone} size='stat'>
+                <item.icon />
+              </IconBadge>
+              {item.label}
+            </dt>
+            <dd className='min-w-0 @xl:mt-2'>
+              <div className='console-page-title text-lg wrap-anywhere tabular-nums @xl:text-2xl @3xl:text-3xl'>
                 {item.value}
               </div>
-              <div className='text-muted-foreground/60 mt-1 hidden text-xs md:block'>
+              <div className='text-muted-foreground mt-1 hidden text-xs @xl:block'>
                 {item.description}
               </div>
-            </div>
-          ))}
-        </div>
-      </div>
+            </dd>
+          </div>
+        ))}
+      </dl>
     </Card>
   )
 }

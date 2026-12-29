@@ -534,9 +534,9 @@ export function FlowCharts(props: FlowChartsProps) {
 
   return (
     <div className='flex min-w-0 flex-col gap-4'>
-      <div className='flex flex-col gap-2 xl:flex-row xl:items-end xl:justify-between'>
-        <div className='flex min-w-0 flex-wrap items-end gap-2'>
-          <div className='flex min-w-0 flex-col gap-1.5'>
+      <div className='bg-card flex min-w-0 flex-col gap-4 rounded-2xl border p-4 shadow-xs sm:rounded-3xl sm:px-5 @7xl:flex-row @7xl:items-end @7xl:justify-between'>
+        <div className='flex min-w-0 flex-wrap items-end gap-4'>
+          <div className='flex w-full min-w-0 flex-col gap-1.5 @xl:w-auto'>
             <div className='flex items-center gap-1.5'>
               <span className='text-muted-foreground text-xs font-medium'>
                 {t('Flow width metric')}
@@ -568,7 +568,7 @@ export function FlowCharts(props: FlowChartsProps) {
               className='max-w-full min-w-0'
             >
               <TabsList
-                className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+                className='w-full max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto @xl:w-fit'
                 aria-label={t('Flow width metric')}
               >
                 {FLOW_METRIC_OPTIONS.map((option) => {
@@ -577,7 +577,7 @@ export function FlowCharts(props: FlowChartsProps) {
                     <TabsTrigger
                       key={option.value}
                       value={option.value}
-                      className='h-auto min-h-9 flex-auto gap-1.5 rounded-lg px-2.5 text-xs whitespace-normal'
+                      className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 min-w-0 flex-auto rounded-lg px-2.5 text-xs wrap-anywhere whitespace-normal'
                     >
                       <Icon data-icon='inline-start' aria-hidden='true' />
                       {t(option.labelKey)}
@@ -588,7 +588,7 @@ export function FlowCharts(props: FlowChartsProps) {
             </Tabs>
           </div>
 
-          <div className='flex min-w-0 flex-col gap-1.5'>
+          <div className='flex w-full min-w-0 flex-col gap-1.5 @xl:w-auto'>
             <span className='text-muted-foreground text-xs font-medium'>
               {t('Display limit')}
             </span>
@@ -598,14 +598,14 @@ export function FlowCharts(props: FlowChartsProps) {
               className='max-w-full min-w-0'
             >
               <TabsList
-                className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+                className='w-full max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto @xl:w-fit'
                 aria-label={t('Display limit')}
               >
                 {FLOW_TOP_LIMIT_OPTIONS.map((limit) => (
                   <TabsTrigger
                     key={limit}
                     value={String(limit)}
-                    className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
+                    className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 min-w-0 flex-auto rounded-lg px-2.5 text-xs wrap-anywhere whitespace-normal'
                   >
                     {t('Top {{count}}', { count: limit })}
                   </TabsTrigger>
@@ -614,7 +614,7 @@ export function FlowCharts(props: FlowChartsProps) {
             </Tabs>
           </div>
 
-          <div className='flex min-w-0 flex-col gap-1.5'>
+          <div className='flex w-full min-w-0 flex-col gap-1.5 @xl:w-auto'>
             <span className='text-muted-foreground text-xs font-medium'>
               {t('Overflow items')}
             </span>
@@ -626,14 +626,14 @@ export function FlowCharts(props: FlowChartsProps) {
               className='max-w-full min-w-0'
             >
               <TabsList
-                className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+                className='w-full max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto @xl:w-fit'
                 aria-label={t('Overflow items')}
               >
                 {FLOW_OVERFLOW_MODE_OPTIONS.map((option) => (
                   <TabsTrigger
                     key={option.value}
                     value={option.value}
-                    className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
+                    className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 min-w-0 flex-auto rounded-lg px-2.5 text-xs wrap-anywhere whitespace-normal'
                   >
                     {t(option.labelKey)}
                   </TabsTrigger>
@@ -657,7 +657,7 @@ export function FlowCharts(props: FlowChartsProps) {
 
         <div className='flex min-w-0 items-center gap-2 xl:justify-end'>
           {isAdmin && (
-            <div className='flex min-w-0 flex-col gap-2 sm:flex-row xl:w-[min(24rem,34vw)]'>
+            <div className='flex w-full min-w-0 flex-col gap-2 sm:flex-row @7xl:w-[min(18rem,24vw)]'>
               <MultiSelect
                 options={userFilterOptions}
                 selected={selectedUsers}
@@ -672,20 +672,20 @@ export function FlowCharts(props: FlowChartsProps) {
             </div>
           )}
           {isLoading && (
-            <Loader2 className='text-muted-foreground size-4 animate-spin' />
+            <Loader2 className='text-muted-foreground size-4 motion-safe:animate-spin' />
           )}
         </div>
       </div>
 
-      <div className='bg-card min-w-0 overflow-hidden rounded-2xl border shadow-xs'>
-        <div className='flex w-full flex-col gap-3 border-b p-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between'>
-          <div className='flex min-w-0 items-center gap-2'>
-            <IconBadge tone='info' size='sm'>
+      <div className='bg-card min-w-0 overflow-hidden rounded-2xl border shadow-xs sm:rounded-3xl'>
+        <div className='border-border/65 flex w-full flex-col gap-3 border-b p-4 sm:px-5 @3xl:flex-row @3xl:items-center @3xl:justify-between'>
+          <div className='flex min-w-0 items-center gap-3'>
+            <IconBadge tone='info' size='title' className='rounded-xl'>
               <GitBranch />
             </IconBadge>
-            <h3 className='text-base font-semibold tracking-tight'>
+            <h2 className='text-base font-semibold tracking-tight wrap-anywhere'>
               {chartTitle}
-            </h3>
+            </h2>
           </div>
           <TooltipProvider>
             <div className='flex min-w-0 flex-wrap items-center gap-1.5 lg:justify-end'>
@@ -725,7 +725,7 @@ export function FlowCharts(props: FlowChartsProps) {
                             onPressedChange={() => toggleStage(stage)}
                             aria-label={t(meta.labelKey)}
                             className={cn(
-                              'min-h-9 shrink-0',
+                              'h-auto min-h-9 max-w-full rounded-lg wrap-anywhere whitespace-normal aria-pressed:bg-brand-accent-wash aria-pressed:text-brand-accent-ink aria-pressed:border-brand-accent/25 motion-reduce:transition-none',
                               !visible && 'opacity-60'
                             )}
                           />

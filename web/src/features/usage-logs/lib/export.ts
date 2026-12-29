@@ -38,7 +38,7 @@ export function getLogCsvHeader(isAdmin: boolean, t: Translate): string[] {
     t('Type'),
     ...(isAdmin ? [t('User')] : []),
     t('Token'),
-    t('Group'),
+    ...(isAdmin ? [t('Group')] : []),
     t('Model'),
     ...(isAdmin ? [t('Channel')] : []),
     t('Stream'),
@@ -78,7 +78,7 @@ export function getLogCsvRow(
     t(getLogTypeConfig(log.type).label),
     ...(isAdmin ? [log.username ?? ''] : []),
     logTokenName(log, t),
-    log.group ?? '',
+    ...(isAdmin ? [log.group ?? ''] : []),
     log.model_name ?? '',
     ...(isAdmin ? [channel] : []),
     usage ? t(log.is_stream ? 'Yes' : 'No') : '',
@@ -90,7 +90,7 @@ export function getLogCsvRow(
     isTimingLogType(log.type) ? `${log.use_time ?? 0}s` : '',
     log.ip ?? '',
     log.request_id ?? '',
-    renderLogContent(other, t) ?? log.content ?? '',
+    renderLogContent(other, t, isAdmin, log.content),
   ]
 }
 

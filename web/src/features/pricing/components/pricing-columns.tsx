@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
 import type { CellContext, ColumnDef } from '@tanstack/react-table'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,6 +36,7 @@ import { routePricing } from '../lib/route-families'
 import type { PricingModel } from '../types'
 import { CachedPriceCell } from './cached-price-cell'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
+import { ModelDetailsIcon } from './model-details-icon'
 import { ModelPerfStrip } from './model-perf-strip'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
@@ -46,7 +46,6 @@ import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
 export type PricingColumnsOptions = ModelPriceCellOptions & {
   onModelClick?: (name: string) => void
-  showRouting?: boolean
   perfByModel?: ReadonlyMap<string, PerfModelSummary>
   metricState?: RouteMetricsState
 }
@@ -58,51 +57,39 @@ export function usePricingColumns(
 
   // flexRender mounts cell functions as components. Preserve keyboard focus
   // on the model name when new measurements refresh the other columns.
-  const { onModelClick, showRouting } = options
+  const { onModelClick } = options
   const modelCell = useCallback(
     ({ row }: CellContext<PricingModel, unknown>) => {
       const model = row.original
       const root = model.route_root || model.model_name
-      const modelIconKey = model.icon || model.vendor_icon
-      const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 14) : null
 
       return (
-        <div className='flex max-w-full min-w-0 items-center gap-2'>
-          {modelIcon}
-          <div className='flex min-w-0 flex-col items-start gap-0.5'>
+        <div className='flex w-40 max-w-full min-w-0 items-center gap-2 sm:w-64 sm:gap-3'>
+          <ModelDetailsIcon model={model} name={root} size='compact' />
+          <div className='flex min-w-0 flex-1 flex-col items-start gap-0.5'>
             {onModelClick ? (
               <Button
                 variant='link'
                 aria-haspopup='dialog'
-                className='min-w-0 shrink justify-start px-0 font-mono'
+                className='text-foreground hover:text-brand-accent-ink h-auto min-h-8 max-w-full min-w-0 shrink justify-start rounded-md px-0 py-1 text-start leading-snug font-semibold whitespace-normal'
                 title={root}
                 onClick={(event) => {
                   event.stopPropagation()
                   onModelClick(model.model_name)
                 }}
               >
-                <span className='truncate'>{root}</span>
+                <span className='wrap-anywhere'>{root}</span>
               </Button>
             ) : (
-              <span className='truncate font-mono text-sm font-medium'>
+              <span className='text-sm font-semibold wrap-anywhere whitespace-normal'>
                 {root}
               </span>
-            )}
-            {showRouting && (
-              <Link
-                to='/smart-routing'
-                search={{ model: root }}
-                className='text-muted-foreground hover:text-foreground text-xs hover:underline'
-                onClick={(event) => event.stopPropagation()}
-              >
-                {t('Smart Routing')}
-              </Link>
             )}
           </div>
         </div>
       )
     },
-    [onModelClick, showRouting, t]
+    [onModelClick]
   )
 
   return [
@@ -114,18 +101,7 @@ export function usePricingColumns(
         <DataTableColumnHeader column={column} title={t('Model')} />
       ),
       cell: modelCell,
-      minSize: 200,
-    },
-
-    // Type column
-    {
-      accessorKey: 'quota_type',
-      header: t('Type'),
-      cell: ({ row }) => (
-        <ModelBillingModeBadge model={row.original} className='-ml-1.5' />
-      ),
-      size: 110,
-      enableSorting: false,
+      minSize: 176,
     },
 
     // Price column
@@ -146,6 +122,17 @@ export function usePricingColumns(
         />
       ),
       size: 180,
+      enableSorting: false,
+    },
+
+    // Type column
+    {
+      accessorKey: 'quota_type',
+      header: t('Type'),
+      cell: ({ row }) => (
+        <ModelBillingModeBadge model={row.original} className='-ml-1.5' />
+      ),
+      size: 110,
       enableSorting: false,
     },
 
@@ -185,11 +172,18 @@ export function usePricingColumns(
           return <span className='text-muted-foreground/50 text-xs'>—</span>
         }
         const vendorIcon = model.vendor_icon
-          ? getLobeIcon(model.vendor_icon, 12)
+          ? getLobeIcon(model.vendor_icon, 18)
           : null
         return (
-          <BadgeCell className='gap-1.5'>
-            {vendorIcon}
+          <BadgeCell className='max-w-48 gap-2'>
+            {vendorIcon && (
+              <span
+                aria-hidden='true'
+                className='grid size-7 shrink-0 place-items-center rounded-lg border bg-white text-zinc-900'
+              >
+                {vendorIcon}
+              </span>
+            )}
             <StatusBadge
               label={model.vendor_name}
               autoColor={model.vendor_name}

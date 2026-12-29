@@ -1,6 +1,7 @@
 package router
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -11,12 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -661,4 +664,58 @@ func TestClientV1CloudAgentPollMediaTaskUpdatesPersistedMessage(t *testing.T) {
 	require.Contains(t, msg.AttachmentsJson, `"status":"succeeded"`)
 	require.Contains(t, msg.AttachmentsJson, `"asset_id":"casset_fake_video"`)
 	require.Contains(t, msg.ToolCallsJson, `"status":"succeeded"`)
+}
+
+func TestClientV1CloudDocumentTurn(t *testing.T) {
+	engine, token, _ := setupCloudAgentTestEnv(t)
+	var buf bytes.Buffer
+	zipper := zip.NewWriter(&buf)
+	xml, err := zipper.Create("word/document.xml")
+	require.NoError(t, err)
+	_, err = xml.Write([]byte(`<w:document><w:body><w:p><w:r><w:t>Budget €145</w:t></w:r></w:p></w:body></w:document>`))
+	require.NoError(t, err)
+	require.NoError(t, zipper.Close())
+	body := map[string]any{"kind": "file", "name": "report.docx", "data_base64": base64.StdEncoding.EncodeToString(buf.Bytes())}
+	old := doAuthedJSON(engine, http.MethodPost, "/api/v1/cloud-assets", token, body)
+	require.Equal(t, http.StatusOK, old.Code)
+	assert.NotContains(t, old.Body.String(), "text_content")
+	body["extract_text"] = true
+	upload := doAuthedJSON(engine, http.MethodPost, "/api/v1/cloud-assets", token, body)
+	require.Equal(t, http.StatusOK, upload.Code)
+	var result struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(upload.Body.Bytes(), &result))
+	require.Equal(t, "Budget €145", result.Data["text_content"])
+	assert.Equal(t, "read", result.Data["text_status"])
+	require.NotEmpty(t, result.Data["id"])
+	var prompt string
+	controller.ClientV1CloudAgentBackendFactory = func(*gin.Context, string, string) service.ClientV1AgentBackend {
+		return &fakeAgentBackend{completionFn: func(_ int, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error) {
+			last := req.Messages[len(req.Messages)-1]
+			prompt, _ = last["content"].(string)
+			return &service.ClientV1AgentCompletionResult{Content: "€145", FinishReason: "stop"}, nil
+		}}
+	}
+	conversation := doAuthedJSON(engine, http.MethodPost, "/api/v1/cloud-chats", token, map[string]any{"model": "gpt-4o"})
+	var created struct {
+		Data model.ClientCloudConversation `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(conversation.Body.Bytes(), &created))
+	require.NotEmpty(t, created.Data.Id)
+	message := map[string]any{"role": "user", "content": "Budget?", "attachments": []map[string]any{{
+		"kind": "file", "name": body["name"], "asset_id": result.Data["id"],
+		"text_content": result.Data["text_content"], "text_status": result.Data["text_status"],
+	}}}
+	run := doAuthedJSON(engine, http.MethodPost, "/api/v1/cloud-agent/runs", token, map[string]any{
+		"conversation_id": created.Data.Id, "assistant_message_id": model.NewClientCloudID("a"), "mode": "agent", "model": "gpt-4o", "messages": []map[string]any{message},
+	})
+	require.Equal(t, http.StatusOK, run.Code)
+	require.Contains(t, run.Body.String(), "event: done")
+	assert.Contains(t, prompt, "Budget €145")
+	assert.Contains(t, prompt, result.Data["id"])
+	history := doAuthedJSON(engine, http.MethodGet, "/api/v1/cloud-chats/"+created.Data.Id, token, nil)
+	require.Equal(t, http.StatusOK, history.Code)
+	assert.Contains(t, history.Body.String(), `"text_status":"read"`)
+	assert.Contains(t, history.Body.String(), `"text_content":"Budget €145"`)
 }

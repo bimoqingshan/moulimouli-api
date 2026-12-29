@@ -17,12 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 
+import { DEFAULT_PUBLIC_PRODUCTS_CONFIG } from '../api'
 import { ProductsIndexPage } from '../products-index-page'
 
 vi.mock('@/components/layout', () => ({
@@ -117,13 +118,25 @@ describe('ProductsIndexPage', () => {
 
     renderPage()
 
+    expect(screen.getByRole('status', { name: 'Loading...' })).toHaveClass(
+      'md:grid-cols-2'
+    )
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
     const exploreLinks = await screen.findAllByRole('link', {
       name: /^Explore /,
     })
     expect(exploreLinks).toHaveLength(2)
+    expect(screen.getByRole('list')).toHaveClass('md:grid-cols-2')
+    expect(
+      within(exploreLinks[0]).getByRole('heading', {
+        name: 'MouliMouli Desktop',
+      })
+    ).toBeVisible()
+    expect(exploreLinks[0]).toHaveAccessibleDescription('Desktop workspace')
+    expect(within(exploreLinks[1]).getByText('AIGC studio')).toBeVisible()
     expect(exploreLinks[0]).toHaveAttribute('href', '/products/desktop')
     expect(exploreLinks[1]).toHaveAttribute('href', '/products/aigc')
-    expect(screen.queryByRole('link', { name: 'Open product' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /^Open product/ })).toBeNull()
   })
 
   it('opens externalUrl directly when no internal route is configured', async () => {
@@ -172,6 +185,10 @@ describe('ProductsIndexPage', () => {
     })
     expect(openLink).toHaveAttribute('href', 'https://tool.moulimouli.example')
     expect(openLink).toHaveAttribute('target', '_blank')
+    expect(
+      within(openLink).getByRole('heading', { name: 'External Tool' })
+    ).toBeVisible()
+    expect(screen.getByRole('list')).not.toHaveClass('md:grid-cols-2')
     expect(screen.queryByText('MouliMouli AIGC')).not.toBeInTheDocument()
   })
 
@@ -181,7 +198,10 @@ describe('ProductsIndexPage', () => {
     const { container } = renderPage()
 
     expect(
-      await screen.findByRole('heading', { name: 'Products' })
+      await screen.findByRole('heading', {
+        name: 'MouliMouli Product Suite',
+        level: 1,
+      })
     ).toBeInTheDocument()
     expect(
       screen.getByText('One account for your AI tools')
@@ -201,6 +221,38 @@ describe('ProductsIndexPage', () => {
     ).toBeInTheDocument()
     expect(container.querySelector('img')).toBeNull()
   })
+
+  it('wraps long catalog labels without offering an action for a product with no destination', async () => {
+    const name = 'MouliMouliReallyLongStudioNameWithoutSpaces'
+    const badge = 'PrivateEarlyAccessEditionForCreators'
+    vi.spyOn(api, 'get').mockResolvedValueOnce({
+      data: {
+        code: 0,
+        data: {
+          products: [
+            {
+              ...DEFAULT_PUBLIC_PRODUCTS_CONFIG.products[0],
+              name,
+              badge,
+              route: '',
+              status: 'beta',
+            },
+          ],
+        },
+      },
+    })
+
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name })).toHaveClass(
+      'wrap-anywhere'
+    )
+    expect(screen.getByText(badge)).toHaveClass('wrap-anywhere')
+    expect(screen.getByText('Beta')).toBeVisible()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.queryByText('Explore')).not.toBeInTheDocument()
+  })
+
   it('respects an empty catalog and never offers a disabled product', async () => {
     vi.spyOn(api, 'get').mockResolvedValueOnce({
       data: {

@@ -1,0 +1,87 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+@layer components {
+  .discovery-cover {
+    --scene-color: #9b92f5;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(
+      130deg,
+      var(--card) 10%,
+      color-mix(in srgb, var(--scene-color) 16%, var(--card))
+    );
+  }
+
+  .discovery-cover h1 {
+    font-size: clamp(1.5rem, 7vw, 1.75rem);
+    line-height: 1.25;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    padding-inline-end: 32%;
+  }
+
+  @media (width >= 48rem) {
+    .discovery-cover h1 {
+      padding-inline-end: 0;
+      font-size: clamp(2rem, 4vw, 2.75rem);
+    }
+  }
+
+  .discovery-art {
+    position: absolute;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .discovery-art {
+      transition:
+        scale 450ms ease-out,
+        rotate 450ms ease-out;
+    }
+
+    .discovery-cover:is(:hover, :focus-within) .discovery-art {
+      scale: 1.035;
+      rotate: -3deg;
+    }
+
+    .discovery-endpoint {
+      animation: discovery-port 220ms ease-out;
+    }
+
+    .discovery-article {
+      animation: discovery-article 180ms ease-out;
+    }
+  }
+}
+
+@keyframes discovery-port {
+  from {
+    transform: translateY(0.3rem);
+    opacity: 0.4;
+  }
+}
+
+@keyframes discovery-article {
+  from {
+    opacity: 0.65;
+  }
+}

@@ -47,15 +47,15 @@ export function ModelLeaderboard(props: ModelLeaderboardProps) {
           key={row.model_name}
           value={row.rank}
           className={cn(
-            'border-border/65 flex min-w-0 items-center gap-2.5 border-t py-3 sm:gap-3',
+            'border-border/65 focus-within:bg-muted/45 hover:bg-muted/45 -mx-2 flex min-w-0 items-center gap-2.5 border-t px-2 py-3 sm:gap-3 motion-safe:transition-colors',
             compact && 'py-2'
           )}
         >
           <span
             className={cn(
-              'grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold tabular-nums',
+              'grid size-7 shrink-0 place-items-center rounded-lg text-xs font-semibold tabular-nums',
               row.rank === 1
-                ? 'bg-brand-accent/15 text-brand-accent-ink'
+                ? 'bg-brand-accent-wash text-brand-accent-ink ring-brand-accent/25 ring-1 ring-inset'
                 : 'bg-muted text-muted-foreground'
             )}
           >

@@ -21,6 +21,7 @@ import { LogIn } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { buttonVariants } from '@/components/ui/button'
+import { authModalLink } from '@/features/auth/lib/auth-modal-link'
 import { cn } from '@/lib/utils'
 
 import { ErrorPage } from './error-page'
@@ -34,7 +35,7 @@ export function UnauthorisedError() {
       description={t('Sign in with an account that has access to this page.')}
       primaryAction={
         <Link
-          to='/sign-in'
+          {...authModalLink('sign-in')}
           replace
           className={cn(
             buttonVariants(),

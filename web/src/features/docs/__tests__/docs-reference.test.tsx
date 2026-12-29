@@ -112,11 +112,18 @@ describe('API documentation', () => {
     })
     const code = response.querySelector('pre')
     expect(code).toHaveClass('whitespace-pre-wrap')
+    expect(code).not.toHaveAttribute('tabindex')
     toggle.focus()
     await user.keyboard('{Enter}')
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     expect(code).not.toHaveClass('whitespace-pre-wrap')
     expect(code).toHaveClass('overflow-x-auto')
+    await user.tab()
+    expect(
+      within(response).getByRole('button', { name: 'Copy code' })
+    ).toHaveFocus()
+    await user.tab()
+    expect(code).toHaveFocus()
     expect(
       page.getAllByRole('button', { name: 'Wrap lines', pressed: true }).length
     ).toBeGreaterThan(0)
@@ -186,12 +193,16 @@ describe('API documentation', () => {
       name: 'API Reference',
       expanded: false,
     })
+    expect(toggle).toHaveClass('min-h-11')
+    expect(toggle).toAppearBefore(page.getByRole('article'))
     expect(nav.queryByRole('searchbox')).toBeNull()
     toggle.focus()
     await user.keyboard('{Enter}')
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     const search = nav.getByRole('searchbox')
     expect(search).toBeVisible()
+    expect(nav.getByRole('list')).toHaveClass('overflow-y-auto')
+    expect(search).toAppearBefore(nav.getByRole('list'))
     search.focus()
     await user.keyboard('{Escape}')
     expect(toggle).toHaveFocus()

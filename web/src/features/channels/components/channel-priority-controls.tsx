@@ -111,7 +111,7 @@ export function ChannelSortControl(props: {
       >
         <SelectTrigger
           aria-label={t('Sort channels by')}
-          className='bg-background min-w-24'
+          className='bg-background min-w-20 data-[size=default]:h-10 sm:min-w-24'
         >
           <SelectValue />
         </SelectTrigger>
@@ -126,6 +126,7 @@ export function ChannelSortControl(props: {
       <Button
         type='button'
         size='icon'
+        className='size-10'
         variant='outline'
         disabled={props.disabled}
         aria-label={props.desc ? t('Descending') : t('Ascending')}
@@ -189,7 +190,7 @@ export function ChannelPriorityModeToggle(props: {
           <Button
             type='button'
             variant='outline'
-            className='text-muted-foreground aria-pressed:border-primary/30 aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:hover:bg-primary/15'
+            className='text-muted-foreground aria-pressed:border-brand-accent/30 aria-pressed:bg-brand-accent-wash aria-pressed:text-brand-accent-ink h-10 max-[460px]:w-10'
             aria-pressed={props.active}
             disabled={!!props.reason}
             onClick={() => {
@@ -200,7 +201,9 @@ export function ChannelPriorityModeToggle(props: {
             }}
           >
             <GripVertical className='size-4' aria-hidden />
-            {props.active ? t('Finish reordering') : t('Drag mode')}
+            <span className='max-[460px]:sr-only'>
+              {props.active ? t('Finish reordering') : t('Drag mode')}
+            </span>
           </Button>
         </TooltipTrigger>
         <TooltipContent>{hint}</TooltipContent>

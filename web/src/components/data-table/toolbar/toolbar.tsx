@@ -17,13 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Table } from '@tanstack/react-table'
-import { ChevronDown, Loader2, X as Cross2Icon } from 'lucide-react'
+import {
+  ChevronDown,
+  Loader2,
+  RotateCcw,
+  Search,
+  X as Cross2Icon,
+} from 'lucide-react'
 import * as React from 'react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import { useDebounce, useMediaQuery } from '@/hooks'
 import { cn } from '@/lib/utils'
 
@@ -152,9 +162,6 @@ export type DataTableToolbarProps<TData> = {
  *   edge via `ms-auto`. When filters fill a row, the cluster naturally
  *   wraps to the next line — still right-aligned — matching the
  *   collapsed/expanded states from the user's reference design.
- *
- * No background panel, no row separators — relies on whitespace and the
- * adjacent table border for visual hierarchy.
  */
 export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   const { t } = useTranslation()
@@ -250,35 +257,34 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   }
 
   const searchInput = (
-    <Input
-      placeholder={placeholder}
-      aria-label={placeholder || t('Search')}
-      value={searchValue}
-      onChange={handleSearchChange}
-      onCompositionStart={handleSearchCompositionStart}
-      onCompositionEnd={handleSearchCompositionEnd}
-      className='w-full sm:w-[200px] lg:w-[240px]'
-    />
+    <InputGroup className='bg-card focus-within:**:data-[slot=input-group-addon]:text-brand-accent-ink h-10 rounded-xl sm:h-9 sm:w-[200px] lg:w-[240px]'>
+      <InputGroupInput
+        placeholder={placeholder}
+        aria-label={placeholder || t('Search')}
+        value={searchValue}
+        onChange={handleSearchChange}
+        onCompositionStart={handleSearchCompositionStart}
+        onCompositionEnd={handleSearchCompositionEnd}
+      />
+      <InputGroupAddon className='pl-3 motion-safe:transition-colors'>
+        <Search aria-hidden='true' />
+      </InputGroupAddon>
+    </InputGroup>
   )
 
-  const filterChips = React.useMemo(
-    () =>
-      filters.map((filter) => {
-        const column = props.table.getColumn(filter.columnId)
-        if (!column) return null
-        return (
-          <DataTableFacetedFilter
-            key={filter.columnId}
-            column={column}
-            title={filter.title}
-            options={filter.options}
-            singleSelect={filter.singleSelect}
-          />
-        )
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.filters, props.table]
-  )
+  const filterChips = filters.map((filter) => {
+    const column = props.table.getColumn(filter.columnId)
+    if (!column) return null
+    return (
+      <DataTableFacetedFilter
+        key={filter.columnId}
+        column={column}
+        title={filter.title}
+        options={filter.options}
+        singleSelect={filter.singleSelect}
+      />
+    )
+  })
 
   const handleReset = () => {
     setIsSearchComposing(false)
@@ -288,18 +294,16 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
     props.onReset?.()
   }
 
-  // Reset: outline text-only for form mode (always visible, disabled when
-  // nothing to reset); ghost text + X for filter-as-you-type mode (only
-  // visible when active filters exist).
   let resetButton: ReactNode = null
   if (hasSearch) {
     resetButton = (
       <Button
         variant='outline'
-        className='rounded-lg px-4'
+        className='h-10 rounded-xl px-3 sm:h-9'
         onClick={handleReset}
         disabled={!isFiltered}
       >
+        <RotateCcw aria-hidden='true' />
         {t('Reset')}
       </Button>
     )
@@ -308,7 +312,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
       <Button
         variant='ghost'
         onClick={handleReset}
-        className='text-muted-foreground hover:text-foreground gap-1 rounded-full px-3'
+        className='text-muted-foreground hover:text-foreground h-10 gap-1 rounded-xl px-2 sm:h-9'
       >
         {t('Reset')}
         <Cross2Icon />
@@ -318,11 +322,16 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
 
   const searchButton = hasSearch ? (
     <Button
-      className='rounded-full px-4'
+      className='gateway-action h-10 rounded-xl px-4 sm:h-9'
+      aria-busy={props.searchLoading}
       onClick={props.onSearch}
       disabled={props.searchLoading}
     >
-      {props.searchLoading && <Loader2 className='animate-spin' />}
+      {props.searchLoading ? (
+        <Loader2 aria-hidden='true' className='motion-safe:animate-spin' />
+      ) : (
+        <Search aria-hidden='true' />
+      )}
       {t('Search')}
     </Button>
   ) : null
@@ -339,16 +348,16 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
       onClick={() => setExpanded((p) => !p)}
       aria-expanded={expanded}
       className={cn(
-        'text-muted-foreground hover:text-foreground gap-1 px-2',
+        'text-muted-foreground hover:text-foreground h-10 gap-1 rounded-xl px-2 sm:h-9',
         props.hasExpandedActiveFilters &&
           !expanded &&
-          'text-primary hover:text-primary'
+          'text-brand-accent-ink bg-brand-accent-wash hover:text-brand-accent-ink'
       )}
     >
       {expanded ? t('Collapse') : t('Expand')}
       <ChevronDown
         className={cn(
-          'size-3.5 transition-transform duration-200',
+          'size-3.5 motion-safe:transition-transform motion-safe:duration-200',
           expanded && 'rotate-180'
         )}
       />
@@ -388,7 +397,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
     return (
       <div
         className={cn(
-          'border-border/60 bg-card/60 flex flex-col gap-2.5 rounded-2xl border p-3',
+          'border-border/80 bg-card flex min-w-0 shadow-xs flex-col gap-2.5 rounded-2xl border p-3',
           props.className
         )}
       >
@@ -396,7 +405,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
           {props.customSearch !== undefined ? props.customSearch : searchInput}
           {props.additionalSearch}
           {filterChips}
-          <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
+          <div className='ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
             {expandToggle}
           </div>
         </div>
@@ -407,9 +416,9 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
           </div>
         )}
 
-        <div className='flex flex-wrap items-center gap-2 sm:gap-3'>
+        <div className='border-border/70 flex flex-wrap items-center gap-2 border-t pt-2.5 sm:gap-3'>
           {props.leftActions}
-          <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
+          <div className='ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
             {props.preActions}
             {resetButton}
             {searchButton}
@@ -424,7 +433,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   return (
     <div
       className={cn(
-        'border-border/60 bg-card/60 flex flex-wrap items-center gap-2 rounded-2xl border p-3 sm:gap-3',
+        'border-border/80 bg-card flex min-w-0 shadow-xs flex-wrap items-center gap-2 rounded-2xl border p-3 sm:gap-3',
         props.className
       )}
     >
@@ -433,7 +442,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
       {filterChips}
       {expanded && hasExpandable && props.expandable}
 
-      <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
+      <div className='ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
         {props.preActions}
         {resetButton}
         {searchButton}

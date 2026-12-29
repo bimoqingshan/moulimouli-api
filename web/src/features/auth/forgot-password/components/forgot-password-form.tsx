@@ -93,7 +93,7 @@ export function ForgotPasswordForm({
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-2', className)}
+        className={cn('grid grid-cols-1 gap-2', className)}
         {...props}
       >
         <FormField
@@ -101,7 +101,7 @@ export function ForgotPasswordForm({
           name='email'
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email</FormLabel>
+              <FormLabel>{t('Email')}</FormLabel>
               <FormControl>
                 <Input
                   type='email'
@@ -120,7 +120,7 @@ export function ForgotPasswordForm({
 
         <Button
           type='submit'
-          className='mt-2 h-10 w-full rounded-full'
+          className='gateway-action mt-3 h-auto min-h-11 w-full rounded-xl py-2 whitespace-normal'
           disabled={isLoading || isActive || !bot.ready}
         >
           {isActive

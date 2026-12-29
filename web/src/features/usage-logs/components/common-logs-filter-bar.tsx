@@ -23,7 +23,6 @@ import {
 } from '@/components/ui/tooltip'
 import { getGroups } from '@/features/users/api'
 import { useMediaQuery } from '@/hooks'
-import { getUserGroups } from '@/lib/api'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -133,29 +132,22 @@ export function CommonLogsFilterBar<TData>(
     queryFn: async () => requireServerSuccess(await getGroups()),
     enabled: isAdmin,
   })
-  const { data: userGroups } = useQuery({
-    queryKey: ['user-groups'],
-    queryFn: async () => requireServerSuccess(await getUserGroups()),
-    enabled: !isAdmin,
-  })
   const groupOptions = useMemo(() => {
-    const groups = isAdmin
-      ? (adminGroups?.data ?? [])
-      : Object.keys(userGroups?.data ?? {})
-    return groups
+    return (adminGroups?.data ?? [])
       .filter((group) => group !== 'auto')
       .map((group) => ({ label: memberGroupLabel(group, t), value: group }))
-  }, [isAdmin, adminGroups, userGroups, t])
+  }, [adminGroups, t])
 
   const searchState = useMemo<CommonLogDraft>(() => {
     const { start, end } = getDefaultTimeRange()
+    const group = isAdmin ? searchParams.group : undefined
     const sourceValues = {
       startTime: searchParams.startTime,
       endTime: searchParams.endTime,
       channel: searchParams.channel,
       model: searchParams.model,
       token: searchParams.token,
-      group: searchParams.group,
+      group,
       username: searchParams.username,
       requestId: searchParams.requestId,
       upstreamRequestId: searchParams.upstreamRequestId,
@@ -169,13 +161,13 @@ export function CommonLogsFilterBar<TData>(
       channel: searchParams.channel || undefined,
       model: searchParams.model || undefined,
       token: searchParams.token || undefined,
-      group: searchParams.group || undefined,
+      group: group || undefined,
       username: searchParams.username || undefined,
       requestId: searchParams.requestId || undefined,
       upstreamRequestId: searchParams.upstreamRequestId || undefined,
     }
     return {
-      sourceKey: buildSearchSourceKey(sourceValues),
+      sourceKey: `${isAdmin}:${buildSearchSourceKey(sourceValues)}`,
       filters,
       logType: getLogTypeValue(searchParams.type),
     }
@@ -185,6 +177,7 @@ export function CommonLogsFilterBar<TData>(
     searchParams.channel,
     searchParams.model,
     searchParams.token,
+    isAdmin,
     searchParams.group,
     searchParams.username,
     searchParams.requestId,
@@ -345,7 +338,7 @@ export function CommonLogsFilterBar<TData>(
       />
     </LogsFilterField>
   )
-  const groupFilter = (
+  const groupFilter = isAdmin && (
     <LogsFilterField className={sensitiveInputClass}>
       <Combobox
         options={groupOptions}

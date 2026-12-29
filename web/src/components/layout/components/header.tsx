@@ -25,15 +25,19 @@ export function Header({ className, children, ...props }: HeaderProps) {
   return (
     <header
       className={cn(
-        'bg-background border-border/80 sticky top-0 z-30 h-15 w-full min-w-0 shrink-0 border-b max-[460px]:[--spacing:0.25rem] md:h-16',
+        'bg-card border-border/70 sticky top-0 z-30 h-15 w-full min-w-0 shrink-0 border-b md:h-16',
         className
       )}
       {...props}
     >
-      <div className='flex h-full min-w-0 items-center gap-1 px-2.5 sm:gap-2 sm:px-4 @4xl/content:px-6'>
+      <div className='flex h-full min-w-0 items-center gap-0.5 px-2.5 max-[360px]:gap-0 max-[360px]:px-1 sm:gap-2 sm:px-4 @4xl/content:px-6'>
         <SidebarTrigger
           variant='ghost'
-          className='text-muted-foreground hover:text-foreground size-9 shrink-0 rounded-lg'
+          className='text-muted-foreground hover:text-foreground bg-muted/65 hover:bg-muted size-9 shrink-0 rounded-lg sm:size-9 [&_svg]:size-[1.125rem]'
+        />
+        <span
+          className='bg-border me-1 hidden h-4 w-px shrink-0 md:block'
+          aria-hidden='true'
         />
         {children}
       </div>

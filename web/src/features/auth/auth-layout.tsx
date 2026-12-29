@@ -16,70 +16,112 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
-import { X } from 'lucide-react'
-import { useTranslation } from 'react-i18next'
+import { useNavigate } from '@tanstack/react-router'
+import { type ReactNode, useRef } from 'react'
 
+import loginArtwork from '@/assets/scenes/login.webp'
 import { MouliBrandLogo } from '@/components/brand'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { useSystemConfig } from '@/hooks/use-system-config'
 
 type AuthLayoutProps = {
-  children: React.ReactNode
+  title: string
+  children: ReactNode
+  open?: boolean
+  onDismiss?: () => void
 }
 
-export function AuthLayout({ children }: AuthLayoutProps) {
-  const { t } = useTranslation()
-  const { systemName, logo, loading } = useSystemConfig()
+export function AuthLayout({
+  title,
+  children,
+  open = true,
+  onDismiss,
+}: AuthLayoutProps) {
+  const navigate = useNavigate()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const { systemName, logo, logoLoaded, loading } = useSystemConfig()
 
   return (
-    <div className='orbis-dot-grid relative grid min-h-svh max-w-none'>
-      <div
-        aria-hidden='true'
-        className='pointer-events-none fixed inset-0 bg-black/[0.04] backdrop-blur-sm dark:bg-black/55'
-      />
-      <Link
-        to='/'
-        className='absolute top-5 left-5 z-10 flex items-center gap-2.5 transition-opacity hover:opacity-80 sm:top-8 sm:left-8'
+    <>
+      {!onDismiss && (
+        <div
+          aria-hidden='true'
+          className='gateway-public orbis-dot-grid bg-background min-h-svh'
+        />
+      )}
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) return
+          if (onDismiss) onDismiss()
+          else void navigate({ to: '/', replace: true })
+        }}
       >
-        <div className='relative flex size-8 items-center justify-center'>
-          {loading ? (
-            <Skeleton className='absolute inset-0 rounded-lg' />
-          ) : (
-            <MouliBrandLogo
-              src={logo}
-              alt={systemName || t('Logo')}
-              className='size-full rounded-lg object-contain'
-            />
-          )}
-        </div>
-        {loading ? (
-          <Skeleton className='h-5 w-24' />
-        ) : (
-          <span className='text-foreground text-lg font-semibold tracking-tight'>
-            {systemName}
-          </span>
-        )}
-      </Link>
-      <div className='relative z-10 container flex items-center justify-center px-4 py-20'>
-        <div className='border-border/80 bg-card/95 relative mx-auto flex w-full max-w-[440px] flex-col justify-center overflow-hidden rounded-[22px] border px-6 py-7 shadow-[0_24px_80px_-16px_rgba(0,0,0,0.4)] ring-1 ring-black/5 backdrop-blur-2xl sm:p-8 dark:bg-[#111114]/95 dark:shadow-[0_28px_90px_-12px_rgba(0,0,0,0.85)] dark:ring-white/10'>
+        <DialogContent
+          initialFocus={heading}
+          overlayClassName={
+            onDismiss
+              ? 'bg-black/35 dark:bg-black/60 supports-backdrop-filter:backdrop-blur-sm'
+              : 'bg-black/[0.035] dark:bg-black/15 supports-backdrop-filter:backdrop-blur-none'
+          }
+          className='gateway-public bg-card text-foreground [&>[data-slot=dialog-close]]:bg-card/95 grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[1.65rem] p-0 shadow-[0_28px_90px_-30px_rgb(0_0_0/0.3)] data-nested-dialog-open:blur-xs data-nested-dialog-open:brightness-60 sm:max-w-[27rem] md:max-w-[min(51rem,calc(100%-3rem))] md:grid-cols-[42%_minmax(0,1fr)] md:rounded-[2rem] dark:shadow-[0_28px_90px_-24px_rgb(0_0_0/0.7)] [&>[data-slot=dialog-close]]:rounded-full'
+        >
           <div
             aria-hidden='true'
-            className='pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(ellipse_70%_100%_at_50%_0%,var(--brand-accent-wash),transparent_72%)]'
-          />
-          <Button
-            variant='ghost'
-            size='icon-sm'
-            aria-label={t('Close')}
-            className='text-muted-foreground hover:text-foreground absolute top-3.5 right-3.5 z-10 rounded-full'
-            render={<Link to='/' />}
+            className='relative m-2.5 mr-0 hidden overflow-hidden rounded-[1.45rem] bg-[#ffa45e] md:block'
           >
-            <X className='size-4' />
-          </Button>
-          <div className='relative w-full'>{children}</div>
-        </div>
-      </div>
-    </div>
+            <img
+              src={loginArtwork}
+              alt=''
+              width={1024}
+              height={1536}
+              className='motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-105 absolute inset-0 size-full object-cover motion-safe:duration-500'
+            />
+            <div className='absolute inset-x-6 top-6 flex items-center gap-2 text-lg font-bold tracking-tight text-[#321a0c]'>
+              <MouliBrandLogo
+                src={logo}
+                alt=''
+                loading={loading}
+                logoLoaded={logoLoaded}
+                className='size-8 rounded-lg object-contain text-[#321a0c]'
+              />
+              <span className='truncate'>{systemName}</span>
+            </div>
+          </div>
+          <div className='flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-5 py-8 sm:px-9 md:max-h-[min(41rem,var(--dialog-available-height))] md:min-h-[min(30rem,var(--dialog-available-height))] md:px-11 md:py-9 [@media(max-height:30rem)]:py-4'>
+            <div className='my-auto min-w-0 shrink-0 space-y-6 wrap-anywhere [@media(max-height:30rem)]:space-y-3'>
+              <DialogHeader className='flex-row items-center gap-3 pr-7 text-left'>
+                <img
+                  src={loginArtwork}
+                  alt=''
+                  width={56}
+                  height={56}
+                  className='size-14 shrink-0 rounded-2xl object-cover md:hidden'
+                />
+                <div className='min-w-0'>
+                  <DialogDescription className='truncate text-xs font-medium md:sr-only'>
+                    {systemName}
+                  </DialogDescription>
+                  <DialogTitle
+                    ref={heading}
+                    tabIndex={-1}
+                    className='display-heading text-2xl text-balance wrap-anywhere outline-none md:text-[2rem] md:leading-tight [@media(max-height:30rem)]:text-2xl'
+                  >
+                    {title}
+                  </DialogTitle>
+                </div>
+              </DialogHeader>
+              {children}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

@@ -35,10 +35,12 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { Route } from '@/routes/pricing'
 
 import { Pricing } from '..'
+import { ModelDetailsPerformance } from '../components/model-details-performance'
 
 vi.mock('@visactor/react-vchart', () => ({ VChart: () => null }))
 
@@ -51,7 +53,12 @@ afterEach(() => {
   for (const client of clients.splice(0)) client.clear()
 })
 
-function renderPricing(initialUrl: string, sidebar = {}, config = {}) {
+function renderPricing(
+  initialUrl: string,
+  sidebar = {},
+  config = {},
+  chatPath = '/v1/chat/completions'
+) {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false, retry: false } },
@@ -77,10 +84,11 @@ function renderPricing(initialUrl: string, sidebar = {}, config = {}) {
       model_ratio: 1,
       completion_ratio: 1,
       enable_groups: ['default'],
-      supported_endpoint_types: [id ? 'openai-video' : 'openai'],
+      supported_endpoint_types: id ? ['openai-video'] : ['openai', 'anthropic'],
     })),
     supported_endpoint: {
-      openai: { path: '/v1/chat/completions' },
+      openai: { path: chatPath },
+      anthropic: { path: '/v1/messages' },
       'openai-video': { path: '/v1/videos' },
     },
     vendors: [],
@@ -104,6 +112,44 @@ function renderPricing(initialUrl: string, sidebar = {}, config = {}) {
   )
   return router
 }
+
+it('distinguishes a failed performance request from an empty response after retry', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  vi.spyOn(api, 'get')
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValueOnce({
+      data: { success: true, data: { groups: [], series: [] } },
+    })
+  render(
+    <QueryClientProvider client={client}>
+      <ModelDetailsPerformance
+        model={{
+          id: 1,
+          model_name: chatId,
+          quota_type: 0,
+          model_ratio: 1,
+          completion_ratio: 1,
+          enable_groups: ['default'],
+        }}
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.getByRole('status')).toHaveTextContent('Loading...')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Metrics unavailable'
+  )
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(
+    await screen.findByText(
+      'Performance data is not yet available for this model.'
+    )
+  ).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
 
 it('opens a shared model ID and closes to the same filtered catalog on Escape', async () => {
   const router = renderPricing(
@@ -178,6 +224,21 @@ it('offers a return to browsing for a retired model without opening another mode
   expect(screen.getAllByRole('article')).toHaveLength(2)
 })
 
+it('keeps discovery filters scrollable on phones and restores the full list on a second press', async () => {
+  const user = userEvent.setup()
+  renderPricing('/pricing')
+  const explore = await screen.findByRole('group', { name: 'Explore' })
+  expect(explore).toHaveClass('overflow-x-auto', 'sm:flex-wrap')
+  const favorites = within(explore).getByRole('button', { name: 'Favorites' })
+  expect(favorites).toHaveAttribute('aria-pressed', 'false')
+  await user.click(favorites)
+  expect(favorites).toHaveAttribute('aria-pressed', 'true')
+  expect(await screen.findByText('No models found')).toBeVisible()
+  await user.click(favorites)
+  expect(favorites).toHaveAttribute('aria-pressed', 'false')
+  expect(await screen.findAllByRole('article')).toHaveLength(2)
+})
+
 it('returns focus to model search after clearing a query with no results', async () => {
   const user = userEvent.setup()
   renderPricing('/pricing')
@@ -191,10 +252,27 @@ it('returns focus to model search after clearing a query with no results', async
   expect(await screen.findAllByRole('article')).toHaveLength(2)
 })
 
+it('keeps legacy group links usable without exposing filters, groups or routing settings', async () => {
+  const user = userEvent.setup()
+  renderPricing('/pricing?group=other')
+  const row = await screen.findByRole('article', { name: chatId })
+  expect(screen.queryByText('Advanced routing filters')).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
+  await user.click(within(row).getByRole('button', { name: 'View details' }))
+  const dialog = within(await screen.findByRole('dialog', { name: chatId }))
+  expect(dialog.queryByText('Groups')).toBeNull()
+  expect(dialog.queryByText('Pricing by Group')).toBeNull()
+  expect(dialog.queryByText('Auto Group Chain')).toBeNull()
+  expect(dialog.queryByText('default')).toBeNull()
+  expect(dialog.queryByRole('columnheader', { name: 'Ratio' })).toBeNull()
+  expect(dialog.getByText('Base Price')).toBeVisible()
+})
+
 it('opens a selected table model from the keyboard without navigating twice', async () => {
   const user = userEvent.setup()
   const router = renderPricing('/pricing?view=table')
   const model = await screen.findByRole('button', { name: chatId })
+  expect(screen.queryByRole('link', { name: 'Smart Routing' })).toBeNull()
   model.focus()
   clients[0].setQueryData(['route-metrics', 'guest', ''], {
     enabled: true,
@@ -246,6 +324,21 @@ it('copies runnable code for the selected text model and configured gateway inst
   expect(python).toContain('base_url="https://gateway.example/v1"')
   expect(python).toContain('os.environ["NEW_API_KEY"]')
   expect(python).toContain(chatId)
+})
+
+it('explains a media path on a text protocol and still offers valid alternatives', async () => {
+  const user = userEvent.setup()
+  const path = '/v1/audio/generations'
+  renderPricing(`/pricing?model=${encodeURIComponent(chatId)}`, {}, {}, path)
+  const dialog = within(await screen.findByRole('dialog', { name: chatId }))
+  await user.click(dialog.getByRole('tab', { name: 'API' }))
+  expect(dialog.getByRole('alert')).toHaveTextContent('media tasks')
+  expect(dialog.queryByRole('button', { name: 'Copy code' })).toBeNull()
+  await user.click(dialog.getByRole('tab', { name: 'anthropic' }))
+  await user.click(dialog.getByRole('button', { name: 'Copy code' }))
+  expect(await navigator.clipboard.readText()).toContain(
+    'https://gateway.example/v1/messages'
+  )
 })
 
 it('respects hidden console and documentation links in the catalog and the model details', async () => {

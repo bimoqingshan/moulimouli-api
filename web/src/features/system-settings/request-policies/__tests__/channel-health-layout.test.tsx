@@ -49,6 +49,15 @@ function formItemOf(control: HTMLElement) {
 }
 
 describe('channel health layout', () => {
+  it('explains the model and price changes made by scheduled sync', () => {
+    show()
+    expect(
+      screen.getByRole('switch', { name: 'Scheduled price sync' })
+    ).toHaveAccessibleDescription(
+      /auto-sync enabled.*add new models once priced.*remove models.*unlocked prices/i
+    )
+  })
+
   it('nests only the test mode and interval under the scheduled channel tests switch', () => {
     show()
     const options = screen.getByRole('group', {

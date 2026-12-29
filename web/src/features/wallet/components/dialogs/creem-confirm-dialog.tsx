@@ -50,9 +50,10 @@ export function CreemConfirmDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t('Confirm Creem Purchase')}
+      titleClassName='console-page-title text-xl'
       description={t('Review your purchase details before proceeding.')}
-      contentClassName='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-[425px]'
-      footerClassName='grid grid-cols-2 gap-2 sm:flex'
+      contentClassName='rounded-3xl motion-reduce:animate-none max-sm:w-[calc(100vw-1.5rem)] sm:max-w-[425px]'
+      footerClassName='grid grid-cols-2 gap-2 sm:flex [&>button]:h-auto [&>button]:min-h-11 [&>button]:rounded-xl [&>button]:px-3 [&>button]:py-2 [&>button]:whitespace-normal'
       contentHeight='auto'
       bodyClassName='space-y-4'
       footer={
@@ -65,24 +66,29 @@ export function CreemConfirmDialog({
             {t('Cancel')}
           </Button>
           <Button onClick={onConfirm} disabled={processing}>
-            {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
+            {processing && (
+              <Loader2
+                aria-hidden='true'
+                className='size-4 motion-safe:animate-spin'
+              />
+            )}
             {t('Confirm Payment')}
           </Button>
         </>
       }
     >
-      <div className='space-y-3 py-3 sm:space-y-4 sm:py-4'>
-        <div className='flex items-center justify-between'>
+      <div className='bg-muted/35 space-y-4 rounded-2xl p-4 wrap-anywhere tabular-nums sm:p-5'>
+        <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
           <span className='text-muted-foreground'>{t('Product')}</span>
           <span className='font-medium'>{product.name}</span>
         </div>
-        <div className='flex items-center justify-between'>
+        <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
           <span className='text-muted-foreground'>{t('Price')}</span>
-          <span className='text-primary font-medium'>
+          <span className='text-brand-accent-ink console-page-title text-2xl'>
             {formatCreemPrice(product.price, product.currency)}
           </span>
         </div>
-        <div className='flex items-center justify-between'>
+        <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
           <span className='text-muted-foreground'>{t('Quota')}</span>
           <span className='font-medium'>{formatNumber(product.quota)}</span>
         </div>

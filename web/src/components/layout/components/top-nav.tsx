@@ -34,50 +34,61 @@ import type { TopNavLink } from '../types'
 
 type TopNavProps = React.HTMLAttributes<HTMLElement> & {
   links: TopNavLink[]
+  activeHref?: string
 }
 
 /**
  * 顶部导航栏组件
  * 在大屏幕显示水平导航，在小屏幕显示下拉菜单
  */
-export function TopNav({ className, links, ...props }: TopNavProps) {
+export function TopNav({
+  className,
+  links,
+  activeHref,
+  ...props
+}: TopNavProps) {
   const { t } = useTranslation()
   // 规范化链接，确保所有可选属性都有默认值
   const normalizedLinks = useMemo(
     () =>
       links.map((link) => ({
-        isActive: false,
+        isActive: link.href === activeHref,
         disabled: false,
         external: false,
         ...link,
       })),
-    [links]
+    [links, activeHref]
   )
 
   return (
     <>
       {/* 移动端下拉菜单 */}
-      <div className='@min-[72rem]/content:hidden'>
+      <div className='ms-auto shrink-0 @min-[70rem]/content:hidden'>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger
             render={
               <Button
                 size='icon'
                 variant='ghost'
-                className='size-9'
+                className='size-9 rounded-full'
                 aria-label={t('Header navigation')}
               />
             }
           >
             <Globe2 aria-hidden='true' className='size-[18px]' />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side='bottom' align='start' className='min-w-48'>
+          <DropdownMenuContent
+            side='bottom'
+            sideOffset={10}
+            align='center'
+            className='min-w-48 p-1.5'
+          >
             {normalizedLinks.map(
               ({ title, href, isActive, disabled, external }) => (
                 <DropdownMenuItem
                   key={`${title}-${href}`}
                   disabled={disabled}
-                  className='min-h-10'
+                  className='aria-[current=location]:bg-brand-accent-wash aria-[current=location]:text-brand-accent-ink min-h-10 gap-3 rounded-lg px-3'
                   render={
                     external ? (
                       <a
@@ -89,6 +100,8 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
                     ) : (
                       <Link
                         to={href}
+                        activeOptions={{ exact: true }}
+                        aria-current={isActive ? 'location' : undefined}
                         className={!isActive ? 'text-muted-foreground' : ''}
                         disabled={disabled}
                       />
@@ -110,7 +123,7 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
       <nav
         aria-label={t('Header navigation')}
         className={cn(
-          'me-3 hidden max-w-[46cqi] items-center gap-1 @min-[72rem]/content:flex',
+          'site-nav mx-auto hidden min-w-0 shrink items-center gap-0.5 @min-[70rem]/content:flex',
           className
         )}
         {...props}
@@ -119,6 +132,7 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
           external ? (
             <a
               key={`${title}-${href}`}
+              aria-current={isActive ? 'location' : undefined}
               href={href}
               aria-disabled={disabled}
               tabIndex={disabled ? -1 : undefined}
@@ -126,19 +140,22 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
               target='_blank'
               rel='noopener noreferrer'
               title={title}
-              className={`hover:text-foreground hover:bg-muted truncate rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${isActive ? '' : 'text-muted-foreground'}`}
+              className='site-nav-item'
             >
-              {title}
+              <span className='truncate'>{title}</span>
+              <ArrowUpRight aria-hidden className='size-3.5 shrink-0' />
             </a>
           ) : (
             <Link
               key={`${title}-${href}`}
               to={href}
+              activeOptions={{ exact: true }}
+              aria-current={isActive ? 'location' : undefined}
               disabled={disabled}
               title={title}
-              className={`hover:text-foreground hover:bg-muted truncate rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${isActive ? '' : 'text-muted-foreground'}`}
+              className='site-nav-item'
             >
-              {title}
+              <span className='truncate'>{title}</span>
             </Link>
           )
         )}

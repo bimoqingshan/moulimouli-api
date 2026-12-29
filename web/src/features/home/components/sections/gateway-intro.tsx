@@ -29,6 +29,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { authModalLink } from '@/features/auth/lib/auth-modal-link'
 import { useStatus } from '@/hooks/use-status'
 
 interface GatewayIntroProps {
@@ -161,9 +162,11 @@ export function GatewayIntro(props: GatewayIntroProps) {
               {t('Docs')}
             </a>
             <Link to='/pricing'>{t('Pricing')}</Link>
-            <Link to={props.isAuthenticated ? '/dashboard' : '/sign-up'}>
-              {props.isAuthenticated ? t('Go to Dashboard') : t('Get Started')}
-            </Link>
+            {props.isAuthenticated ? (
+              <Link to='/dashboard'>{t('Go to Dashboard')}</Link>
+            ) : (
+              <Link {...authModalLink('sign-up')}>{t('Get Started')}</Link>
+            )}
           </footer>
         </div>
       </div>

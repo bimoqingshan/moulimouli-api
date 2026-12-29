@@ -22,8 +22,10 @@ import { ArrowUpRight, RotateCw, Wallet } from 'lucide-react'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import coinsIllustration from '@/assets/scenes/coins.webp'
 import { StaggerContainer, StaggerItem } from '@/components/page-transition'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getUserQuotaDates } from '@/features/dashboard/api'
 import { useSummaryCardsConfig } from '@/features/dashboard/hooks/use-dashboard-config'
@@ -212,60 +214,89 @@ export function SummaryCards() {
   })
 
   return (
-    <section aria-labelledby={titleId} className='@container min-w-0 space-y-3'>
-      <div>
-        <h3 id={titleId} className='text-lg font-semibold tracking-tight'>
+    <section aria-labelledby={titleId} className='@container min-w-0 space-y-4'>
+      <div className='min-w-0'>
+        <h2
+          id={titleId}
+          className='text-lg font-semibold tracking-tight wrap-anywhere @xl:text-xl'
+        >
           {t('Usage at a glance')}
-        </h3>
-        <p className='text-muted-foreground mt-1 text-sm'>
+        </h2>
+        <p className='text-muted-foreground mt-1 text-sm text-pretty wrap-anywhere'>
           {t('Monitor balance, usage, and request volume')}
         </p>
       </div>
-      <StaggerContainer className='grid grid-cols-2 gap-2.5 @xl:gap-3 @4xl:grid-cols-4'>
-        <StaggerItem className='bg-foreground text-background dark:bg-card dark:text-card-foreground flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 shadow-xs @xl:p-5'>
-          <div className='flex flex-wrap items-center justify-between gap-1.5 text-xs font-medium @xl:text-sm'>
-            <span className='flex items-center gap-2'>
-              <Wallet aria-hidden className='size-4 shrink-0' />
-              {t('Credit remaining')}
-            </span>
-            {!summaryLoading && (hasUsageData || remainQuota <= 0) && (
-              <span className='flex items-center gap-1.5 text-xs'>
-                <span
-                  className={cn(
-                    'size-1.5 shrink-0 rounded-full',
-                    healthCfg.dotClass
-                  )}
-                  aria-hidden
-                />
-                {t(healthCfg.labelKey)}
+      <StaggerContainer className='grid gap-2.5 @2xs:grid-cols-2 @xl:gap-4 @4xl:grid-cols-4'>
+        <StaggerItem className='group/credit @container/credit min-w-0 rounded-2xl border border-white/10 bg-zinc-950 bg-[radial-gradient(ellipse_at_90%_35%,rgb(255_125_48/0.19),transparent_55%),linear-gradient(120deg,#27272a,transparent_78%)] p-3.5 text-white shadow-md inset-shadow-[0_1px_0_rgb(255_255_255/0.1)] shadow-black/10 @xl:rounded-3xl @xl:p-5 dark:border-white/15'>
+          <div
+            role='group'
+            aria-label={t('Credit remaining')}
+            aria-busy={summaryLoading}
+            className='flex h-full min-w-0 flex-col gap-3'
+          >
+            <div className='flex flex-wrap items-center justify-between gap-1.5 text-xs font-medium @min-[12rem]/credit:text-sm'>
+              <span className='flex min-w-0 items-center gap-2 wrap-anywhere'>
+                <IconBadge
+                  size='stat'
+                  className='bg-white/10 text-white ring-1 ring-white/10'
+                >
+                  <Wallet />
+                </IconBadge>
+                {t('Credit remaining')}
               </span>
+              {!summaryLoading && (hasUsageData || remainQuota <= 0) && (
+                <span className='flex items-center gap-1.5 rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[11px] wrap-anywhere @xs/credit:text-xs'>
+                  <span
+                    className={cn(
+                      'size-1.5 shrink-0 rounded-full',
+                      healthCfg.dotClass
+                    )}
+                    aria-hidden
+                  />
+                  {t(healthCfg.labelKey)}
+                </span>
+              )}
+            </div>
+            <div className='flex min-w-0 items-start justify-between'>
+              <div className='max-w-full min-w-0 shrink-0 space-y-1.5'>
+                {summaryLoading ? (
+                  <Skeleton className='h-8 w-20 bg-white/20' />
+                ) : (
+                  <div className='text-[clamp(1.25rem,10cqi,2rem)] leading-tight font-semibold tracking-tight wrap-anywhere tabular-nums'>
+                    {formatQuota(remainQuota)}
+                  </div>
+                )}
+                {!summaryLoading && hasUsageData && remainQuota > 0 && (
+                  <div className='flex flex-wrap items-center gap-x-1.5 text-xs leading-relaxed wrap-anywhere text-white/80'>
+                    {runwayDays !== null && <span>{t('Runway')}</span>}
+                    <span className='tabular-nums'>{runwayDisplay}</span>
+                  </div>
+                )}
+              </div>
+              <img
+                src={coinsIllustration}
+                width={72}
+                height={72}
+                alt=''
+                className='hidden h-auto w-[31%] max-w-18 min-w-0 self-center object-contain drop-shadow-lg motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-focus-within/credit:-translate-y-1 motion-safe:group-hover/credit:-translate-y-1 motion-safe:group-hover/credit:rotate-3 @min-[8rem]/credit:block'
+              />
+            </div>
+            {showWallet && (
+              <Link
+                to='/wallet'
+                className={cn(
+                  buttonVariants({ size: 'lg' }),
+                  'gateway-action mt-auto h-auto min-h-10 w-full justify-between rounded-xl px-3.5 py-2 font-semibold whitespace-normal focus-visible:ring-white/80'
+                )}
+              >
+                {t('Wallet')}
+                <ArrowUpRight
+                  aria-hidden
+                  className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5 motion-safe:group-hover/button:-translate-y-0.5'
+                />
+              </Link>
             )}
           </div>
-          {summaryLoading ? (
-            <Skeleton className='bg-muted/25 h-8 w-2/3' />
-          ) : (
-            <div className='text-xl font-semibold tracking-tight wrap-anywhere tabular-nums @xl:text-2xl'>
-              {formatQuota(remainQuota)}
-            </div>
-          )}
-          {!summaryLoading && hasUsageData && remainQuota > 0 && (
-            <div className='flex flex-wrap items-center gap-x-1.5 text-xs leading-relaxed opacity-85'>
-              {runwayDays !== null && <span>{t('Runway')}</span>}
-              <span className='tabular-nums'>{runwayDisplay}</span>
-            </div>
-          )}
-          {showWallet && (
-            <Link
-              to='/wallet'
-              className={cn(
-                buttonVariants({ size: 'lg' }),
-                'gateway-action mt-auto h-auto min-h-9 w-full justify-between py-2 whitespace-normal'
-              )}
-            >
-              {t('Wallet')}
-              <ArrowUpRight aria-hidden data-icon='inline-end' />
-            </Link>
-          )}
         </StaggerItem>
         {items.map((item) => {
           const isRecent = item.key === 'todayUsage'
@@ -283,15 +314,16 @@ export function SummaryCards() {
           return (
             <StaggerItem
               key={item.key}
-              className='bg-card min-w-0 rounded-2xl border p-3.5 shadow-xs @xl:p-5'
+              className='bg-card min-w-0 rounded-2xl border p-3.5 shadow-xs hover:shadow-sm motion-safe:transition-shadow motion-safe:duration-300 @xl:rounded-3xl @xl:p-5'
             >
               <StatCard
                 title={item.title}
                 value={item.value}
                 description={failed ? t('Failed to load') : item.description}
+                descriptionAtBottom={!failed && !sparkline}
                 icon={item.icon}
-                tone={isRecent ? 'accent-1' : 'accent-3'}
-                iconTone='neutral'
+                tone={isRecent ? 'accent-1' : 'accent-2'}
+                iconTone={item.key === 'requests' ? 'info' : undefined}
                 sparkline={sparkline}
                 sparklineVariant={isRecent ? 'line' : 'bars'}
                 sparklineLabel={

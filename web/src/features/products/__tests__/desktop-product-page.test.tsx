@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -97,7 +97,16 @@ describe('DesktopProductPage', () => {
     expect(screen.getByText('OpenAI')).toBeInTheDocument()
     expect(screen.getByText('Claude')).toBeInTheDocument()
     expect(screen.getByText('Gemini')).toBeInTheDocument()
-    const downloadLinks = screen.getAllByRole('button', { name: /Download/i })
+    const downloads = within(screen.getByRole('region', { name: 'Downloads' }))
+    const downloadLinks = downloads.getAllByRole('button', {
+      name: /Download/i,
+    })
+    expect(downloadLinks[0]).toHaveAccessibleName(
+      'Download macOS (Apple Silicon)'
+    )
+    expect(downloadLinks[1]).toHaveAccessibleName('Download Android')
+    expect(downloadLinks[2]).toHaveAccessibleName('Download iOS')
+    expect(downloads.getAllByText('Coming Soon')).toHaveLength(3)
     expect(downloadLinks).toHaveLength(3)
     expect(downloadLinks[0]).toHaveAttribute(
       'href',
@@ -115,6 +124,29 @@ describe('DesktopProductPage', () => {
     expect(
       screen.getByRole('link', { name: /Sign In to Connect MouliMouli Agent/i })
     ).toHaveAttribute('href', '/sign-in')
+  })
+
+  it('keeps desktop and mobile platforms visible without download buttons when no URLs are configured', async () => {
+    vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('offline'))
+
+    renderPage()
+
+    const downloads = within(
+      await screen.findByRole('region', { name: 'Downloads' })
+    )
+    expect(downloads.getByRole('heading', { name: 'Desktop' })).toBeVisible()
+    expect(
+      downloads.getByRole('heading', { name: 'Mobile Apps' })
+    ).toBeVisible()
+    expect(downloads.getAllByText('Coming Soon')).toHaveLength(6)
+    expect(downloads.queryByRole('button')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'View all products' })
+    ).toHaveAttribute('href', '/products')
+    expect(screen.getByRole('button', { name: 'Copy env line' })).toBeEnabled()
+    expect(screen.getByText(/^ASTRAVIA_SERVER_URL=/)).toHaveClass(
+      'wrap-anywhere'
+    )
   })
 
   it('shows wallet CTA and synced models preview for signed-in users', async () => {
@@ -161,7 +193,12 @@ describe('DesktopProductPage', () => {
               releaseNotesUrl: '',
               tagline: 'Unified desktop',
               taglineZh: '统一桌面',
-              downloads: { macArm64: '', macX64: '', winX64: '', linuxAppImage: '' },
+              downloads: {
+                macArm64: '',
+                macX64: '',
+                winX64: '',
+                linuxAppImage: '',
+              },
               highlights: [],
               highlightsZh: [],
             },

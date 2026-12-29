@@ -29,6 +29,7 @@ type clientV1CloudAttachment struct {
 	MimeType        string `json:"mime_type"`
 	DataURL         string `json:"data_url,omitempty"`
 	TextContent     string `json:"text_content,omitempty"`
+	TextStatus      string `json:"text_status,omitempty"`
 	AssetID         string `json:"asset_id,omitempty"`
 	AssetURL        string `json:"asset_url,omitempty"`
 	Title           string `json:"title,omitempty"`

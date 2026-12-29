@@ -16,21 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { LayoutDashboard } from 'lucide-react'
+import { LayoutDashboard, RotateCcw, Save } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { IconBadge } from '@/components/ui/icon-badge'
-import { Switch } from '@/components/ui/switch'
+import { TitledCard } from '@/components/ui/titled-card'
+import { SettingsSwitchField } from '@/features/system-settings/components/settings-form-layout'
 import { parseSidebarModulesAdmin } from '@/features/system-settings/maintenance/config'
 import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
@@ -228,81 +221,58 @@ export function SidebarModulesCard() {
   if (!status) return null
 
   return (
-    <Card data-card-hover='false' className='gap-0 overflow-hidden py-0'>
-      <CardHeader className='border-b p-3 !pb-3 sm:p-5 sm:!pb-5'>
-        <div className='flex items-center gap-3'>
-          <IconBadge tone='info' size='title'>
-            <LayoutDashboard />
-          </IconBadge>
-          <div className='min-w-0'>
-            <CardTitle className='text-lg tracking-tight sm:text-xl'>
-              {t('Sidebar Personal Settings')}
-            </CardTitle>
-            <CardDescription className='text-xs sm:text-sm'>
-              {t('Customize sidebar display content')}
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent className='space-y-4 p-3 sm:space-y-5 sm:p-5'>
-        {visibleSectionDefs.map((section) => {
-          const sectionEnabled = config[section.key]?.enabled !== false
-          return (
-            <div
-              key={section.key}
-              className='bg-background/60 rounded-xl border p-3'
-            >
-              <div className='flex items-start justify-between gap-3'>
-                <div className='min-w-0'>
-                  <p className='text-sm font-medium'>{section.title}</p>
-                  <p className='text-muted-foreground text-xs'>
-                    {section.description}
-                  </p>
-                </div>
-                <Switch
-                  checked={sectionEnabled}
-                  onCheckedChange={(v) => toggleSection(section.key, v)}
+    <TitledCard
+      title={<h2>{t('Sidebar Personal Settings')}</h2>}
+      description={t('Customize sidebar display content')}
+      icon={<LayoutDashboard />}
+      iconClassName='rounded-xl bg-brand-accent-wash text-brand-accent-ink'
+      className='rounded-3xl'
+      titleClassName='console-page-title text-lg sm:text-xl'
+      contentClassName='space-y-4 p-4 sm:p-6'
+      disableHoverEffect
+    >
+      {visibleSectionDefs.map((section) => {
+        const sectionEnabled = config[section.key]?.enabled !== false
+        return (
+          <section
+            key={section.key}
+            className='border-border/80 overflow-hidden rounded-2xl border'
+          >
+            <SettingsSwitchField
+              controlId={`profile-sidebar-${section.key}`}
+              className='bg-muted/45 px-3 py-3.5 [&_p]:leading-5'
+              label={section.title}
+              description={section.description}
+              checked={sectionEnabled}
+              onCheckedChange={(v) => toggleSection(section.key, v)}
+            />
+            <div className='divide-y border-t px-3'>
+              {section.modules.map((mod) => (
+                <SettingsSwitchField
+                  key={mod.key}
+                  controlId={`profile-sidebar-${section.key}-${mod.key}`}
+                  className='py-3 has-[:disabled]:opacity-60 motion-safe:transition-opacity [&_p]:leading-5'
+                  label={mod.title}
+                  description={mod.description}
+                  checked={config[section.key]?.[mod.key] !== false}
+                  onCheckedChange={(v) => toggleModule(section.key, mod.key, v)}
+                  disabled={!sectionEnabled}
                 />
-              </div>
-              <div className='mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1'>
-                {section.modules.map((mod) => (
-                  <div
-                    key={mod.key}
-                    className={`flex min-h-16 items-center justify-between rounded-lg border p-3 ${
-                      sectionEnabled ? '' : 'opacity-50'
-                    }`}
-                  >
-                    <div className='mr-2 min-w-0'>
-                      <p className='truncate text-sm font-medium'>
-                        {mod.title}
-                      </p>
-                      <p className='text-muted-foreground truncate text-xs'>
-                        {mod.description}
-                      </p>
-                    </div>
-                    <Switch
-                      checked={config[section.key]?.[mod.key] !== false}
-                      onCheckedChange={(v) =>
-                        toggleModule(section.key, mod.key, v)
-                      }
-                      disabled={!sectionEnabled}
-                    />
-                  </div>
-                ))}
-              </div>
+              ))}
             </div>
-          )
-        })}
-
-        <div className='flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end'>
-          <Button variant='outline' onClick={handleReset}>
-            {t('Reset to Default')}
-          </Button>
-          <Button onClick={handleSave} disabled={loading}>
-            {loading ? t('Saving...') : t('Save Changes')}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+          </section>
+        )
+      })}
+      <div className='flex flex-wrap gap-2 [&_button]:h-auto [&_button]:min-h-10 [&_button]:flex-1 [&_button]:basis-32 [&_button]:rounded-xl [&_button]:py-2 [&_button]:whitespace-normal'>
+        <Button variant='outline' onClick={handleReset}>
+          <RotateCcw aria-hidden='true' />
+          {t('Reset to Default')}
+        </Button>
+        <Button onClick={handleSave} disabled={loading}>
+          <Save aria-hidden='true' />
+          {loading ? t('Saving...') : t('Save Changes')}
+        </Button>
+      </div>
+    </TitledCard>
   )
 }

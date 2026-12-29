@@ -105,3 +105,22 @@ describe('dialog viewport layout', () => {
     expect(onConfirm).toHaveBeenCalledOnce()
   })
 })
+
+test('pending confirmation announces its busy state and prevents repeated actions', () => {
+  render(
+    <ConfirmDialog
+      open
+      onOpenChange={() => {}}
+      title='Save settings'
+      desc='Apply changes'
+      handleConfirm={vi.fn()}
+      isLoading
+    />
+  )
+  expect(screen.getByRole('button', { name: 'Continue' })).toHaveAttribute(
+    'aria-busy',
+    'true'
+  )
+  expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+})

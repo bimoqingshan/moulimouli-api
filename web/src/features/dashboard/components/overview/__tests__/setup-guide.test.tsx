@@ -128,6 +128,18 @@ describe('overview setup guide', () => {
     ).toEqual(['Overview', 'Usage at a glance'])
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
     expect(screen.queryByText('Setup progress: 3/3')).not.toBeInTheDocument()
+    const overview = within(
+      screen.getByRole('region', { name: 'Usage at a glance' })
+    )
+    const credit = within(
+      overview.getByRole('group', { name: 'Credit remaining' })
+    )
+    expect(credit.getByRole('link', { name: 'Wallet' })).toHaveAttribute(
+      'href',
+      '/wallet'
+    )
+    expect(credit.getByAltText('')).toBeInTheDocument()
+    expect(overview.queryByRole('img')).not.toBeInTheDocument()
     const actions = within(
       screen.getByRole('navigation', { name: 'Recommended actions' })
     )
@@ -217,7 +229,10 @@ describe('overview setup guide', () => {
       })
     ).toBeVisible()
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /^API Keys/ })).toBeVisible()
+      expect(screen.getByRole('link', { name: /^API Keys/ })).toHaveAttribute(
+        'href',
+        '/keys'
+      )
     )
 
     await user.keyboard(' ')
@@ -249,31 +264,43 @@ describe('overview setup guide', () => {
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
   })
 
-  it('keeps the existing progress banner when an incomplete guide is manually collapsed', async () => {
+  it('keeps the compact setup toggle when an incomplete guide is collapsed', async () => {
     const user = userEvent.setup()
     useAuthStore
       .getState()
       .auth.setUser({ id: 1, username: 'new-user', role: 1 })
     await renderOverview()
 
+    const progress = await screen.findByRole('progressbar', {
+      name: 'Setup guide',
+    })
+    expect(progress).toHaveAttribute('aria-valuenow', '1')
+    expect(progress).toHaveAttribute('aria-valuemax', '3')
+    expect(screen.getByRole('link', { current: 'step' })).toHaveAttribute(
+      'href',
+      '/wallet'
+    )
     await user.click(
       await screen.findByRole('button', { name: 'Hide setup guide' })
     )
-    expect(screen.getByText('Setup progress: 1/3')).toBeVisible()
     expect(
-      screen.getByText('Setup guide is collapsed. Expand it anytime.')
-    ).toBeVisible()
-    expect(screen.getByRole('link', { name: 'API Keys' })).toBeVisible()
-    expect(
-      screen.queryByRole('button', { name: 'Setup guide' })
+      screen.queryByRole('progressbar', { name: 'Setup guide' })
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Show setup guide' }))
+    expect(screen.queryByText('Setup progress: 1/3')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Setup guide' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'API Keys' })).toBeVisible()
+    const toggle = screen.getByRole('button', { name: 'Setup guide' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveAccessibleDescription('Setup progress: 1/3')
+    await user.click(toggle)
     expect(
       screen.getByRole('button', { name: 'Hide setup guide' })
     ).toBeVisible()
   })
 
-  it('removes the collapsed progress banner when the remaining setup step completes', async () => {
+  it('clears the compact toggle progress when the remaining setup step completes', async () => {
     useAuthStore.getState().auth.setUser({
       id: 1,
       username: 'dashboard-user',
@@ -282,7 +309,8 @@ describe('overview setup guide', () => {
     })
     window.localStorage.setItem(storageKey, 'collapsed')
     await renderOverview()
-    expect(await screen.findByText('Setup progress: 2/3')).toBeVisible()
+    const toggle = await screen.findByRole('button', { name: 'Setup guide' })
+    expect(toggle).toHaveAccessibleDescription('Setup progress: 2/3')
 
     act(() => {
       useAuthStore.getState().auth.setUser({
@@ -296,7 +324,7 @@ describe('overview setup guide', () => {
     expect(
       await screen.findByRole('button', { name: 'Setup guide' })
     ).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText(/Setup progress:/)).not.toBeInTheDocument()
+    expect(toggle).not.toHaveAccessibleDescription()
   })
 
   it('does not show a completed setup entry when the key lookup fails', async () => {
@@ -307,7 +335,10 @@ describe('overview setup guide', () => {
       await screen.findByRole('button', { name: 'Hide setup guide' })
     ).toBeVisible()
     expect(
-      screen.queryByRole('button', { name: 'Setup guide' })
-    ).not.toBeInTheDocument()
+      screen.getByRole('button', { name: 'Setup guide' })
+    ).toHaveAccessibleDescription('Setup progress: 2/3')
+    expect(
+      screen.getByRole('progressbar', { name: 'Setup guide' })
+    ).toHaveAttribute('aria-valuenow', '2')
   })
 })

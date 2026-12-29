@@ -59,12 +59,12 @@ export function AppSidebar() {
       {view ? (
         <SidebarViewHeader view={view} />
       ) : (
-        <SidebarHeader className='border-sidebar-border flex h-16 shrink-0 flex-row items-center border-b px-2 pe-10 md:pe-2'>
+        <SidebarHeader className='border-sidebar-border/75 flex h-16 shrink-0 flex-row items-center border-b px-3 pe-10 group-data-[collapsible=icon]:px-2 md:pe-3'>
           <SystemBrand variant='sidebar' />
         </SidebarHeader>
       )}
 
-      <SidebarContent className='hover-scrollbar overflow-x-hidden overscroll-contain pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] group-data-[collapsible=icon]:overflow-y-auto'>
+      <SidebarContent className='console-navigation hover-scrollbar overflow-x-hidden overscroll-contain pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] group-data-[collapsible=icon]:overflow-y-auto'>
         <AnimatePresence mode='wait' initial={false}>
           <motion.div
             key={key}
@@ -74,7 +74,7 @@ export function AppSidebar() {
             animate={MOTION_VARIANTS.sidebarSlide.animate}
             exit={shouldReduce ? undefined : MOTION_VARIANTS.sidebarSlide.exit}
             transition={MOTION_TRANSITION.fast}
-            className='flex flex-col'
+            className='flex flex-col gap-1 group-data-[collapsible=icon]:gap-0'
           >
             {navGroups.map((props) => (
               <NavGroup key={props.id || props.title} {...props} />

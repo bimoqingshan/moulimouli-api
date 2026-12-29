@@ -56,7 +56,7 @@ function mockReducedMotion(matches: boolean) {
   )
 }
 
-function renderCompanion() {
+function renderCompanion(inline = false) {
   const queryClient = new QueryClient()
   queryClient.setQueryData(STATUS_QUERY_KEY, {
     HeaderNavModules: JSON.stringify({ pricing: { enabled: true } }),
@@ -68,7 +68,7 @@ function renderCompanion() {
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
-    component: MouliCompanion,
+    component: () => <MouliCompanion inline={inline} />,
   })
   const stubRoutes = ['/playground', '/pricing', '/docs', '/products'].map(
     (path) =>
@@ -144,6 +144,19 @@ describe('MouliMouli brand components', () => {
       'data-state',
       'done'
     )
+  })
+
+  it('keeps the home link in the mobile toolbox and returns focus on Escape', async () => {
+    const user = userEvent.setup()
+    renderCompanion(true)
+    const toggle = await screen.findByRole('button', { name: 'Quick Toolbox' })
+    toggle.focus()
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByRole('link', { name: 'Go to home' })
+    ).toHaveAttribute('href', '/')
+    await user.keyboard('{Escape}')
+    expect(toggle).toHaveFocus()
   })
 
   it('toggles MouliCompanion quick toolbox popover and closes on Escape', async () => {

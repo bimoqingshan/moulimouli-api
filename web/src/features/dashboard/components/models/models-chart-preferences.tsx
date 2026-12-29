@@ -74,7 +74,7 @@ export function ModelsChartPreferences(props: ModelsChartPreferencesProps) {
         <Button
           variant='outline'
           size='lg'
-          className='h-auto min-h-9 max-w-full whitespace-normal'
+          className='h-auto min-h-10 max-w-full rounded-xl px-3.5 whitespace-normal'
         >
           <Settings2 data-icon='inline-start' aria-hidden />
           {t('Preferences')}
@@ -82,13 +82,13 @@ export function ModelsChartPreferences(props: ModelsChartPreferencesProps) {
       }
       title={t('Model Analytics Defaults')}
       description={t('Set default ranges and charts for model analytics.')}
-      contentClassName='sm:max-w-md'
+      contentClassName='rounded-3xl sm:max-w-md'
       contentHeight='auto'
-      bodyClassName='grid gap-3'
+      bodyClassName='grid gap-4'
       footer={
         <Button
           onClick={handleSave}
-          className='gateway-action min-h-9'
+          className='gateway-action h-auto min-h-10 rounded-xl whitespace-normal'
           type='button'
         >
           <Save data-icon='inline-start' aria-hidden />
@@ -111,7 +111,10 @@ export function ModelsChartPreferences(props: ModelsChartPreferencesProps) {
             }))
           }
         >
-          <SelectTrigger id='default-time-range'>
+          <SelectTrigger
+            className='min-h-10 w-full rounded-xl'
+            id='default-time-range'
+          >
             <SelectValue placeholder={t('Select default range')} />
           </SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>
@@ -142,7 +145,10 @@ export function ModelsChartPreferences(props: ModelsChartPreferencesProps) {
             }))
           }
         >
-          <SelectTrigger id='default-time-granularity'>
+          <SelectTrigger
+            className='min-h-10 w-full rounded-xl'
+            id='default-time-granularity'
+          >
             <SelectValue placeholder={t('Select time granularity')} />
           </SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>
@@ -174,7 +180,10 @@ export function ModelsChartPreferences(props: ModelsChartPreferencesProps) {
             }))
           }
         >
-          <SelectTrigger id='consumption-distribution-chart'>
+          <SelectTrigger
+            className='min-h-10 w-full rounded-xl'
+            id='consumption-distribution-chart'
+          >
             <SelectValue placeholder={t('Select default chart')} />
           </SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>
@@ -205,7 +214,10 @@ export function ModelsChartPreferences(props: ModelsChartPreferencesProps) {
             }))
           }
         >
-          <SelectTrigger id='model-analytics-chart'>
+          <SelectTrigger
+            className='min-h-10 w-full rounded-xl'
+            id='model-analytics-chart'
+          >
             <SelectValue placeholder={t('Select default chart')} />
           </SelectTrigger>
           <SelectContent alignItemWithTrigger={false}>

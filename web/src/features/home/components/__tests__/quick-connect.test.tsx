@@ -140,6 +140,8 @@ describe('QuickConnect', () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByText('Live reasoning')).not.toBeInTheDocument()
     expect(tools).toAppearBefore(cta)
+    expect(tools.closest('section')).not.toHaveClass('discovery-connect')
+    expect(tools.closest('section')).not.toHaveClass('border-y')
     expect(cta.closest('section')).not.toHaveClass('pixel-grid')
   })
 })

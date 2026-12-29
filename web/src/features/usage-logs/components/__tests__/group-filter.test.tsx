@@ -64,8 +64,10 @@ async function renderFilter(
   groups: Record<string, { desc: string; ratio: number }> | null = {
     default: { desc: '', ratio: 1 },
     premium: { desc: '', ratio: 2 },
-  }
+  },
+  role = 10
 ) {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'viewer', role })
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     if (url === '/api/user/self/groups' || url === '/api/group/') {
       if (groups === null) throw new Error('Group loading failed')
@@ -103,7 +105,7 @@ async function renderFilter(
       await screen.findByRole('button', { name: /^Filter/ })
     )
   }
-  await screen.findByRole('combobox', { name: 'Group' })
+  await screen.findByPlaceholderText('Model Name')
   return router
 }
 
@@ -122,7 +124,25 @@ afterEach(() => {
   }
 })
 
-it('loads personal groups and filters choices without submitting until Search', async () => {
+it('ignores a stale group filter in personal logs and removes it when applying a search', async () => {
+  const router = await renderFilter(
+    '/usage-logs/common?group=retired',
+    undefined,
+    1
+  )
+  expect(screen.queryByRole('combobox', { name: 'Group' })).toBeNull()
+  expect(api.get).not.toHaveBeenCalledWith('/api/user/self/groups')
+  expect(api.get).not.toHaveBeenCalledWith('/api/group/')
+  expect(
+    vi.mocked(api.get).mock.calls.some(([url]) => url.includes('group=retired'))
+  ).toBe(false)
+  await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+  await waitFor(() =>
+    expect(router.state.location.search).not.toHaveProperty('group')
+  )
+})
+
+it('filters administrator group choices without submitting until Search', async () => {
   const router = await renderFilter()
   const input = screen.getByRole('combobox', { name: 'Group' })
   await userEvent.click(input)
@@ -143,15 +163,6 @@ it('loads personal groups and filters choices without submitting until Search', 
       page: 1,
     })
   )
-  expect(api.get).toHaveBeenCalledWith('/api/user/self/groups')
-  expect(api.get).not.toHaveBeenCalledWith('/api/group/')
-})
-
-it('loads all groups in the administrator view', async () => {
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 10 })
-  await renderFilter()
-  await userEvent.click(screen.getByRole('combobox', { name: 'Group' }))
-  expect(await screen.findByRole('option', { name: 'premium' })).toBeVisible()
   expect(api.get).toHaveBeenCalledWith('/api/group/')
   expect(api.get).not.toHaveBeenCalledWith('/api/user/self/groups')
 })
@@ -269,14 +280,17 @@ it('lets mobile users select a long group name inside the filter drawer and subm
   )
 })
 
-it.each([1, 10])(
+it.each([10, 100])(
   'excludes only auto from group choices for role %s',
   async (role) => {
-    useAuthStore.getState().auth.setUser({ id: 1, username: 'viewer', role })
-    const router = await renderFilter('/usage-logs/common', {
-      auto: { desc: '', ratio: 1 },
-      'auto-team': { desc: '', ratio: 1 },
-    })
+    const router = await renderFilter(
+      '/usage-logs/common',
+      {
+        auto: { desc: '', ratio: 1 },
+        'auto-team': { desc: '', ratio: 1 },
+      },
+      role
+    )
     const input = screen.getByRole('combobox', { name: 'Group' })
     await userEvent.click(input)
     const option = await screen.findByRole('option', { name: 'auto-team' })

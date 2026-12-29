@@ -46,14 +46,14 @@ type SettingsSwitchFieldProps = SettingsSwitchRowProps & {
 }
 
 const settingsSwitchRowClassName =
-  'flex min-w-0 flex-row items-center justify-between gap-4 py-2.5'
+  'flex min-w-0 flex-row items-center justify-between gap-4 py-2.5 rounded-lg motion-safe:transition-colors focus-within:bg-brand-accent-wash/40'
 
 export function SettingsFormGrid(props: SettingsFormGridProps) {
   return (
     <div
       data-settings-form-span='full'
       className={cn(
-        'grid min-w-0 gap-x-5 gap-y-6 lg:grid-cols-2',
+        'grid min-w-0 items-start gap-x-5 gap-y-6 lg:grid-cols-2',
         'lg:[&>[data-settings-form-span=full]]:col-span-2',
         '[&>[data-slot=form-item]]:min-w-0',
         'lg:[&>[data-slot=form-item]:has(textarea)]:col-span-2',
@@ -126,7 +126,7 @@ export function SettingsSwitchField({
         {description ? (
           <p
             id={controlId ? `${controlId}-description` : undefined}
-            className='text-muted-foreground text-xs'
+            className='text-muted-foreground text-[0.8125rem] leading-relaxed wrap-anywhere'
           >
             {description}
           </p>
@@ -185,7 +185,8 @@ export function SettingsForm({ className, ...props }: ComponentProps<'form'>) {
   return (
     <form
       className={cn(
-        'grid min-w-0 gap-x-5 gap-y-6 lg:grid-cols-2',
+        'grid min-w-0 items-start gap-x-5 gap-y-6 lg:grid-cols-2',
+        'sm:bg-card sm:rounded-2xl sm:border sm:p-5 sm:shadow-xs xl:p-6',
         'lg:[&>*:not([data-slot=form-item])]:col-span-2',
         'lg:[&>[data-settings-form-span=full]]:col-span-2',
         'lg:[&>[data-slot=alert]]:col-span-2',

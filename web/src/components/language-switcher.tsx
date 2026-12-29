@@ -61,10 +61,12 @@ export function LanguageSwitcher() {
         <Languages className='size-[1.2rem]' />
         <span className='sr-only'>{t('Change language')}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align='end'>
+      <DropdownMenuContent align='end' sideOffset={10} className='min-w-44'>
         {INTERFACE_LANGUAGE_OPTIONS.map((lang) => (
           <DropdownMenuItem
             key={lang.code}
+            aria-current={currentLanguage === lang.code ? 'true' : undefined}
+            className='aria-[current=true]:bg-brand-accent-wash aria-[current=true]:text-brand-accent-ink min-h-10 rounded-lg px-3'
             onClick={() => handleChangeLanguage(lang.code)}
           >
             {lang.label}

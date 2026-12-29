@@ -98,6 +98,26 @@ export function calculateTokenPrice(
   }
 }
 
+const tokenPriceLabels: Record<PriceType, string> = {
+  input: 'Input',
+  output: 'Output',
+  cache: 'Cache Read',
+  create_cache: 'Cache Write',
+  image: 'Image In',
+  audio_input: 'Audio In',
+  audio_output: 'Audio Out',
+}
+
+export function getTokenPriceItems(model: PricingModel) {
+  return (Object.keys(tokenPriceLabels) as PriceType[]).flatMap((key) => {
+    const value = calculateTokenPrice(model, key, 1)
+    if (!Number.isFinite(value)) return []
+    return [
+      { key, shortLabel: tokenPriceLabels[key], unit: 'token' as const, value },
+    ]
+  })
+}
+
 function hasRatio(value: number | null | undefined): boolean {
   return value !== undefined && value !== null && Number.isFinite(Number(value))
 }

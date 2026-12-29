@@ -39,7 +39,6 @@ import {
 } from '../../lib/storage/prompt-handoff'
 import type {
   ModelOption,
-  GroupOption,
   ParameterEnabled,
   PlaygroundConfig,
 } from '../../types'
@@ -61,12 +60,6 @@ interface PlaygroundInputProps {
   modelValue: string
   onModelChange: (value: string) => void
   isModelLoading?: boolean
-  groups: GroupOption[]
-  groupValue: string
-  onGroupChange: (value: string) => void
-  routingStrategy?: string
-  defaultRoutingStrategy?: string
-  onRoutingStrategyChange?: (strategy: string) => void
   hasMessages?: boolean
   onConfigChange: <K extends keyof PlaygroundConfig>(
     key: K,
@@ -91,12 +84,6 @@ export function PlaygroundInput({
   modelValue,
   onModelChange,
   isModelLoading = false,
-  groups,
-  groupValue,
-  onGroupChange,
-  routingStrategy,
-  defaultRoutingStrategy,
-  onRoutingStrategyChange,
   hasMessages = false,
   onConfigChange,
   onClearMessages,
@@ -141,10 +128,10 @@ export function PlaygroundInput({
   }
 
   return (
-    <div className='grid shrink-0 gap-4 px-2 md:pb-5'>
+    <div className='grid shrink-0 gap-4 px-3 pb-3 md:px-4 md:pb-5'>
       <PromptInput
         className='relative'
-        groupClassName='bg-card border-border/80 overflow-hidden rounded-2xl border shadow-[0_6px_28px_-14px_rgba(0,0,0,0.22)] transition-[box-shadow,border-color] duration-200 focus-within:border-[var(--brand-accent)]/55 focus-within:ring-2 focus-within:ring-[var(--brand-accent)]/18'
+        groupClassName='bg-card border-border/80 overflow-hidden rounded-3xl border shadow-[0_6px_28px_-14px_rgba(0,0,0,0.22)] motion-safe:transition-[box-shadow,border-color] motion-safe:duration-200 focus-within:border-[var(--brand-accent)]/55 focus-within:ring-2 focus-within:ring-[var(--brand-accent)]/18'
         onSubmit={handleSubmit}
       >
         <PromptInputTextarea
@@ -167,17 +154,11 @@ export function PlaygroundInput({
         <PromptInputFooter className='border-border/60 bg-muted/20 dark:bg-muted/10 border-t px-3 py-2.5 backdrop-blur'>
           <PlaygroundInputControls
             disabled={disabled}
-            groups={groups}
-            groupValue={groupValue}
             isGenerating={isGenerating}
             isModelLoading={isModelLoading}
             models={models}
             modelValue={modelValue}
-            onGroupChange={onGroupChange}
             onModelChange={onModelChange}
-            routingStrategy={routingStrategy}
-            defaultRoutingStrategy={defaultRoutingStrategy}
-            onRoutingStrategyChange={onRoutingStrategyChange}
             onStop={onStop}
             text={text}
             tools={

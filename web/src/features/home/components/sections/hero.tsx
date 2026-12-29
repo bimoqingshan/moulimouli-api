@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
 import { DocumentationLink } from '@/components/documentation-link'
 import { buttonVariants } from '@/components/ui/button'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { routeFamilies } from '@/features/pricing/lib/route-families'
 import { useStatus } from '@/hooks/use-status'
@@ -72,9 +73,9 @@ export function Hero() {
 
   return (
     <section className='relative overflow-hidden pt-16 lg:pt-18'>
-      <div className='mx-auto grid w-full max-w-[1280px] grid-cols-1 items-center gap-7 px-5 pt-12 pb-9 sm:px-8 sm:py-16 lg:min-h-[min(43rem,75svh)] lg:grid-cols-[minmax(0,.92fr)_minmax(0,1.08fr)] lg:gap-0 lg:py-16 xl:py-20'>
+      <div className='mx-auto grid w-full max-w-[1280px] grid-cols-1 items-center gap-6 px-5 pt-10 pb-8 sm:px-8 sm:py-14 lg:min-h-[min(42rem,72svh)] lg:grid-cols-[minmax(0,.92fr)_minmax(0,1.08fr)] lg:gap-0 lg:py-14 xl:py-18'>
         <div className='relative z-10 mx-auto flex w-full max-w-[38rem] min-w-0 flex-col items-center text-center lg:items-start lg:text-left'>
-          <div className='mb-5 flex flex-wrap items-center justify-center gap-2 text-[13px] font-medium sm:mb-6 lg:justify-start'>
+          <div className='mb-5 flex flex-wrap items-center justify-center gap-3 text-[13px] font-medium sm:mb-6 lg:justify-start'>
             <span className='inline-flex items-center gap-2'>
               <span className='gateway-mark' aria-hidden='true' />
               {t('Unified AI gateway')}
@@ -82,12 +83,15 @@ export function Hero() {
             {modelCount > 0 && (
               <Link
                 to='/pricing'
-                className='text-muted-foreground hover:text-brand-accent-ink inline-flex items-center gap-1 border-l pl-2.5 transition-colors'
+                className='group/models text-muted-foreground hover:text-brand-accent-ink focus-visible:ring-ring/50 inline-flex min-h-8 items-center gap-1 rounded-lg px-2 focus-visible:ring-2 motion-safe:transition-colors'
               >
                 {t('{{total}} models available', {
                   total: formatNumber(modelCount, locale),
                 })}
-                <ChevronRight className='size-3.5' aria-hidden='true' />
+                <ChevronRight
+                  className='size-3.5 motion-safe:transition-transform motion-safe:group-hover/models:translate-x-0.5'
+                  aria-hidden='true'
+                />
               </Link>
             )}
           </div>
@@ -98,15 +102,15 @@ export function Hero() {
               <span className='gateway-stop' aria-hidden='true' />
             </span>
           </h1>
-          <p className='text-muted-foreground mt-5 max-w-[30rem] text-base leading-[1.8] text-pretty sm:mt-6 sm:text-lg'>
-            {t(
-              'Use one key for text, images, video, audio and music. Keep your OpenAI SDK and switch between compatible models by changing the model ID.'
-            )}
+          <p className='text-muted-foreground mt-4 max-w-[30rem] text-[15px] leading-relaxed text-pretty sm:mt-6 sm:text-lg sm:leading-relaxed'>
+            {t('Use one key for text, images, video, audio and music.')}
           </p>
-          <div className='relative z-10 mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8 lg:justify-start'>
+          <div className='relative z-10 mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:mt-8 lg:justify-start'>
             {isApiKeyLinkEnabled(status) && (
               <Link
                 to='/keys'
+                preload={false}
+                onClick={promptForSignIn}
                 className={cn(
                   buttonVariants({ size: 'lg' }),
                   'gateway-action h-12 gap-2 rounded-xl px-4 text-[15px] font-semibold sm:px-6'
@@ -121,16 +125,19 @@ export function Hero() {
                 to='/pricing'
                 className={cn(
                   buttonVariants({ size: 'lg', variant: 'outline' }),
-                  'border-input bg-card h-12 gap-2 rounded-xl px-4 text-[15px] sm:px-6'
+                  'border-input bg-card h-12 gap-2 rounded-xl px-4 text-[15px] shadow-xs sm:px-6'
                 )}
               >
                 {t('View Pricing')}
-                <ArrowRight aria-hidden='true' />
+                <ArrowRight
+                  aria-hidden='true'
+                  className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-1'
+                />
               </Link>
             )}
             {modules.docs && (
               <DocumentationLink
-                className='text-muted-foreground hover:text-foreground inline-flex min-h-10 items-center gap-2 px-2 text-sm font-medium transition-colors'
+                className='text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center gap-2 px-2 text-sm font-medium motion-safe:transition-colors'
                 href={docsUrl}
               >
                 <BookOpen className='size-4' aria-hidden='true' />
@@ -138,7 +145,7 @@ export function Hero() {
               </DocumentationLink>
             )}
           </div>
-          <div className='text-muted-foreground mt-5 flex max-w-full items-center gap-2 font-mono text-[13px] sm:mt-6'>
+          <div className='bg-card/80 text-muted-foreground hover:border-foreground/25 focus-within:border-brand-accent mt-4 flex max-w-full items-center gap-2.5 rounded-xl border py-0.5 pr-0.5 pl-3.5 font-mono text-[13px] shadow-xs motion-safe:transition-colors sm:mt-6'>
             <Terminal
               className='text-brand-accent-ink size-4 shrink-0'
               aria-hidden='true'
@@ -149,7 +156,7 @@ export function Hero() {
             <CopyButton
               value={baseUrl}
               tooltip={t('Copy base URL')}
-              className='size-9'
+              className='size-10 rounded-lg'
             />
           </div>
         </div>

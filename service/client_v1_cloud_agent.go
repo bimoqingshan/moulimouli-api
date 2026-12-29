@@ -50,6 +50,7 @@ type ClientV1AgentAttachment struct {
 	MimeType        string `json:"mime_type"`
 	DataURL         string `json:"data_url,omitempty"`
 	TextContent     string `json:"text_content,omitempty"`
+	TextStatus      string `json:"text_status,omitempty"`
 	AssetID         string `json:"asset_id,omitempty"`
 	AssetURL        string `json:"asset_url,omitempty"`
 	Title           string `json:"title,omitempty"`
@@ -824,7 +825,13 @@ func buildLLMMessages(systemPrompt string, messages []ClientV1AgentMessage) []ma
 		seenAssets := make(map[string]struct{})
 		for _, att := range msg.Attachments {
 			if strings.TrimSpace(att.TextContent) != "" {
-				textAtts = append(textAtts, fmt.Sprintf("[Attachment: %s]\n%s", att.Name, att.TextContent))
+				label := "Attachment"
+				if att.TextStatus == "partial" {
+					label = "Partial attachment text"
+				}
+				textAtts = append(textAtts, fmt.Sprintf("[%s: %s]\n%s", label, att.Name, att.TextContent))
+			} else if att.TextStatus != "" {
+				textAtts = append(textAtts, fmt.Sprintf("[Attachment: %s, no readable text supplied]", att.Name))
 			}
 			if aid := strings.TrimSpace(att.AssetID); aid != "" {
 				if _, dup := seenAssets[aid]; !dup {

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import broadcastArtwork from '@/assets/scenes/megaphone.webp'
 import { Dialog } from '@/components/dialog'
 import { RichContent } from '@/components/rich-content'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -48,29 +49,44 @@ export function AnnouncementDetailModal({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t('Announcement Details')}
+      title={
+        <>
+          <img
+            src={broadcastArtwork}
+            alt=''
+            width={48}
+            height={48}
+            className='absolute start-0 top-1/2 size-12 -translate-y-1/2'
+          />
+          {t('Announcement Details')}
+          <span aria-hidden className='gateway-stop' />
+        </>
+      }
+      titleClassName='text-xl'
+      headerClassName='relative min-h-12 justify-center gap-1 ps-15 pe-7'
+      descriptionClassName='text-xs tabular-nums'
       description={
         date && Number.isFinite(date.getTime())
           ? `${t('Published:')} ${formatDateTimeObject(date)}`
           : undefined
       }
-      contentClassName='sm:max-w-lg'
+      contentClassName='gateway-public rounded-3xl sm:max-w-xl'
       contentHeight='auto'
       bodyClassName='space-y-4'
     >
       <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-[min(58dvh,520px)]'>
-        <div className='space-y-4 pr-3 wrap-anywhere'>
+        <div className='space-y-4 border-t pe-3 pt-4 wrap-anywhere'>
           {announcement?.content && (
             <div className='min-w-0'>
-              <h4 className='mb-2 text-sm font-semibold'>{t('Content')}</h4>
+              <h3 className='mb-2 text-sm font-semibold'>{t('Content')}</h3>
               <RichContent breaks content={announcement.content} />
             </div>
           )}
           {announcement?.extra && (
-            <div className='min-w-0'>
-              <h4 className='mb-2 text-sm font-semibold'>
+            <div className='bg-muted/60 min-w-0 rounded-2xl p-4'>
+              <h3 className='mb-2 text-sm font-semibold'>
                 {t('Additional Information')}
-              </h4>
+              </h3>
               <RichContent
                 breaks
                 content={announcement.extra}

@@ -26,6 +26,7 @@ import { PublicLayout } from '@/components/layout'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { authModalLink } from '@/features/auth/lib/auth-modal-link'
 import { sanitizeAuthRedirect } from '@/features/auth/lib/auth-redirect'
 import { api, applyAuthBundle } from '@/lib/api'
 import type { AuthBundle } from '@/stores/auth-store'
@@ -61,8 +62,7 @@ function HandoffRoutePage() {
       typeof window !== 'undefined'
         ? new URLSearchParams(window.location.hash.replace(/^#/, ''))
         : null
-    const token =
-      hashParams?.get('token')?.trim() || search.token?.trim() || ''
+    const token = hashParams?.get('token')?.trim() || search.token?.trim() || ''
     if (!token) {
       setErrorMessage(t('Missing handoff token. Please sign in manually.'))
       return
@@ -95,19 +95,17 @@ function HandoffRoutePage() {
           sanitizeAuthRedirect(candidate, window.location.origin) ?? '/wallet'
         await navigate({ href: safeNext, replace: true })
       } catch {
-        setErrorMessage(
-          t('This sign-in link has expired or was already used.')
-        )
+        setErrorMessage(t('This sign-in link has expired or was already used.'))
       }
     })()
   }, [navigate, search.next, search.token, t])
 
   return (
     <PublicLayout>
-      <div className='mx-auto flex min-h-[70vh] w-full max-w-md items-center justify-center px-6 py-16'>
-        <Card className='w-full text-center'>
+      <div className='mx-auto flex min-h-[70vh] w-full max-w-md items-center justify-center py-10 sm:px-6 sm:py-16'>
+        <Card className='motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 w-full min-w-0 rounded-3xl text-center shadow-sm motion-safe:duration-200'>
           <CardHeader>
-            <CardTitle className='text-xl'>
+            <CardTitle className='display-heading text-xl text-balance wrap-anywhere'>
               {errorMessage
                 ? t('Unable to sign in')
                 : t('Signing you in from Desktop...')}
@@ -121,7 +119,10 @@ function HandoffRoutePage() {
                   <AlertTitle>{t('Handoff failed')}</AlertTitle>
                   <AlertDescription>{errorMessage}</AlertDescription>
                 </Alert>
-                <Button className='w-full' render={<Link to='/sign-in' />}>
+                <Button
+                  className='gateway-action min-h-11 w-full rounded-xl'
+                  render={<Link {...authModalLink('sign-in')} />}
+                >
                   {t('Sign in manually')}
                 </Button>
               </>

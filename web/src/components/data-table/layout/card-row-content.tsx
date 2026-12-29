@@ -91,7 +91,7 @@ function CompactContent<TData>({ row }: { row: Row<TData> }) {
       {/* Row 1: Title + Badge */}
       <div className='flex items-center justify-between gap-2'>
         {titleCell && (
-          <div className='min-w-0 flex-1 text-sm font-medium [&_[data-slot=status-badge]]:max-w-full [&_[data-slot=status-badge]]:whitespace-normal'>
+          <div className='min-w-0 flex-1 text-sm font-semibold [&_[data-slot=status-badge]]:max-w-full [&_[data-slot=status-badge]]:whitespace-normal'>
             {renderCellContent(titleCell)}
           </div>
         )}
@@ -104,13 +104,13 @@ function CompactContent<TData>({ row }: { row: Row<TData> }) {
 
       {/* Row 2: Key fields wrap into compact columns instead of squeezing */}
       {fieldCells.length > 0 && (
-        <div className='mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5'>
+        <div className='mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5'>
           {fieldCells.map((cell) => {
             const label = getCellLabel(cell)
             return (
               <div key={cell.id} className='min-w-0 flex-1 overflow-hidden'>
                 {label && (
-                  <div className='text-muted-foreground mb-0.5 text-[10px] leading-none select-none'>
+                  <div className='text-muted-foreground mb-1 text-xs leading-tight font-medium select-none'>
                     {label}
                   </div>
                 )}
@@ -127,7 +127,7 @@ function CompactContent<TData>({ row }: { row: Row<TData> }) {
 
       {/* Actions */}
       {actionsCell && (
-        <div className='mt-1 -mb-0.5 flex justify-end'>
+        <div className='border-border/70 mt-3 flex flex-wrap justify-end gap-1.5 border-t pt-2.5'>
           {renderCellContent(actionsCell)}
         </div>
       )}
@@ -180,7 +180,7 @@ function FallbackContent<TData>({ row }: { row: Row<TData> }) {
             key={cell.id}
             className='flex items-start justify-between gap-2 overflow-hidden'
           >
-            <span className='text-muted-foreground shrink-0 text-[10px] font-medium select-none'>
+            <span className='text-muted-foreground shrink-0 text-xs font-medium select-none'>
               {label}
             </span>
             <div className='flex min-w-0 flex-1 items-center justify-end overflow-hidden text-xs [&_:is([data-slot=badge-cell],[data-slot=provider-badge],[data-slot=status-badge])]:ml-0'>
@@ -192,7 +192,7 @@ function FallbackContent<TData>({ row }: { row: Row<TData> }) {
         )
       })}
       {actionsCell && (
-        <div className='-mb-0.5 flex justify-end pt-0.5'>
+        <div className='border-border/70 mt-3 flex flex-wrap justify-end gap-1.5 border-t pt-2.5'>
           {renderCellContent(actionsCell)}
         </div>
       )}

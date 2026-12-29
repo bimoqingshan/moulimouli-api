@@ -17,7 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eye, Plus, Save, Trash2 } from 'lucide-react'
+import {
+  Eye,
+  Plus,
+  Save,
+  Trash2,
+  Import,
+  Loader2,
+  Settings2,
+  Boxes,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -169,7 +178,13 @@ export function ModelCatalogTab() {
     <div className='space-y-6'>
       <Card>
         <CardHeader>
-          <CardTitle>{t('Provider settings')}</CardTitle>
+          <CardTitle className='flex items-center gap-2 text-base'>
+            <Settings2
+              aria-hidden='true'
+              className='text-brand-accent-ink size-4.5'
+            />
+            {t('Provider settings')}
+          </CardTitle>
           <CardDescription>
             {t(
               'Configure how MouliMouli Desktop receives your cloud provider and relays model requests.'
@@ -223,7 +238,7 @@ export function ModelCatalogTab() {
               placeholder='deepseek-chat'
             />
           </div>
-          <div className='flex items-center justify-between gap-4 rounded-lg border p-3 sm:col-span-2'>
+          <div className='bg-muted/40 flex items-center justify-between gap-4 rounded-xl border p-3 sm:col-span-2'>
             <div>
               <p className='text-sm font-medium'>
                 {t('Auto-sync live pricing models')}
@@ -248,7 +263,13 @@ export function ModelCatalogTab() {
       <Card>
         <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3'>
           <div>
-            <CardTitle>{t('Curated models')}</CardTitle>
+            <CardTitle className='flex items-center gap-2 text-base'>
+              <Boxes
+                aria-hidden='true'
+                className='text-brand-accent-ink size-4.5'
+              />
+              {t('Curated models')}
+            </CardTitle>
             <CardDescription>
               {t(
                 'Override protocols, context windows, group visibility, or disable specific models.'
@@ -260,15 +281,26 @@ export function ModelCatalogTab() {
               type='button'
               variant='outline'
               size='sm'
+              className='h-10 rounded-xl px-3'
+              aria-busy={importMutation.isPending}
               disabled={importMutation.isPending}
               onClick={() => importMutation.mutate()}
             >
+              {importMutation.isPending ? (
+                <Loader2
+                  aria-hidden='true'
+                  className='motion-safe:animate-spin'
+                />
+              ) : (
+                <Import aria-hidden='true' />
+              )}
               {t('Import from pricing')}
             </Button>
             <Button
               type='button'
               variant='outline'
               size='sm'
+              className='text-brand-accent-ink hover:text-brand-accent-ink h-10 rounded-xl px-3'
               onClick={() =>
                 setDraft({
                   ...draft,
@@ -281,14 +313,14 @@ export function ModelCatalogTab() {
                 })
               }
             >
-              <Plus className='mr-1.5 size-4' aria-hidden='true' />
+              <Plus className='size-4' aria-hidden='true' />
               {t('Add model')}
             </Button>
           </div>
         </CardHeader>
         <CardContent className='space-y-3'>
           {draft.models.length === 0 ? (
-            <p className='text-muted-foreground py-6 text-center text-sm'>
+            <p className='bg-muted/30 text-muted-foreground rounded-xl border border-dashed px-4 py-7 text-center text-sm leading-relaxed'>
               {t(
                 'No curated overrides yet. Models are automatically synced from New API pricing when enabled.'
               )}
@@ -297,7 +329,7 @@ export function ModelCatalogTab() {
             draft.models.map((model, idx) => (
               <div
                 key={`model-${model.sortOrder}`}
-                className='border-border grid gap-3 rounded-xl border p-4 sm:grid-cols-6'
+                className='border-border focus-within:border-brand-accent/40 grid gap-3 rounded-xl border p-4 motion-safe:transition-colors sm:grid-cols-6'
               >
                 <div className='space-y-1 sm:col-span-2'>
                   <Label>{t('Model ID')}</Label>
@@ -428,7 +460,8 @@ export function ModelCatalogTab() {
                   <Button
                     type='button'
                     variant='ghost'
-                    size='sm'
+                    size='icon'
+                    className='text-destructive hover:text-destructive hover:bg-destructive/10 max-sm:size-10'
                     onClick={() => removeModel(idx)}
                   >
                     <Trash2 className='size-4' aria-hidden='true' />
@@ -445,18 +478,31 @@ export function ModelCatalogTab() {
         <Button
           type='button'
           variant='outline'
+          className='h-10 rounded-xl px-3'
+          aria-busy={previewMutation.isPending}
           disabled={previewMutation.isPending}
           onClick={() => previewMutation.mutate()}
         >
-          <Eye className='mr-1.5 size-4' aria-hidden='true' />
+          {previewMutation.isPending ? (
+            <Loader2 aria-hidden='true' className='motion-safe:animate-spin' />
+          ) : (
+            <Eye className='size-4' aria-hidden='true' />
+          )}
           {t('Preview JSON')}
         </Button>
         <Button
           type='button'
+          variant='brand'
+          size='lg'
+          aria-busy={saveMutation.isPending}
           disabled={saveMutation.isPending}
           onClick={() => saveMutation.mutate(draft)}
         >
-          <Save className='mr-1.5 size-4' aria-hidden='true' />
+          {saveMutation.isPending ? (
+            <Loader2 aria-hidden='true' className='motion-safe:animate-spin' />
+          ) : (
+            <Save className='size-4' aria-hidden='true' />
+          )}
           {saveMutation.isPending ? t('Saving...') : t('Save changes')}
         </Button>
       </div>

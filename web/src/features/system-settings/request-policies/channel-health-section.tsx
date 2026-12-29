@@ -614,7 +614,7 @@ export function ChannelHealthSection({
                       <FormLabel>{t('Scheduled price sync')}</FormLabel>
                       <FormDescription>
                         {t(
-                          'Periodically probe upstream costs and update unlocked selling prices by channel markup'
+                          'For channels with auto-sync enabled, add new models once priced and remove models dropped upstream. Update unlocked prices using upstream costs and channel markup.'
                         )}
                       </FormDescription>
                     </SettingsSwitchContent>

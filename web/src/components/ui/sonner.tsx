@@ -26,81 +26,70 @@ import {
   Loading03Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useTranslation } from 'react-i18next'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 
 import { useTheme } from '@/context/theme-provider'
 
 const Toaster = (props: ToasterProps) => {
   const { resolvedTheme } = useTheme()
+  const { t } = useTranslation()
 
   return (
     <Sonner
       theme={resolvedTheme}
       className='toaster group'
+      containerAriaLabel={t('Notifications')}
+      gap={10}
+      offset={{ top: 'calc(5.25rem + env(safe-area-inset-top, 0px))' }}
+      mobileOffset={{
+        top: 'calc(4.75rem + env(safe-area-inset-top, 0px))',
+        left: 12,
+        right: 12,
+      }}
+      toastOptions={{ closeButtonAriaLabel: t('Close') }}
       icons={{
         success: (
           <HugeiconsIcon
             icon={CheckmarkCircle02Icon}
             strokeWidth={2}
-            className='size-4'
+            className='size-[1.125rem]'
+            aria-hidden
           />
         ),
         info: (
           <HugeiconsIcon
             icon={InformationCircleIcon}
             strokeWidth={2}
-            className='size-4'
+            className='size-[1.125rem]'
+            aria-hidden
           />
         ),
         warning: (
           <HugeiconsIcon
             icon={Alert02Icon}
             strokeWidth={2}
-            className='size-4'
+            className='size-[1.125rem]'
+            aria-hidden
           />
         ),
         error: (
           <HugeiconsIcon
             icon={MultiplicationSignCircleIcon}
             strokeWidth={2}
-            className='size-4'
+            className='size-[1.125rem]'
+            aria-hidden
           />
         ),
         loading: (
           <HugeiconsIcon
             icon={Loading03Icon}
             strokeWidth={2}
-            className='size-4 animate-spin'
+            className='size-[1.125rem] motion-safe:animate-spin'
+            aria-hidden
           />
         ),
       }}
-      style={
-        {
-          '--normal-bg': 'var(--popover)',
-          '--normal-text': 'var(--popover-foreground)',
-          '--normal-border': 'var(--border)',
-          '--success-bg':
-            'color-mix(in oklch, var(--success) 16%, var(--popover))',
-          '--success-border':
-            'color-mix(in oklch, var(--success) 35%, var(--border))',
-          '--success-text': 'var(--success)',
-          '--info-bg': 'color-mix(in oklch, var(--info) 16%, var(--popover))',
-          '--info-border':
-            'color-mix(in oklch, var(--info) 35%, var(--border))',
-          '--info-text': 'var(--info)',
-          '--warning-bg':
-            'color-mix(in oklch, var(--warning) 18%, var(--popover))',
-          '--warning-border':
-            'color-mix(in oklch, var(--warning) 38%, var(--border))',
-          '--warning-text': 'var(--warning)',
-          '--error-bg':
-            'color-mix(in oklch, var(--destructive) 16%, var(--popover))',
-          '--error-border':
-            'color-mix(in oklch, var(--destructive) 35%, var(--border))',
-          '--error-text': 'var(--destructive)',
-          '--border-radius': 'var(--radius)',
-        } as React.CSSProperties
-      }
       {...props}
     />
   )

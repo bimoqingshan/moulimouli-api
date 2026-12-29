@@ -52,6 +52,7 @@ const log = usageLogSchema.parse({
     cache_tokens: 300,
     cache_creation_tokens_5m: 200,
     model_ratio: 1,
+    group_ratio: 1.5,
   }),
 })
 
@@ -75,6 +76,7 @@ function Fixture(props: {
         Hide sensitive data
       </button>
       <UsageLogsMobileList
+        isAdmin={props.admin ?? true}
         table={table}
         logCategory='common'
         isLoading={props.loading}
@@ -96,6 +98,24 @@ function renderLogs(props: Parameters<typeof Fixture>[0] = {}) {
     </QueryClientProvider>
   )
 }
+
+it.each([false, true])(
+  'only shows mobile group information in the admin view (admin=%s)',
+  (admin) => {
+    renderLogs({ admin })
+    const group = screen.queryByRole('button', {
+      name: 'Group: enterprise-production',
+    })
+    const ratio = screen.queryByText('Group Ratio: 1.5×')
+    if (admin) {
+      expect(group).toBeVisible()
+      expect(ratio).toBeVisible()
+    } else {
+      expect(group).toBeNull()
+      expect(ratio).toBeNull()
+    }
+  }
+)
 
 it('shows model mismatch evidence when tapping the mobile model badge', async () => {
   const user = userEvent.setup()
@@ -229,6 +249,10 @@ it('keeps input, output and cache quantities readable without empty metric cells
 it('shows the established empty state when no logs exist', () => {
   renderLogs({ logs: [] })
   expect(screen.getByText('No Logs Found')).toBeVisible()
+  expect(screen.getByAltText('')).toBeVisible()
+  expect(screen.getByText(/No usage logs available/)).toHaveClass(
+    'wrap-anywhere'
+  )
 })
 
 it.each([false, true])(

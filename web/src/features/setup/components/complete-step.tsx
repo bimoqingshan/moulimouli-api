@@ -51,14 +51,15 @@ export function CompleteStep({ status, values }: CompleteStepProps) {
   const databaseVariant = DATABASE_VARIANT[dbType.toLowerCase()] ?? 'neutral'
 
   return (
-    <div className='flex flex-col items-center gap-6 text-center'>
-      <div className='rounded-2xl bg-emerald-500/10 p-4 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300'>
-        <CheckCircle2 className='size-8' />
-      </div>
+    <div className='flex flex-col gap-5'>
       <div className='space-y-2'>
-        <h2 className='text-2xl font-semibold tracking-tight'>
+        <h3 className='flex items-center gap-2 text-lg font-semibold tracking-tight'>
+          <CheckCircle2
+            aria-hidden='true'
+            className='text-success size-5 shrink-0'
+          />
           {t('Ready to initialize')}
-        </h2>
+        </h3>
         <p className='text-muted-foreground max-w-lg text-sm sm:text-base'>
           {t(
             'Double check the configuration below. Your system will be locked until initialization is complete.'
@@ -66,14 +67,13 @@ export function CompleteStep({ status, values }: CompleteStepProps) {
         </p>
       </div>
 
-      <div className='bg-card w-full rounded-xl border p-6 text-left shadow-sm sm:p-8'>
-        <dl className='grid gap-6'>
+      <div className='bg-muted/25 w-full rounded-2xl border p-4 text-start wrap-anywhere sm:p-5'>
+        <dl className='grid gap-4'>
           <div className='space-y-1.5'>
             <dt className='text-muted-foreground text-xs font-medium tracking-wide uppercase'>
               {t('Database')}
             </dt>
             <dd className='flex flex-wrap items-center gap-2'>
-              <span className='text-sm font-semibold'>{dbType}</span>
               <StatusBadge
                 label={dbType}
                 variant={databaseVariant}

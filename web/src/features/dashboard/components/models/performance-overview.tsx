@@ -80,24 +80,21 @@ export function PerformanceOverview() {
   }
 
   return (
-    <div className='bg-card min-w-0 overflow-hidden rounded-2xl border'>
-      <div className='flex flex-wrap items-center gap-x-5 gap-y-2.5 px-4 py-2.5 sm:px-5 sm:py-3'>
+    <div className='bg-card @container min-w-0 overflow-hidden rounded-2xl border shadow-xs sm:rounded-3xl'>
+      <div className='flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3 p-4 sm:px-5'>
         {/* Title */}
-        <div className='flex items-center gap-1.5'>
-          <IconBadge tone='success' size='xs'>
+        <div className='flex min-w-0 items-center gap-2'>
+          <IconBadge tone='success' size='sm'>
             <HeartPulse />
           </IconBadge>
-          <span className='text-xs font-semibold whitespace-nowrap'>
+          <h2 className='text-sm font-semibold wrap-anywhere'>
             {t('Performance health')}
-          </span>
+          </h2>
         </div>
-
-        {/* Separator */}
-        <div className='bg-border hidden h-4 w-px sm:block' />
 
         {/* 3 KPI inline metrics */}
         {loading ? (
-          <div className='flex flex-wrap items-center gap-x-5 gap-y-2'>
+          <div className='grid w-full min-w-0 gap-2 @xl:flex @xl:w-auto @xl:flex-wrap @xl:items-center @xl:gap-x-6'>
             {['success', 'latency', 'throughput'].map((key) => (
               <div key={key} className='flex items-center gap-1.5'>
                 <Skeleton className='h-3 w-14' />
@@ -106,7 +103,7 @@ export function PerformanceOverview() {
             ))}
           </div>
         ) : (
-          <div className='flex flex-wrap items-center gap-x-5 gap-y-2'>
+          <div className='grid w-full min-w-0 gap-2 @xl:flex @xl:w-auto @xl:flex-wrap @xl:items-center @xl:gap-x-6'>
             <InlineMetric
               icon={HeartPulse}
               label={t('Success rate')}
@@ -131,12 +128,9 @@ export function PerformanceOverview() {
           </div>
         )}
 
-        {/* Separator */}
-        <div className='bg-border hidden h-4 w-px lg:block' />
-
         {/* Top models inline badges */}
         {!loading && hasData && (
-          <div className='flex flex-wrap items-center gap-1.5'>
+          <div className='border-border/60 flex w-full min-w-0 flex-wrap items-center gap-2 border-t pt-3'>
             {topModels.map((model) => (
               <ModelBadge key={model.model_name} model={model} />
             ))}
@@ -157,14 +151,16 @@ function InlineMetric(props: {
   const Icon = props.icon
 
   return (
-    <div className='flex items-center gap-1.5'>
+    <div className='flex min-w-0 items-center gap-1.5'>
       <IconBadge tone={props.tone} size='xs'>
         <Icon />
       </IconBadge>
-      <span className='text-muted-foreground text-xs'>{props.label}</span>
+      <span className='text-muted-foreground me-auto text-xs wrap-anywhere'>
+        {props.label}
+      </span>
       <span
         className={cn(
-          'font-mono text-xs font-semibold tabular-nums',
+          'text-sm font-semibold wrap-anywhere tabular-nums',
           props.valueClassName
         )}
       >
@@ -178,7 +174,7 @@ function ModelBadge(props: { model: PerfModelSummary }) {
   const model = props.model
 
   return (
-    <span className='bg-muted/50 inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5'>
+    <span className='bg-muted/55 inline-flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5'>
       <span className='min-w-0 font-mono text-xs wrap-anywhere'>
         {model.model_name}
       </span>

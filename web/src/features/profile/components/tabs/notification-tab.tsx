@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Bell, Loader2, Mail, Server, Webhook } from 'lucide-react'
+import { Bell, Check, Loader2, Mail, Save, Server, Webhook } from 'lucide-react'
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -25,7 +25,6 @@ import { PasswordInput } from '@/components/password-input'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   SettingsControlChildren,
@@ -45,6 +44,9 @@ import { updateUserSettings } from '../../api'
 import { NOTIFICATION_METHODS } from '../../constants'
 import { normalizeUserSettings } from '../../lib/user-settings'
 import type { UserProfile, NotifyType } from '../../types'
+
+const NOTIFICATION_FIELD_CLASS =
+  'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 space-y-2.5 motion-safe:duration-200'
 
 const NOTIFICATION_ICONS: Record<NotifyType, typeof Mail> = {
   email: Mail,
@@ -131,7 +133,7 @@ export function NotificationTab({
   const tokensOnly = getCurrencyDisplay().meta.kind === 'tokens'
 
   return (
-    <div className='space-y-4 sm:space-y-6'>
+    <div className='@container/notify space-y-6'>
       {!quotaRemindEnabled && !isAdmin && (
         <p className='text-muted-foreground text-sm'>
           {t('No notifications are available to you right now')}
@@ -142,7 +144,9 @@ export function NotificationTab({
         <>
           {/* Notification Type */}
           <div className='space-y-2.5'>
-            <Label>{t('Notification Method')}</Label>
+            <h3 className='text-sm font-semibold'>
+              {t('Notification Method')}
+            </h3>
             <ToggleGroup
               value={[notifyType]}
               onValueChange={(value) => {
@@ -155,7 +159,7 @@ export function NotificationTab({
               variant='outline'
               size='lg'
               spacing={2}
-              className='grid w-full grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3'
+              className='grid w-full grid-cols-2 gap-2 @min-[30rem]/notify:grid-cols-4 @min-[35rem]/notify:gap-3'
             >
               {NOTIFICATION_METHODS.map((method) => {
                 const Icon = NOTIFICATION_ICONS[method.value]
@@ -163,10 +167,16 @@ export function NotificationTab({
                   <ToggleGroupItem
                     key={method.value}
                     value={method.value}
-                    className='h-auto min-h-14 w-full flex-col gap-1.5 px-3 py-3 sm:min-h-16'
+                    className='border-border hover:border-brand-accent/50 hover:bg-brand-accent-wash/30 aria-pressed:border-brand-accent aria-pressed:bg-brand-accent-wash/60 aria-pressed:text-brand-accent-ink relative h-auto min-h-18 w-full flex-col gap-2 rounded-2xl px-2 py-3 whitespace-normal motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none'
                   >
-                    <Icon className='h-4 w-4 sm:h-5 sm:w-5' />
-                    <span className='max-w-full truncate text-xs font-medium sm:text-sm'>
+                    <Icon aria-hidden='true' className='size-5' />
+                    {method.value === notifyType && (
+                      <Check
+                        aria-hidden='true'
+                        className='motion-safe:animate-in motion-safe:zoom-in-75 absolute end-2 top-2 size-3.5'
+                      />
+                    )}
+                    <span className='max-w-full text-sm font-medium wrap-anywhere'>
                       {t(method.label)}
                     </span>
                   </ToggleGroupItem>
@@ -177,12 +187,12 @@ export function NotificationTab({
 
           {/* Email Settings */}
           {notifyType === 'email' && (
-            <div className='space-y-1.5'>
+            <div className={NOTIFICATION_FIELD_CLASS}>
               <Label htmlFor='notifyEmail'>{t('Notification Email')}</Label>
               <Input
                 id='notifyEmail'
                 type='email'
-                className='h-9'
+                className='h-11 rounded-xl'
                 value={settings.notification_email}
                 onChange={(e) =>
                   updateField('notification_email', e.target.value)
@@ -195,20 +205,21 @@ export function NotificationTab({
           {/* Webhook Settings */}
           {notifyType === 'webhook' && (
             <>
-              <div className='space-y-1.5'>
+              <div className={NOTIFICATION_FIELD_CLASS}>
                 <Label htmlFor='webhookUrl'>{t('Webhook URL')}</Label>
                 <Input
                   id='webhookUrl'
                   type='url'
-                  className='h-9'
+                  className='h-11 rounded-xl'
                   value={settings.webhook_url}
                   onChange={(e) => updateField('webhook_url', e.target.value)}
                   placeholder={t('https://example.com/webhook')}
                 />
               </div>
-              <div className='space-y-1.5'>
+              <div className={NOTIFICATION_FIELD_CLASS}>
                 <Label htmlFor='webhookSecret'>{t('Webhook Secret')}</Label>
                 <PasswordInput
+                  className='[&_input]:h-11 [&_input]:rounded-xl'
                   id='webhookSecret'
                   value={settings.webhook_secret}
                   onChange={(e) =>
@@ -222,12 +233,12 @@ export function NotificationTab({
 
           {/* Bark Settings */}
           {notifyType === 'bark' && (
-            <div className='space-y-1.5'>
+            <div className={NOTIFICATION_FIELD_CLASS}>
               <Label htmlFor='barkUrl'>{t('Bark Push URL')}</Label>
               <Input
                 id='barkUrl'
                 type='url'
-                className='h-9'
+                className='h-11 rounded-xl'
                 value={settings.bark_url}
                 onChange={(e) => updateField('bark_url', e.target.value)}
                 placeholder={t(
@@ -243,12 +254,12 @@ export function NotificationTab({
           {/* Gotify Settings */}
           {notifyType === 'gotify' && (
             <>
-              <div className='space-y-1.5'>
+              <div className={NOTIFICATION_FIELD_CLASS}>
                 <Label htmlFor='gotifyUrl'>{t('Gotify Server URL')}</Label>
                 <Input
                   id='gotifyUrl'
                   type='url'
-                  className='h-9'
+                  className='h-11 rounded-xl'
                   value={settings.gotify_url}
                   onChange={(e) => updateField('gotify_url', e.target.value)}
                   placeholder={t('https://gotify.example.com')}
@@ -257,11 +268,12 @@ export function NotificationTab({
                   {t('Enter the full URL of your Gotify server')}
                 </p>
               </div>
-              <div className='space-y-1.5'>
+              <div className={NOTIFICATION_FIELD_CLASS}>
                 <Label htmlFor='gotifyToken'>
                   {t('Gotify Application Token')}
                 </Label>
                 <PasswordInput
+                  className='[&_input]:h-11 [&_input]:rounded-xl'
                   id='gotifyToken'
                   value={settings.gotify_token}
                   onChange={(e) => updateField('gotify_token', e.target.value)}
@@ -271,12 +283,12 @@ export function NotificationTab({
                   {t('Token obtained from your Gotify application')}
                 </p>
               </div>
-              <div className='space-y-1.5'>
+              <div className={NOTIFICATION_FIELD_CLASS}>
                 <Label htmlFor='gotifyPriority'>{t('Message Priority')}</Label>
                 <Input
                   id='gotifyPriority'
                   type='number'
-                  className='h-9'
+                  className='h-11 rounded-xl'
                   min='0'
                   max='10'
                   value={settings.gotify_priority}
@@ -319,13 +331,14 @@ export function NotificationTab({
 
           {/* Notifications to receive */}
           <div className='space-y-2.5'>
-            <h4 className='text-sm font-medium'>
+            <h3 className='text-sm font-semibold'>
               {t('Notifications to receive')}
-            </h4>
-            <SettingsControlGroup>
+            </h3>
+            <SettingsControlGroup className='bg-muted/25 space-y-0 rounded-2xl px-4 py-0 [&_p]:leading-5'>
               {quotaRemindEnabled && (
                 <>
                   <SettingsSwitchField
+                    className='py-4'
                     controlId='quotaWarningEnabled'
                     label={t('Low balance reminder')}
                     description={t(
@@ -337,14 +350,15 @@ export function NotificationTab({
                     }
                   />
                   {quotaWarningEnabled && (
-                    <SettingsControlChildren className='space-y-1.5 pb-1'>
+                    <SettingsControlChildren className='border-brand-accent/30 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 mb-4 ml-0 space-y-2 border-l-2 pl-3 motion-safe:duration-200'>
                       <Label htmlFor='threshold'>
                         {t('Reminder threshold')} ({getCurrencyLabel()})
                       </Label>
                       <Input
                         id='threshold'
+                        aria-describedby='threshold-description'
                         type='number'
-                        className='h-9'
+                        className='h-11 rounded-xl'
                         min={0}
                         step={tokensOnly ? 1 : 0.000001}
                         value={thresholdInput}
@@ -362,7 +376,10 @@ export function NotificationTab({
                           quotaUnitsToDollars(quotaRemindThreshold)
                         )}
                       />
-                      <p className='text-muted-foreground text-xs'>
+                      <p
+                        id='threshold-description'
+                        className='text-muted-foreground text-xs'
+                      >
                         {t('Leave empty to use the site default ({{amount}})', {
                           amount: formatQuota(quotaRemindThreshold),
                         })}
@@ -374,6 +391,7 @@ export function NotificationTab({
               {isAdmin && (
                 <>
                   <SettingsSwitchField
+                    className='py-4 not-first:border-t'
                     controlId='channelNotify'
                     label={t('Channel notifications')}
                     description={t(
@@ -385,6 +403,7 @@ export function NotificationTab({
                     }
                   />
                   <SettingsSwitchField
+                    className='py-4 not-first:border-t'
                     controlId='upstreamModelUpdateNotify'
                     label={t('Upstream Model Updates')}
                     description={t(
@@ -405,43 +424,40 @@ export function NotificationTab({
         </>
       )}
 
-      {/* Divider */}
-      <div className='border-t' />
-
       {/* Preferences Section */}
       <div className='space-y-3'>
         <div>
-          <h4 className='text-sm font-medium'>{t('Preferences')}</h4>
+          <h3 className='text-sm font-semibold'>{t('Preferences')}</h3>
           <p className='text-muted-foreground mt-1 text-xs'>
             {t('Configure your account behavior preferences')}
           </p>
         </div>
 
         {/* Accept Unset Model Price */}
-        <div className='flex items-start justify-between gap-3 rounded-lg border p-3 sm:items-center sm:p-4'>
-          <div className='space-y-0.5'>
-            <Label htmlFor='acceptUnsetPrice'>
-              {t('Accept Unpriced Models')}
-            </Label>
-            <p className='text-muted-foreground text-xs sm:text-sm'>
-              {t('Allow using models without price configuration')}
-            </p>
-          </div>
-          <Switch
-            id='acceptUnsetPrice'
-            className='shrink-0'
-            checked={settings.accept_unset_model_ratio_model}
-            onCheckedChange={(checked) =>
-              updateField('accept_unset_model_ratio_model', checked)
-            }
-          />
-        </div>
+        <SettingsSwitchField
+          className='bg-muted/25 rounded-2xl border p-4 [&_p]:leading-5'
+          controlId='acceptUnsetPrice'
+          label={t('Accept Unpriced Models')}
+          description={t('Allow using models without price configuration')}
+          checked={settings.accept_unset_model_ratio_model}
+          onCheckedChange={(checked) =>
+            updateField('accept_unset_model_ratio_model', checked)
+          }
+        />
       </div>
 
       {/* Save Button */}
-      <div className='flex justify-end'>
-        <Button onClick={handleSave} disabled={loading}>
-          {loading && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
+      <div className='flex justify-end border-t pt-5'>
+        <Button
+          className='gateway-action h-auto min-h-11 gap-2 rounded-xl px-5 py-2 font-semibold whitespace-normal max-sm:w-full'
+          onClick={handleSave}
+          disabled={loading}
+        >
+          {loading ? (
+            <Loader2 aria-hidden='true' className='motion-safe:animate-spin' />
+          ) : (
+            <Save aria-hidden='true' />
+          )}
           {loading ? t('Saving...') : t('Save Settings')}
         </Button>
       </div>

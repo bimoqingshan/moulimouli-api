@@ -450,12 +450,18 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
               <Label htmlFor='maintenance-auto-sync'>
                 {t('Auto-sync prices')}
               </Label>
-              <p className='text-muted-foreground text-xs'>
-                {t('Include in scheduled selling-price sync')}
+              <p
+                id='maintenance-auto-sync-description'
+                className='text-muted-foreground text-xs'
+              >
+                {t(
+                  'Price sync adds new models once priced and removes models dropped upstream. Cost probes leave the list unchanged.'
+                )}
               </p>
             </div>
             <Switch
               id='maintenance-auto-sync'
+              aria-describedby='maintenance-auto-sync-description'
               checked={autoSyncEnabled}
               disabled={busy}
               onCheckedChange={setAutoSyncEnabled}

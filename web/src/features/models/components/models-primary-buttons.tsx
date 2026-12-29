@@ -16,7 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Plus, MoreHorizontal, List, AlertCircle } from 'lucide-react'
+import {
+  Plus,
+  MoreHorizontal,
+  List,
+  AlertCircle,
+  RefreshCw,
+  BadgeDollarSign,
+  ListOrdered,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -61,8 +69,17 @@ export function ModelsPrimaryButtons() {
   }
 
   return (
-    <div className='flex flex-wrap items-center gap-2'>
-      <Button onClick={handleSync} variant='outline' size='sm'>
+    <div className='flex max-w-full flex-wrap items-center gap-1.5 sm:gap-2'>
+      <Button
+        onClick={handleSync}
+        variant='outline'
+        size='sm'
+        className='h-10 rounded-xl px-3'
+      >
+        <RefreshCw
+          aria-hidden='true'
+          className='text-muted-foreground hidden sm:block'
+        />
         {t('Sync metadata')}
       </Button>
       {canPrice && (
@@ -70,7 +87,12 @@ export function ModelsPrimaryButtons() {
           onClick={() => setOpen('price-sync')}
           variant='outline'
           size='sm'
+          className='h-10 rounded-xl px-3'
         >
+          <BadgeDollarSign
+            aria-hidden='true'
+            className='text-muted-foreground hidden sm:block'
+          />
           {t('Sync pricing')}
         </Button>
       )}
@@ -79,12 +101,17 @@ export function ModelsPrimaryButtons() {
           onClick={() => setOpen('model-square-order')}
           variant='outline'
           size='sm'
+          className='h-10 rounded-xl px-3'
         >
+          <ListOrdered
+            aria-hidden='true'
+            className='text-muted-foreground hidden sm:block'
+          />
           {t('Model square order')}
         </Button>
       )}
       {/* Create Model */}
-      <Button onClick={handleCreateModel} size='sm'>
+      <Button onClick={handleCreateModel} variant='brand' size='lg'>
         <Plus className='h-4 w-4' />
         {t('Add Model')}
       </Button>
@@ -93,7 +120,12 @@ export function ModelsPrimaryButtons() {
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button variant='outline' size='sm' aria-label={t('Open menu')} />
+            <Button
+              variant='outline'
+              size='icon'
+              className='aria-expanded:text-brand-accent-ink size-10 rounded-xl'
+              aria-label={t('Open menu')}
+            />
           }
         >
           <MoreHorizontal className='h-4 w-4' />

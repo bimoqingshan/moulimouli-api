@@ -20,11 +20,14 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
+import { EmptyState } from '../components/empty-state'
+import { LoadingSkeleton } from '../components/loading-skeleton'
 import { PricingSidebar } from '../components/pricing-sidebar'
 import {
   PricingToolbar,
   type PricingToolbarProps,
 } from '../components/pricing-toolbar'
+import { SearchBar } from '../components/search-bar'
 import { filterByQuotaType } from '../lib/filters'
 import type { PricingModel } from '../types'
 
@@ -39,7 +42,6 @@ function toolbarProps(): PricingToolbarProps {
     quotaTypeFilter: 'all',
     endpointTypeFilter: 'all',
     vendorFilter: 'all',
-    groupFilter: 'all',
     tagFilter: 'all',
     onSortChange: vi.fn(),
     onTokenUnitChange: vi.fn(),
@@ -48,11 +50,8 @@ function toolbarProps(): PricingToolbarProps {
     onQuotaTypeChange: vi.fn(),
     onEndpointTypeChange: vi.fn(),
     onVendorChange: vi.fn(),
-    onGroupChange: vi.fn(),
     onTagChange: vi.fn(),
     vendors: [],
-    groups: ['default', 'premium'],
-    groupRatios: { default: 1, premium: 3 },
     tags: [],
     models: [],
     hasActiveFilters: false,
@@ -271,6 +270,7 @@ describe('pricing controls', () => {
       <PricingSidebar {...sidebarProps} models={models} />
     )
 
+    expect(screen.queryByText('Advanced routing filters')).toBeNull()
     expect(
       screen.getByRole('button', { name: /^All Vendors\s*3$/ })
     ).toBeVisible()
@@ -289,6 +289,7 @@ describe('pricing controls', () => {
     ).toBeVisible()
 
     rerender(<PricingSidebar {...sidebarProps} models={[models[1]]} />)
+    expect(screen.queryByText('Advanced routing filters')).toBeNull()
     expect(
       screen.getByRole('button', { name: /^All Vendors\s*1$/ })
     ).toBeVisible()
@@ -304,10 +305,57 @@ describe('pricing controls', () => {
     ).toBeVisible()
   })
 
+  it('advertises the catalog shortcut and clears a search before Escape releases focus', async () => {
+    const user = userEvent.setup()
+    const props = { value: 'video', onChange: vi.fn(), onClear: vi.fn() }
+    const { rerender } = render(<SearchBar {...props} />)
+    const input = screen.getByRole('searchbox', { name: 'Search models' })
+    expect(input).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K')
+    await user.keyboard('{Control>}k{/Control}{Escape}')
+    expect(props.onClear).toHaveBeenCalledOnce()
+    expect(input).toHaveFocus()
+    rerender(<SearchBar {...props} value='' />)
+    await user.keyboard('{Escape}')
+    expect(input).not.toHaveFocus()
+  })
+
+  it('exposes a loading status until filtered result counts are available', () => {
+    const { rerender } = render(<LoadingSkeleton />)
+    expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    rerender(<LoadingSkeleton resultsOnly viewMode='table' />)
+    expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    rerender(<PricingToolbar {...toolbarProps()} filteredCount={1} />)
+    expect(screen.getByRole('status')).toHaveTextContent('1 model / 2')
+  })
+
+  it('lets keyboard users clear filters from empty results and hides the action when nothing is selected', async () => {
+    const user = userEvent.setup()
+    const onClearFilters = vi.fn()
+    const { rerender } = render(
+      <EmptyState hasActiveFilters onClearFilters={onClearFilters} />
+    )
+    const reset = screen.getByRole('button', { name: 'Clear all filters' })
+    await user.tab()
+    expect(reset).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(onClearFilters).toHaveBeenCalledOnce()
+    rerender(
+      <EmptyState hasActiveFilters={false} onClearFilters={onClearFilters} />
+    )
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
+
   it('changes the token unit and keeps the selected unit pressed when clicked again', async () => {
     const props = toolbarProps()
     const user = userEvent.setup()
     const { rerender } = render(<PricingToolbar {...props} />)
+    for (const name of ['/1M', '/1K', 'Standard', 'Recharge']) {
+      expect(screen.getByRole('button', { name })).toHaveClass(
+        'whitespace-nowrap',
+        'min-w-max'
+      )
+    }
     await user.click(screen.getByRole('button', { name: '/1K' }))
     expect(props.onTokenUnitChange).toHaveBeenCalledWith('K')
     rerender(<PricingToolbar {...props} tokenUnit='K' />)
@@ -384,30 +432,36 @@ describe('pricing controls', () => {
     expect(props.onSortChange).toHaveBeenCalledWith('requests')
   })
 
-  it('opens mobile filters from the left, selects a group, and restores focus on close', async () => {
+  it('opens mobile filters from the left, selects a price type, and restores focus on close', async () => {
     const props = toolbarProps()
     const user = userEvent.setup()
     const { rerender } = render(<PricingToolbar {...props} />)
-    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    const filter = screen.getByRole('button', { name: 'Filter' })
+    expect(filter).toHaveAttribute('aria-expanded', 'false')
+    await user.click(filter)
+    expect(filter).toHaveAttribute('aria-expanded', 'true')
     const dialog = await screen.findByRole('dialog', { name: 'Filter' })
+    expect(
+      within(dialog).getAllByRole('heading', { name: 'Filter' })
+    ).toHaveLength(1)
     expect(dialog).toHaveAttribute('data-side', 'left')
     expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeDisabled()
-    expect(within(dialog).queryByRole('button', { name: /premium/ })).toBeNull()
+    expect(within(dialog).queryByText('Advanced routing filters')).toBeNull()
+    expect(dialog).not.toHaveAccessibleDescription(/group/i)
     await user.click(
-      within(dialog).getByRole('button', { name: 'Advanced routing filters' })
+      within(dialog).getByRole('button', { name: /^Token-based/ })
     )
-    await user.click(within(dialog).getByRole('button', { name: /premium/ }))
-    expect(props.onGroupChange).toHaveBeenCalledWith('premium')
+    expect(props.onQuotaTypeChange).toHaveBeenCalledWith('token')
     rerender(
       <PricingToolbar
         {...props}
-        groupFilter='premium'
+        quotaTypeFilter='token'
         hasActiveFilters
         activeFilterCount={1}
       />
     )
     expect(
-      within(dialog).getByRole('button', { name: /premium/ })
+      within(dialog).getByRole('button', { name: /^Token-based/ })
     ).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(dialog).getByRole('button', { name: 'Reset' }))
     expect(props.onClearFilters).toHaveBeenCalledOnce()

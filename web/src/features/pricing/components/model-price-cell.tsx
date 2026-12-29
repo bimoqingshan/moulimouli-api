@@ -32,7 +32,11 @@ import {
 } from '../lib/dynamic-price'
 import { isTokenBasedModel } from '../lib/model-helpers'
 import { withBasePricing } from '../lib/plugin-pricing'
-import { formatPrice, formatRequestPrice } from '../lib/price'
+import {
+  formatPrice,
+  formatRequestPrice,
+  getTokenPriceItems,
+} from '../lib/price'
 import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
 import type { PricingModel, TokenUnit } from '../types'
 
@@ -48,6 +52,8 @@ export function ModelPriceCell(props: {
   model: PricingModel
   options?: ModelPriceCellOptions
   showExpression?: boolean
+  compact?: boolean
+  comparison?: 'previous' | 'updated'
 }) {
   const { t, i18n } = useTranslation()
   const model = useMemo(() => withBasePricing(props.model), [props.model])
@@ -122,31 +128,28 @@ export function ModelPriceCell(props: {
     const hasRequestPrice = dynamic.primaryEntries.some(
       (entry) => entry.unit === 'request' || entry.unit === 'image'
     )
-    metrics = dynamic.primaryEntries
-      .slice(0, hasRequestPrice ? 3 : 2)
-      .map((entry) => {
-        const unit = getDynamicPriceUnitLabelKey(entry)
-        const unitLabel = taskUsageUnitLabel(
-          entry,
-          i18n.language,
-          unit ? t(unit) : ''
-        )
-        let suffix = unitLabel ? `/${unitLabel}` : ''
-        if (hasRequestPrice && entry.unit === 'token') {
-          suffix = `/${t('{{unit}} tokens', { unit: tokenUnitLabel })}`
-        }
-        return {
-          label:
-            entry.labelKind === 'schema'
-              ? taskPriceLabel(
-                  entry.description,
-                  entry.shortLabel,
-                  i18n.language
-                )
-              : t(entry.shortLabel),
-          value: `${entry.formattedRange ?? entry.formatted}${suffix}`,
-        }
-      })
+    const entries = props.comparison
+      ? dynamic.entries
+      : dynamic.primaryEntries.slice(0, hasRequestPrice ? 3 : 2)
+    metrics = entries.map((entry) => {
+      const unit = getDynamicPriceUnitLabelKey(entry)
+      const unitLabel = taskUsageUnitLabel(
+        entry,
+        i18n.language,
+        unit ? t(unit) : ''
+      )
+      let suffix = unitLabel ? `/${unitLabel}` : ''
+      if (hasRequestPrice && entry.unit === 'token') {
+        suffix = `/${t('{{unit}} tokens', { unit: tokenUnitLabel })}`
+      }
+      return {
+        label:
+          entry.labelKind === 'schema'
+            ? taskPriceLabel(entry.description, entry.shortLabel, i18n.language)
+            : t(entry.shortLabel),
+        value: `${entry.formattedRange ?? entry.formatted}${suffix}`,
+      }
+    })
     if (metrics.length === 0) {
       return (
         <span className='text-muted-foreground text-sm'>
@@ -193,34 +196,25 @@ export function ModelPriceCell(props: {
       )
     }
     if (tokenBased) {
-      metrics = [
-        {
-          label: t('Input'),
-          value: formatPrice(
-            model,
-            'input',
-            tokenUnit,
-            options.showRechargePrice,
-            options.priceRate,
-            options.usdExchangeRate,
-            options.selectedGroup,
-            false
-          ),
-        },
-        {
-          label: t('Output'),
-          value: formatPrice(
-            model,
-            'output',
-            tokenUnit,
-            options.showRechargePrice,
-            options.priceRate,
-            options.usdExchangeRate,
-            options.selectedGroup,
-            false
-          ),
-        },
-      ]
+      const entries = props.comparison
+        ? getTokenPriceItems(model)
+        : [
+            { shortLabel: 'Input', key: 'input' as const },
+            { shortLabel: 'Output', key: 'output' as const },
+          ]
+      metrics = entries.map(({ key, shortLabel }) => ({
+        label: t(shortLabel),
+        value: formatPrice(
+          model,
+          key,
+          tokenUnit,
+          options.showRechargePrice,
+          options.priceRate,
+          options.usdExchangeRate,
+          options.selectedGroup,
+          false
+        ),
+      }))
     } else {
       metrics = [
         {
@@ -238,24 +232,67 @@ export function ModelPriceCell(props: {
       caption = `${currencyLabel} / ${t('request')}`
     }
   }
+  if (props.comparison) {
+    return (
+      <span className='grid min-w-0 gap-y-1 text-xs wrap-anywhere'>
+        {metrics.map(({ label, value }) => (
+          <span
+            key={label}
+            className='flex flex-wrap items-baseline justify-between gap-x-1.5'
+          >
+            <span className='text-muted-foreground'>{label}</span>
+            {props.comparison === 'previous' ? (
+              <del className='text-muted-foreground font-mono text-sm tabular-nums no-underline'>
+                {value}
+              </del>
+            ) : (
+              <span className='font-mono text-sm font-semibold tabular-nums'>
+                {value}
+              </span>
+            )}
+          </span>
+        ))}
+        <span className='text-muted-foreground mt-0.5'>{caption}</span>
+      </span>
+    )
+  }
+  if (props.compact && metrics.length === 1) {
+    const { label, value } = metrics[0]
+    return (
+      <span className='block min-w-0 space-y-1 whitespace-normal'>
+        <span
+          className='block font-mono text-sm font-semibold tracking-[-0.02em] text-pretty wrap-anywhere tabular-nums'
+          title={value}
+        >
+          {value}
+        </span>
+        <span className='text-muted-foreground block text-xs font-normal text-pretty wrap-anywhere'>
+          {label} · {caption}
+        </span>
+      </span>
+    )
+  }
+
   return (
     <span className='block w-full max-w-full min-w-0 space-y-1.5'>
       <span
-        className={metrics.length > 1 ? 'grid grid-cols-2 gap-x-4' : 'grid'}
+        className={
+          metrics.length > 1 ? 'grid grid-cols-2 gap-x-4 gap-y-2' : 'grid'
+        }
       >
         {metrics.map((metric) => (
           <span
             key={metric.label}
-            className='flex min-w-0 flex-col items-start gap-y-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5'
+            className='row-span-2 grid min-w-0 grid-rows-subgrid items-start gap-y-0.5 sm:row-auto sm:flex sm:flex-wrap sm:items-baseline sm:gap-x-1.5'
           >
             <span
-              className='text-muted-foreground min-w-0 truncate text-xs font-normal'
+              className='text-muted-foreground min-w-0 text-xs font-normal text-pretty wrap-anywhere whitespace-normal'
               title={metric.label}
             >
               {metric.label}
             </span>
             <span
-              className='min-w-0 font-mono text-sm break-words whitespace-normal tabular-nums'
+              className='min-w-0 font-mono text-sm wrap-anywhere whitespace-normal tabular-nums'
               title={metric.value}
             >
               {metric.value}

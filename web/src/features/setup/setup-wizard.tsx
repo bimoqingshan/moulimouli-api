@@ -18,11 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { Check } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { MouliBrandLogo } from '@/components/brand'
 import { ErrorState } from '@/components/error-state'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { LoadingState } from '@/components/loading-state'
@@ -283,120 +285,152 @@ export function SetupWizard() {
   }
 
   return (
-    <div className='bg-muted/40 relative min-h-svh py-10'>
-      <div className='absolute top-4 right-4 sm:top-6 sm:right-6'>
-        <LanguageSwitcher />
-      </div>
-      <div className='container mx-auto flex max-w-5xl flex-col gap-8 px-4 sm:px-6'>
-        <div className='flex flex-col items-center gap-3'>
-          <div className='relative h-12 w-12'>
-            {systemConfigLoading ? (
-              <Skeleton className='absolute inset-0 rounded-full' />
-            ) : (
-              <img
+    <main className='gateway-public bg-background text-foreground min-h-svh px-4 py-4 sm:px-8 sm:py-10'>
+      <div className='mx-auto flex w-full max-w-5xl flex-col gap-4 sm:gap-9'>
+        <header className='flex items-start justify-between gap-4'>
+          <div className='min-w-0'>
+            <div className='flex items-center gap-3'>
+              <MouliBrandLogo
                 src={logo}
                 alt={t('System logo')}
-                className='h-12 w-12 rounded-full object-cover shadow-sm'
+                className='size-8 shrink-0 sm:size-12'
               />
-            )}
+              {systemConfigLoading ? (
+                <Skeleton className='h-8 w-40' />
+              ) : (
+                <h1 className='display-heading text-2xl text-balance wrap-anywhere sm:text-4xl'>
+                  {t('Initialize')} {systemName}
+                  <span aria-hidden='true' className='gateway-stop' />
+                </h1>
+              )}
+            </div>
+            <p className='text-muted-foreground mt-3 text-sm leading-relaxed text-pretty sm:text-base'>
+              {t(
+                'Follow the guided steps to prepare your workspace before the first login.'
+              )}
+            </p>
           </div>
-          {systemConfigLoading ? (
-            <Skeleton className='h-7 w-40' />
-          ) : (
-            <h1 className='text-2xl font-semibold tracking-tight'>
-              {t('Initialize')} {systemName}
-            </h1>
-          )}
-          <p className='text-muted-foreground text-center text-sm sm:text-base'>
-            {t(
-              'Follow the guided steps to prepare your workspace before the first login.'
-            )}
-          </p>
-        </div>
+          <LanguageSwitcher />
+        </header>
 
-        <Card className='shadow-lg'>
-          <CardHeader className='space-y-2'>
-            <CardTitle className='text-xl font-semibold'>
+        <Card
+          data-card-hover='false'
+          className='grid gap-0 rounded-3xl py-0 shadow-xs lg:grid-cols-[18rem_minmax(0,1fr)]'
+        >
+          <div className='bg-muted/30 border-b p-4 sm:p-7 lg:border-e lg:border-b-0'>
+            <h2 className='hidden items-center gap-2.5 text-sm font-semibold sm:flex'>
+              <span aria-hidden='true' className='gateway-mark shrink-0' />
               {t('System setup wizard')}
-            </CardTitle>
-            <CardDescription>
-              {t('Complete these steps to finish the initial installation.')}
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent className='space-y-6'>
-            <ol className='grid gap-3 sm:grid-cols-4'>
+            </h2>
+            <ol
+              aria-label={t('System setup wizard')}
+              className='grid grid-cols-4 sm:mt-5 lg:mt-8 lg:grid-cols-1'
+            >
               {STEPS.map((step, index) => {
                 const isActive = currentStep === index
                 const isCompleted = currentStep > index
                 return (
                   <li
                     key={step.titleKey}
-                    className={cn('rounded-xl border p-3', {
-                      'border-primary ring-primary/20 ring-2': isActive,
-                      'border-primary/40 bg-primary/5':
-                        !isActive && isCompleted,
-                      'border-muted bg-card': !isActive && !isCompleted,
-                    })}
+                    aria-current={isActive ? 'step' : undefined}
+                    className='relative flex min-w-0 items-start justify-center gap-3 last:pb-0 lg:justify-start lg:pb-8'
                   >
-                    <div className='flex items-start gap-3'>
+                    {index < STEPS.length - 1 && (
+                      <span
+                        aria-hidden='true'
+                        className={cn(
+                          'absolute start-[calc(50%+1rem)] top-4 h-px w-[calc(100%-2rem)] lg:start-4 lg:top-8 lg:h-[calc(100%-2rem)] lg:w-px motion-safe:transition-colors',
+                          isCompleted ? 'bg-brand-accent' : 'bg-border'
+                        )}
+                      />
+                    )}
+                    <span
+                      aria-hidden='true'
+                      className={cn(
+                        'relative grid size-8 shrink-0 place-items-center rounded-full border text-sm font-semibold tabular-nums motion-safe:transition-colors',
+                        isActive &&
+                          'border-foreground bg-foreground text-background ring-brand-accent/25 ring-4',
+                        isCompleted &&
+                          'border-brand-accent/30 bg-brand-accent-wash text-brand-accent-ink',
+                        !isActive &&
+                          !isCompleted &&
+                          'border-border bg-card text-muted-foreground'
+                      )}
+                    >
+                      {isCompleted ? <Check className='size-4' /> : index + 1}
+                    </span>
+                    <span className='max-lg:sr-only lg:pt-1.5'>
                       <span
                         className={cn(
-                          'flex size-6 items-center justify-center rounded-md border text-xs font-semibold',
-                          isActive || isCompleted
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-muted-foreground/40 text-muted-foreground'
+                          'block text-sm font-semibold',
+                          !isActive && 'text-muted-foreground'
                         )}
                       >
-                        {index + 1}
+                        {t(step.titleKey)}
                       </span>
-                      <div className='space-y-1'>
-                        <p className='text-sm font-semibold'>
-                          {t(step.titleKey)}
-                        </p>
-                        <p className='text-muted-foreground text-xs'>
-                          {t(step.descriptionKey)}
-                        </p>
-                      </div>
-                    </div>
+                      <span className='text-muted-foreground mt-1 block text-xs leading-5'>
+                        {t(step.descriptionKey)}
+                      </span>
+                    </span>
                   </li>
                 )
               })}
             </ol>
-
-            {isLoading && <LoadingState message={t('Loading setup status…')} />}
-            {!isLoading && isError && (
-              <ErrorState
-                title={t('We could not load the setup status.')}
-                onRetry={() => refetch()}
-              />
-            )}
+          </div>
+          <div className='flex min-w-0 flex-col gap-4 sm:gap-6'>
+            <CardHeader
+              aria-live='polite'
+              aria-atomic='true'
+              className='gap-2 px-4 pt-4 sm:px-8 sm:pt-8'
+            >
+              <CardTitle
+                role='heading'
+                aria-level={2}
+                className='display-heading text-2xl'
+              >
+                {t(STEPS[currentStep].titleKey)}
+              </CardTitle>
+              <CardDescription>
+                {t(STEPS[currentStep].descriptionKey)}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='flex-1 px-4 pb-1 sm:px-8 sm:pb-2'>
+              {isLoading && (
+                <LoadingState message={t('Loading setup status…')} />
+              )}
+              {!isLoading && isError && (
+                <ErrorState
+                  title={t('We could not load the setup status.')}
+                  onRetry={() => refetch()}
+                />
+              )}
+              {!isLoading && !isError && (
+                <Form {...form}>
+                  <form
+                    key={currentStep}
+                    className='motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 space-y-6 motion-safe:duration-200'
+                    onSubmit={(event) => event.preventDefault()}
+                  >
+                    {currentStepComponent}
+                  </form>
+                </Form>
+              )}
+            </CardContent>
             {!isLoading && !isError && (
-              <Form {...form}>
-                <form
-                  className='space-y-6'
-                  onSubmit={(event) => event.preventDefault()}
-                >
-                  {currentStepComponent}
-                </form>
-              </Form>
+              <CardFooter className='bg-card w-full px-4 py-4 sm:px-8 sm:py-5'>
+                <StepNavigation
+                  currentStep={currentStep}
+                  totalSteps={STEPS.length}
+                  onBack={handlePreviousStep}
+                  onNext={handleNextStep}
+                  onSubmit={handleSubmit}
+                  isSubmitting={mutation.isPending}
+                />
+              </CardFooter>
             )}
-          </CardContent>
-
-          {!isLoading && !isError && (
-            <CardFooter className='w-full justify-end border-t'>
-              <StepNavigation
-                currentStep={currentStep}
-                totalSteps={STEPS.length}
-                onBack={handlePreviousStep}
-                onNext={handleNextStep}
-                onSubmit={handleSubmit}
-                isSubmitting={mutation.isPending}
-              />
-            </CardFooter>
-          )}
+          </div>
         </Card>
       </div>
-    </div>
+    </main>
   )
 }

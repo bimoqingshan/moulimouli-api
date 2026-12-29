@@ -313,17 +313,20 @@ export function Wallet(props: WalletProps) {
           {getModuleAccessFromStatus(status, 'pricing').enabled && (
             <Button
               size='sm'
-              className='h-9 gap-1.5 rounded-lg'
+              className='h-10 gap-1.5 rounded-xl px-3'
               variant='ghost'
               render={<Link to='/pricing' />}
             >
               {t('View Pricing')}
-              <ArrowUpRight aria-hidden='true' />
+              <ArrowUpRight
+                aria-hidden='true'
+                className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5 motion-safe:group-hover/button:-translate-y-0.5'
+              />
             </Button>
           )}
           <Button
             size='sm'
-            className='h-9 gap-1.5 rounded-lg'
+            className='h-10 gap-2 rounded-xl px-3 shadow-xs'
             variant='outline'
             aria-haspopup='dialog'
             onClick={() => setBillingDialogOpen(true)}
@@ -334,22 +337,26 @@ export function Wallet(props: WalletProps) {
           <Button
             size='sm'
             variant='outline'
-            className='h-9 gap-1.5 rounded-lg max-md:w-9 max-md:px-0'
+            className='h-10 gap-2 rounded-xl px-3 max-md:w-10 max-md:px-0'
             title={t('Refresh balance')}
             disabled={userLoading}
             onClick={() => void fetchUser()}
           >
             <RefreshCw
               aria-hidden='true'
-              className={userLoading ? 'motion-safe:animate-spin' : undefined}
+              className={
+                userLoading
+                  ? 'motion-safe:animate-spin'
+                  : 'motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover/button:rotate-45'
+              }
             />
             <span className='max-md:sr-only'>{t('Refresh balance')}</span>
           </Button>
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
-          <div className='@container/wallet mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
+          <div className='@container/wallet mx-auto flex w-full max-w-7xl flex-col gap-4 pb-16 sm:gap-5'>
             {credited && (
-              <Alert className='border-primary/30 bg-primary/5'>
+              <Alert className='border-success/25 bg-success/5 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 rounded-2xl p-4'>
                 <AlertDescription className='flex flex-wrap items-center justify-between gap-2'>
                   <strong className='text-foreground'>
                     {t('Funds added')}
@@ -443,7 +450,7 @@ export function Wallet(props: WalletProps) {
                   }
                 />
                 {topupInfo && (
-                  <div className='mt-4'>
+                  <div className='mt-4 empty:hidden'>
                     <PurchasingPower amount={topupAmount} />
                   </div>
                 )}
@@ -495,9 +502,11 @@ export function Wallet(props: WalletProps) {
               ? t('Expired')
               : t('Scan to pay. The QR code is valid for 5 minutes.')
           }
-          contentClassName='sm:max-w-sm'
+          contentClassName='rounded-3xl sm:max-w-sm'
+          titleClassName='console-page-title text-xl'
           footer={
             <Button
+              className='h-auto min-h-11 rounded-xl px-4 py-2 whitespace-normal'
               disabled={checkPayment.isPending}
               onClick={() => checkPayment.mutate(checkout.trade_no)}
             >
@@ -507,7 +516,7 @@ export function Wallet(props: WalletProps) {
         >
           {!qrExpired && (
             <img
-              className='mx-auto size-60 object-contain'
+              className='mx-auto size-60 max-w-full rounded-2xl bg-white object-contain p-2'
               src={checkout.url}
               alt={t('Scan QR code')}
               referrerPolicy='no-referrer'

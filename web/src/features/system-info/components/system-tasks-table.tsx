@@ -87,8 +87,11 @@ export function SystemTasksTable(props: SystemTasksTableProps) {
   const { t, i18n } = useTranslation()
 
   return (
-    <StaticDataTable tableClassName='min-w-[900px]'>
-      <TableHeader>
+    <StaticDataTable
+      className='@container/tasks rounded-xl'
+      tableClassName='@max-5xl/tasks:block'
+    >
+      <TableHeader className='@max-5xl/tasks:sr-only'>
         <TableRow className='bg-muted/40 hover:bg-muted/40'>
           <TableHead className='h-9 w-[260px] px-4 text-xs'>
             {t('Type')}
@@ -108,12 +111,18 @@ export function SystemTasksTable(props: SystemTasksTableProps) {
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody className='@max-5xl/tasks:[&_td]:before:text-muted-foreground @max-5xl/tasks:block @max-5xl/tasks:[&_td]:min-w-0 @max-5xl/tasks:[&_td]:p-0 @max-5xl/tasks:[&_td]:wrap-anywhere @max-5xl/tasks:[&_td]:whitespace-normal @max-5xl/tasks:[&_td]:before:mb-1 @max-5xl/tasks:[&_td]:before:block @max-5xl/tasks:[&_td]:before:text-xs @max-5xl/tasks:[&_td]:before:content-[attr(data-label)] @max-5xl/tasks:[&>tr]:h-auto'>
         {props.tasks.map((task) => {
           const progress = getProgress(task)
           return (
-            <TableRow key={task.task_id} className='hover:bg-muted/30'>
-              <TableCell className='px-4 py-3 align-middle'>
+            <TableRow
+              key={task.task_id}
+              className='@max-5xl/tasks:grid @max-5xl/tasks:grid-cols-2 @max-5xl/tasks:gap-4 @max-5xl/tasks:p-4 @lg/tasks:grid-cols-3'
+            >
+              <TableCell
+                data-label={t('Type')}
+                className='px-4 py-3 align-middle'
+              >
                 <div className='space-y-0.5'>
                   <div className='font-medium'>
                     {t(SYSTEM_TASK_TYPE_LABEL[task.type] ?? task.type)}
@@ -123,7 +132,7 @@ export function SystemTasksTable(props: SystemTasksTableProps) {
                   </div>
                 </div>
               </TableCell>
-              <TableCell className='py-3 align-middle'>
+              <TableCell data-label={t('Status')} className='py-3 align-middle'>
                 <Badge
                   variant={STATUS_VARIANT[task.status]}
                   className={cn('gap-1.5', STATUS_CLASS_NAME[task.status])}
@@ -138,21 +147,31 @@ export function SystemTasksTable(props: SystemTasksTableProps) {
                   {t(task.status)}
                 </Badge>
               </TableCell>
-              <TableCell className='py-3 align-middle'>
+              <TableCell
+                data-label={t('Progress')}
+                className='py-3 align-middle'
+              >
                 <div className='flex items-center gap-2'>
                   <Progress
                     value={progress ?? 0}
-                    className={cn('w-24', PROGRESS_BAR_CLASS_NAME[task.status])}
+                    className={cn(
+                      'min-w-0 w-24',
+                      PROGRESS_BAR_CLASS_NAME[task.status]
+                    )}
                   />
                   <span className='text-muted-foreground w-10 text-right text-xs tabular-nums'>
                     {progress === null ? '-' : `${progress}%`}
                   </span>
                 </div>
               </TableCell>
-              <TableCell className='text-muted-foreground max-w-[280px] truncate py-3 align-middle font-mono text-xs'>
+              <TableCell
+                data-label={t('Executor')}
+                className='text-muted-foreground max-w-[280px] truncate py-3 align-middle font-mono text-xs'
+              >
                 {task.locked_by || '-'}
               </TableCell>
               <TableCell
+                data-label={t('Updated')}
                 className='text-muted-foreground py-3 align-middle text-xs whitespace-nowrap'
                 title={formatTimestampToDate(task.updated_at)}
               >
@@ -163,6 +182,7 @@ export function SystemTasksTable(props: SystemTasksTableProps) {
                 )}
               </TableCell>
               <TableCell
+                data-label={t('Detail')}
                 className='text-destructive max-w-[220px] truncate py-3 pr-4 align-middle text-xs'
                 title={task.error || undefined}
               >

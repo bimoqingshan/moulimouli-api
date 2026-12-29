@@ -158,7 +158,11 @@ describe('AigcProductPage', () => {
     expect(screen.getByText('Canvas')).toBeInTheDocument()
     expect(screen.getByText('Image')).toBeInTheDocument()
     expect(screen.getByText('Video')).toBeInTheDocument()
-    expect(screen.getAllByText('Coming Soon').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Coming Soon')).toBeVisible()
+    expect(screen.queryByText('Workspace Entry & SSO')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'View all products' })
+    ).toHaveAttribute('href', '/products')
     expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute(
       'href',
       '/sign-in?redirect=%2Fproducts%2Faigc'
@@ -170,7 +174,7 @@ describe('AigcProductPage', () => {
 
     renderPage()
 
-    expect((await screen.findAllByText('Available')).length).toBeGreaterThanOrEqual(2)
+    expect(await screen.findByText('Available')).toBeVisible()
     const launchBtn = screen.getByRole('button', {
       name: /Launch MouliMouli AIGC/i,
     })
@@ -187,6 +191,21 @@ describe('AigcProductPage', () => {
       screen.getByText('https://aigc.moulimouli.example')
     ).toBeInTheDocument()
     expect(screen.getByText('Key highlights')).toBeInTheDocument()
+  })
+
+  it('wraps a long workspace entry and keeps the copy action accessible in beta', async () => {
+    const url =
+      'https://aigc.moulimouli.example/workspace/long-workspace-name-for-image-and-video-production'
+    mockAigcConfig(url, 'beta')
+
+    renderPage()
+
+    expect(await screen.findByText('Beta')).toBeVisible()
+    expect(screen.getByText(url)).toHaveClass('wrap-anywhere')
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Launch MouliMouli AIGC' })
+    ).toHaveAttribute('href', url)
   })
 
   it('shows wallet secondary CTA and transfer link for signed-in users', async () => {
@@ -210,7 +229,7 @@ describe('AigcProductPage', () => {
 
     renderPage()
 
-    expect((await screen.findAllByText('Available')).length).toBeGreaterThanOrEqual(2)
+    expect(await screen.findByText('Available')).toBeVisible()
     expect(
       screen.getByRole('link', { name: 'Manage Subscription & Balance' })
     ).toHaveAttribute('href', '/wallet')

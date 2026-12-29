@@ -83,9 +83,9 @@ export function PaymentConfirmDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-md'>
+      <AlertDialogContent className='rounded-3xl motion-reduce:animate-none max-sm:w-[calc(100vw-1.5rem)] sm:max-w-md'>
         <AlertDialogHeader>
-          <AlertDialogTitle className='text-xl font-semibold'>
+          <AlertDialogTitle className='console-page-title text-xl'>
             {t('Confirm Payment')}
           </AlertDialogTitle>
           <AlertDialogDescription>
@@ -93,12 +93,12 @@ export function PaymentConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        <div className='space-y-3 py-3 sm:space-y-4 sm:py-4'>
-          <div className='flex items-center justify-between'>
+        <div className='bg-muted/35 space-y-4 rounded-2xl p-4 wrap-anywhere tabular-nums sm:p-5'>
+          <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
             <span className='text-muted-foreground text-sm'>
               {t('Topup Amount')}
             </span>
-            <span className='text-lg font-semibold'>
+            <span className='console-page-title text-lg'>
               {formatLocalCurrencyAmount(
                 isCNYLocalMethod ? topupAmount : topupAmount * usdExchangeRate,
                 {
@@ -110,15 +110,15 @@ export function PaymentConfirmDialog({
             </span>
           </div>
 
-          <div className='flex items-center justify-between'>
+          <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
             <span className='text-muted-foreground text-sm'>
               {t('You Pay')}
             </span>
             {calculating ? (
               <Skeleton className='h-6 w-24' />
             ) : (
-              <div className='flex items-baseline gap-2'>
-                <span className='text-2xl font-semibold'>
+              <div className='flex min-w-0 flex-wrap items-baseline gap-2'>
+                <span className='console-page-title text-brand-accent-ink text-3xl'>
                   {currencyPrefix}
                   {formatCurrency(paymentAmount)}
                 </span>
@@ -133,10 +133,10 @@ export function PaymentConfirmDialog({
           </div>
 
           {hasDiscount && !calculating && (
-            <div className='bg-muted/50 rounded-lg p-3'>
+            <div className='bg-success/10 rounded-xl p-3'>
               <div className='flex items-center justify-between text-sm'>
                 <span className='text-muted-foreground'>{t('You save')}</span>
-                <span className='font-semibold text-green-600'>
+                <span className='font-semibold text-emerald-800 dark:text-emerald-300'>
                   {currencyPrefix}
                   {formatCurrency(discountAmount)}
                 </span>
@@ -145,11 +145,11 @@ export function PaymentConfirmDialog({
           )}
 
           <div className='border-t pt-4'>
-            <div className='flex items-center justify-between'>
+            <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
               <span className='text-muted-foreground text-sm'>
                 {t('Payment Method')}
               </span>
-              <div className='flex items-center gap-2'>
+              <div className='flex min-w-0 items-center gap-2'>
                 {getPaymentIcon(
                   paymentMethod?.type,
                   'h-4 w-4',
@@ -162,12 +162,17 @@ export function PaymentConfirmDialog({
           </div>
         </div>
 
-        <AlertDialogFooter className='grid grid-cols-2 gap-2 sm:flex'>
+        <AlertDialogFooter className='grid grid-cols-2 gap-2 sm:flex [&>button]:h-auto [&>button]:min-h-11 [&>button]:rounded-xl [&>button]:px-3 [&>button]:py-2 [&>button]:whitespace-normal'>
           <AlertDialogCancel disabled={processing}>
             {t('Cancel')}
           </AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm} disabled={processing}>
-            {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
+            {processing && (
+              <Loader2
+                aria-hidden='true'
+                className='size-4 motion-safe:animate-spin'
+              />
+            )}
             {t('Confirm Payment')}
           </AlertDialogAction>
         </AlertDialogFooter>

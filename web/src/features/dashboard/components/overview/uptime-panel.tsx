@@ -17,11 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Activity, RotateCw } from 'lucide-react'
+import { Activity } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
-import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { getUptimeStatus } from '@/features/dashboard/api'
 import { formatUptimePct } from '@/features/performance-metrics/lib/format'
@@ -57,43 +55,25 @@ export function UptimePanel() {
   }
   return (
     <PanelWrapper
-      title={
-        <span className='flex items-center gap-2'>
-          <IconBadge tone='success' size='sm'>
-            <Activity />
-          </IconBadge>
-          {t('Uptime')}
-        </span>
-      }
+      title={t('Uptime')}
+      icon={Activity}
+      tone='success'
       description={t('Grouped monitor status from Uptime Kuma')}
       loading={isLoading}
       error={isError}
       empty={!groups.length}
       emptyMessage={t('No uptime monitoring configured')}
-      headerActions={
-        <Button
-          variant='outline'
-          size='icon-lg'
-          onClick={() => void refetch()}
-          disabled={isFetching}
-          aria-label={t('Refresh')}
-          title={t('Refresh')}
-        >
-          <RotateCw
-            className={cn(isFetching && 'motion-safe:animate-spin')}
-            aria-hidden='true'
-          />
-        </Button>
-      }
+      refreshing={isFetching}
+      onRefresh={() => void refetch()}
     >
       <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-80'>
         {groups.map((group) => (
           <div key={group.categoryName}>
             <div className='bg-muted/40 text-muted-foreground flex items-center gap-2 px-4 py-2 text-xs sm:px-5'>
-              <h4 className='font-medium wrap-anywhere'>
+              <h3 className='font-medium wrap-anywhere'>
                 {group.categoryName}
-              </h4>
-              <span className='font-mono tabular-nums'>
+              </h3>
+              <span className='bg-card rounded-md border px-1.5 py-0.5 tabular-nums'>
                 {formatNumber(group.monitors?.length ?? 0, locale)}
               </span>
             </div>
@@ -117,7 +97,7 @@ export function UptimePanel() {
                     <div className='flex min-w-0 items-start gap-2.5'>
                       <span
                         className={cn(
-                          'mt-1.5 size-2 shrink-0 rounded-full',
+                          'ring-muted mt-1.5 size-2 shrink-0 rounded-full ring-4',
                           state?.color ?? 'bg-muted-foreground'
                         )}
                         aria-hidden='true'
@@ -128,7 +108,6 @@ export function UptimePanel() {
                         </div>
                         <div className='text-muted-foreground text-xs'>
                           {state?.label ?? t('Unknown')}
-                          {monitor.group && <span> · {monitor.group}</span>}
                         </div>
                       </div>
                     </div>

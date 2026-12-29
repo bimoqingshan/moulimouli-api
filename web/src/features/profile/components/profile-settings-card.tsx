@@ -65,10 +65,12 @@ export function ProfileSettingsCard({
 
   return (
     <TitledCard
-      title={t('Settings')}
-      description={t('Settings & Preferences')}
+      title={<h2>{t('Settings & Preferences')}</h2>}
       icon={<Settings className='h-4 w-4' />}
-      iconTone='info'
+      className='rounded-3xl'
+      iconClassName='bg-brand-accent-wash text-brand-accent-ink rounded-xl'
+      titleClassName='console-page-title text-lg sm:text-xl'
+      contentClassName='p-4 sm:p-6'
       disableHoverEffect
     >
       <NotificationTab

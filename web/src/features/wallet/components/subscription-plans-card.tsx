@@ -272,13 +272,14 @@ export function SubscriptionPlansCard({
             : undefined
         }
         icon={<Layers3 />}
-        iconClassName='bg-brand-accent/10 text-brand-accent-ink'
-        titleClassName='text-base font-semibold sm:text-lg'
+        className='rounded-3xl'
+        iconClassName='rounded-xl bg-violet-500/10 text-violet-700 dark:text-violet-300'
+        titleClassName='console-page-title text-lg sm:text-xl'
         disableHoverEffect
-        contentClassName='@container/plans min-w-0 space-y-4 p-4 sm:p-5'
+        contentClassName='@container/plans min-w-0 space-y-5 p-4 sm:p-6'
       >
         {/* My subscriptions & billing preference */}
-        <div className='bg-muted/40 rounded-xl p-3.5 sm:p-4'>
+        <div className='bg-muted/40 rounded-2xl p-4 sm:p-5'>
           <div className='flex flex-wrap items-center justify-between gap-2.5 sm:gap-3'>
             <div className='flex min-w-0 flex-wrap items-center gap-2'>
               <h4 className='text-sm font-semibold'>{t('My Subscriptions')}</h4>
@@ -384,12 +385,12 @@ export function SubscriptionPlansCard({
                 size='icon'
                 aria-label={t('Refresh subscriptions')}
                 title={t('Refresh subscriptions')}
-                className='size-10'
+                className='size-10 rounded-xl'
                 onClick={handleRefresh}
                 disabled={refreshing}
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+                  className={`h-3.5 w-3.5 ${refreshing ? 'motion-safe:animate-spin' : 'motion-safe:transition-transform motion-safe:group-hover/button:rotate-45'}`}
                 />
               </Button>
             </div>
@@ -556,9 +557,6 @@ export function SubscriptionPlansCard({
                   ? `${t('Total Quota')}: ${formatQuota(totalAmount)}`
                   : `${t('Total Quota')}: ${t('Unlimited')}`,
                 limit > 0 ? `${t('Purchase Limit')}: ${limit}` : null,
-                plan.upgrade_group
-                  ? `${t('Upgrade Group')}: ${plan.upgrade_group}`
-                  : null,
               ].filter(Boolean) as string[]
 
               return (
@@ -567,7 +565,7 @@ export function SubscriptionPlansCard({
                   role='article'
                   aria-label={plan.title || t('Subscription Plans')}
                   data-card-hover='false'
-                  className='@container/plan min-w-0 rounded-xl p-0'
+                  className='focus-within:border-brand-accent/60 hover:border-brand-accent/40 @container/plan min-w-0 rounded-2xl bg-linear-to-b from-violet-500/5 to-transparent p-0 hover:shadow-sm motion-safe:transition-[border-color,box-shadow] motion-reduce:transition-none'
                 >
                   <CardContent className='flex h-full min-w-0 flex-col gap-4 p-4 @min-[37rem]/plan:grid @min-[37rem]/plan:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto] @min-[37rem]/plan:items-center @min-[37rem]/plan:p-5'>
                     <div className='min-w-0'>
@@ -579,7 +577,7 @@ export function SubscriptionPlansCard({
                           {plan.subtitle}
                         </p>
                       )}
-                      <div className='mt-3 text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums'>
+                      <div className='console-page-title mt-3 text-3xl wrap-anywhere tabular-nums'>
                         ${price}
                       </div>
                     </div>
@@ -601,7 +599,7 @@ export function SubscriptionPlansCard({
                       <div className='space-y-1.5 @min-[37rem]/plan:max-w-40'>
                         <Button
                           variant='outline'
-                          className='min-h-10 w-full whitespace-normal'
+                          className='h-auto min-h-11 w-full rounded-xl py-2 whitespace-normal'
                           disabled
                         >
                           {t('Limit Reached')}
@@ -612,7 +610,7 @@ export function SubscriptionPlansCard({
                       </div>
                     ) : (
                       <Button
-                        className='h-auto min-h-10 w-full gap-2 px-4 py-2 whitespace-normal @min-[37rem]/plan:max-w-40'
+                        className='h-auto min-h-11 w-full gap-2 rounded-xl px-4 py-2 whitespace-normal @min-[37rem]/plan:max-w-40'
                         aria-haspopup='dialog'
                         onClick={() => {
                           setSelectedPlan(p)
@@ -620,7 +618,10 @@ export function SubscriptionPlansCard({
                         }}
                       >
                         {t('Subscribe Now')}
-                        <ArrowRight aria-hidden='true' />
+                        <ArrowRight
+                          aria-hidden='true'
+                          className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5'
+                        />
                       </Button>
                     )}
                   </CardContent>

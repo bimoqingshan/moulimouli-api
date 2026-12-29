@@ -42,12 +42,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { register, wechatLoginByCode } from '@/features/auth/api'
-import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { registerFormSchema } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useBotProtection } from '@/features/auth/hooks/use-bot-protection'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
+import { useLoginConsent } from '@/features/auth/hooks/use-login-consent'
 import {
   getAffiliateCode,
   saveAffiliateCode,
@@ -59,12 +59,14 @@ import { createServerError } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 type SignUpFormProps = React.HTMLAttributes<HTMLFormElement> & {
+  redirectTo?: string
   onSuccess?: () => void
   onSwitchToSignIn?: () => void
 }
 
 export function SignUpForm({
   className,
+  redirectTo,
   onSuccess,
   onSwitchToSignIn,
   ...props
@@ -72,7 +74,6 @@ export function SignUpForm({
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
-  const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
@@ -105,9 +106,7 @@ export function SignUpForm({
 
   const emailValue = form.watch('email')
   const emailVerificationRequired = !!status?.email_verification
-  const hasUserAgreement = Boolean(status?.user_agreement_enabled)
-  const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
-  const requiresLegalConsent = hasUserAgreement || hasPrivacyPolicy
+  const consent = useLoginConsent(status)
   const oauthRegisterEnabled =
     status?.oauth_register_enabled ??
     status?.data?.oauth_register_enabled ??
@@ -129,14 +128,6 @@ export function SignUpForm({
   }, [status])
 
   useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(false)
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
-
-  useEffect(() => {
     const aff = new URLSearchParams(window.location.search).get('aff')?.trim()
     if (aff) {
       saveAffiliateCode(aff)
@@ -144,7 +135,7 @@ export function SignUpForm({
   }, [])
 
   async function onSubmit(data: z.infer<typeof registerFormSchema>) {
-    if (requiresLegalConsent && !agreedToLegal) {
+    if (consent.needsConsent) {
       toast.error(legalConsentErrorMessage)
       return
     }
@@ -199,15 +190,6 @@ export function SignUpForm({
     await sendCode(emailValue || '')
   }
 
-  const handleOpenWeChatDialog = () => {
-    if (requiresLegalConsent && !agreedToLegal) {
-      toast.error(legalConsentErrorMessage)
-      return
-    }
-
-    setIsWeChatDialogOpen(true)
-  }
-
   const handleWeChatDialogChange = (open: boolean) => {
     setIsWeChatDialogOpen(open)
     if (!open) {
@@ -227,7 +209,7 @@ export function SignUpForm({
       const res = await wechatLoginByCode(wechatCode)
       if (res?.success) {
         handleWeChatDialogChange(false)
-        if (await handleLoginResult(res.data)) {
+        if (await handleLoginResult(res.data, redirectTo)) {
           toast.success(t('Signed in via WeChat'))
         }
         onSuccess?.()
@@ -256,7 +238,7 @@ export function SignUpForm({
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-4', className)}
+        className={cn('grid grid-cols-1 gap-4', className)}
         {...props}
       >
         {/* Username Field */}
@@ -291,18 +273,23 @@ export function SignUpForm({
           render={({ field }) => (
             <FormItem>
               <FormLabel>{t('Password')}</FormLabel>
-              <FormControl describedBy='sign-up-password-strength'>
+              <FormControl
+                describedBy={
+                  passwordValue ? 'sign-up-password-strength' : undefined
+                }
+              >
                 <PasswordInput
                   placeholder={t('Enter password (8–128 characters)')}
                   autoComplete='new-password'
                   enterKeyHint='next'
                   required
-                  className='[&_input]:h-10 [&_input]:rounded-xl'
+                  className='[&_input]:h-10 [&_input]:rounded-xl [&_input]:pe-10'
                   {...field}
                 />
               </FormControl>
               <PasswordStrength
                 id='sign-up-password-strength'
+                quietWhenEmpty
                 value={passwordValue}
               />
               <FormMessage />
@@ -323,7 +310,7 @@ export function SignUpForm({
                   autoComplete='new-password'
                   enterKeyHint='done'
                   required
-                  className='[&_input]:h-10 [&_input]:rounded-xl'
+                  className='[&_input]:h-10 [&_input]:rounded-xl [&_input]:pe-10'
                   {...field}
                 />
               </FormControl>
@@ -368,9 +355,12 @@ export function SignUpForm({
             />
 
             {/* Verification Code Field */}
-            <div className='flex items-end gap-2'>
-              <div className='flex-1'>
+            <div className='flex flex-col gap-2 sm:flex-row'>
+              <div className='min-w-0 flex-1'>
                 <Input
+                  aria-label={t('Verification code')}
+                  autoComplete='one-time-code'
+                  className='h-10 rounded-xl'
                   placeholder={t('Verification code')}
                   value={verificationCode}
                   onChange={(e) => setVerificationCode(e.target.value)}
@@ -379,6 +369,7 @@ export function SignUpForm({
               <Button
                 variant='outline'
                 type='button'
+                className='min-h-10 rounded-xl'
                 disabled={
                   isLoading ||
                   isSendingCode ||
@@ -396,20 +387,13 @@ export function SignUpForm({
 
         {bot.widget}
 
-        <LegalConsent
-          status={status}
-          checked={agreedToLegal}
-          onCheckedChange={setAgreedToLegal}
-          className='mt-1'
-        />
+        {consent.field}
 
         {/* Submit Button */}
         <Button
           type='submit'
-          className='mt-1 h-10 w-full justify-center gap-2 rounded-full font-medium'
-          disabled={
-            isLoading || (requiresLegalConsent && !agreedToLegal) || !bot.ready
-          }
+          className='gateway-action mt-1 h-auto min-h-11 w-full gap-2 rounded-xl py-2 font-semibold whitespace-normal'
+          disabled={isLoading || consent.needsConsent || !bot.ready}
         >
           {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
           {t('Create account')}
@@ -417,14 +401,18 @@ export function SignUpForm({
 
         {oauthRegisterEnabled && (
           <OAuthProviders
+            redirectTo={redirectTo}
             status={status}
-            disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
-            onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
+            disabled={isLoading}
+            onRequestLogin={consent.runWithConsent}
+            onWeChatLogin={() => setIsWeChatDialogOpen(true)}
             isWeChatLoading={isWeChatSubmitting}
             className='pt-2'
           />
         )}
       </form>
+
+      {consent.dialog}
 
       {hasWeChatLogin && (
         <Dialog
@@ -451,11 +439,7 @@ export function SignUpForm({
               <Button
                 type='button'
                 onClick={handleWeChatLogin}
-                disabled={
-                  isWeChatSubmitting ||
-                  !wechatCode.trim() ||
-                  (requiresLegalConsent && !agreedToLegal)
-                }
+                disabled={isWeChatSubmitting || !wechatCode.trim()}
                 className='gap-2'
               >
                 {isWeChatSubmitting ? (

@@ -1,0 +1,186 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+@layer components {
+  .console-workspace {
+    --table-header: color-mix(in srgb, var(--foreground) 4.5%, var(--card));
+    --table-header-hover: color-mix(in srgb, var(--foreground) 8%, var(--card));
+    --table-row-hover: color-mix(in srgb, var(--brand-accent) 5%, var(--card));
+    --table-row-selected: color-mix(
+      in srgb,
+      var(--brand-accent) 12%,
+      var(--card)
+    );
+  }
+
+  .console-navigation [data-sidebar='menu-button'] {
+    position: relative;
+    font-weight: 500;
+  }
+
+  .console-navigation
+    [data-sidebar='menu-button'][data-active]:not(
+      [data-active='false']
+    )::before {
+    position: absolute;
+    inset-inline-start: 0;
+    width: 3px;
+    height: 42%;
+    background-color: var(--brand-accent);
+    border-radius: 3px;
+    content: '';
+  }
+
+  .console-workspace [data-slot='table-header'] {
+    box-shadow: 0 1px 0 var(--border);
+  }
+
+  /* Center wide, empty tables within the visible viewport, including while scrolling. */
+  .console-workspace [data-slot='table-container']:has([data-slot='empty']) {
+    container-type: inline-size;
+  }
+
+  .console-workspace
+    [data-slot='table-body']
+    [data-slot='table-row']:focus-within {
+    outline: 2px solid color-mix(in srgb, var(--ring) 50%, transparent);
+    outline-offset: -2px;
+  }
+}
+
+@layer utilities {
+  .console-workspace:has([data-slot='page-footer']:not(:empty))
+    ~ .mouli-companion {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Leave the floating assistant reachable beside long selection toolbars. */
+  .console-workspace:has(~ .mouli-companion)
+    [data-slot='data-table-bulk-actions'][data-placement='floating'] {
+    max-width: calc(100vw - 9.5rem);
+  }
+
+  .console-navigation [data-sidebar='menu-button'] > svg:first-child {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  .console-navigation
+    [data-sidebar='menu-sub-button'][data-active]:not([data-active='false']) {
+    font-weight: 600;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .console-workspace
+      :is(
+        [data-slot='sidebar-gap'],
+        [data-slot='sidebar-container'],
+        [data-slot='table-row']
+      ),
+    .console-navigation
+      :is(
+        [data-sidebar='menu-button'],
+        [data-sidebar='group-label'],
+        [data-slot='collapsible-content']
+      ) {
+      transition: none;
+      animation: none;
+    }
+  }
+}
+
+@layer components {
+  .site-nav {
+    padding: 0.1875rem;
+    border: 1px solid color-mix(in srgb, var(--border) 52%, transparent);
+    border-radius: var(--radius-xl);
+    background: color-mix(in srgb, var(--foreground) 3.5%, transparent);
+  }
+
+  .site-nav-item {
+    display: inline-flex;
+    position: relative;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    min-width: 0;
+    padding: 0.4375rem clamp(0.625rem, 0.8vw, 0.9375rem);
+    border-radius: calc(var(--radius-xl) - 0.25rem);
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    font-weight: 550;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    outline-offset: -2px;
+    transition:
+      background-color 160ms,
+      color 160ms,
+      box-shadow 160ms;
+  }
+
+  .site-nav-item:hover {
+    color: var(--foreground);
+    background-color: color-mix(in srgb, var(--card) 60%, transparent);
+  }
+
+  .site-nav-item:is([aria-current], [data-popup-open]) {
+    color: var(--brand-accent-ink);
+    background-color: var(--card);
+    box-shadow:
+      0 1px 4px rgb(0 0 0 / 9%),
+      inset 0 0 0 1px var(--border);
+  }
+
+  .site-nav-item[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .header-tools {
+    color: var(--foreground);
+  }
+
+  .console-navigation
+    [data-sidebar='menu-button'][data-active]:not([data-active='false']) {
+    font-weight: 630;
+  }
+
+  .console-navigation [data-sidebar='menu-button'] > svg:first-child {
+    stroke-width: 1.8;
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (hover: hover) {
+    .console-navigation [data-sidebar='menu-button'] > svg:first-child,
+    .header-tools button > svg:only-child {
+      transition:
+        scale 180ms,
+        color 180ms;
+    }
+    .console-navigation [data-sidebar='menu-button']:hover > svg:first-child,
+    .header-tools button:hover > svg:only-child {
+      scale: 1.075;
+      color: var(--brand-accent-ink);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .site-nav-item {
+      transition: none;
+    }
+  }
+}

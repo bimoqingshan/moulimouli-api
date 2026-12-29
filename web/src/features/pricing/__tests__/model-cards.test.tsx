@@ -148,6 +148,11 @@ describe('model cards', () => {
       <ModelCard model={pricingModel({ model_name: name })} onClick={onClick} />
     )
     expect(screen.getByRole('heading', { name })).toHaveAttribute('title', name)
+    expect(screen.getByRole('heading', { name })).toHaveClass('wrap-anywhere')
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute(
+      'aria-haspopup',
+      'dialog'
+    )
     await user.click(screen.getByRole('button', { name: 'Copy model name' }))
     expect(await navigator.clipboard.readText()).toBe(name)
     expect(onClick).not.toHaveBeenCalled()
@@ -255,7 +260,7 @@ describe('model cards', () => {
     expect(within(idle).getByText('—t/s')).toBeVisible()
   })
 
-  it('keeps group, endpoint and tag overflow counts with their own metadata', () => {
+  it('keeps endpoint and tag overflow counts without exposing model groups', () => {
     const groups = ['default-with-a-long-group-name', 'premium', 'internal']
     const endpoints = ['openai-response', 'openai', 'claude', 'gemini', 'jina']
     const tags = [
@@ -277,17 +282,14 @@ describe('model cards', () => {
       />
     )
 
-    const groupField = screen.getByText('Groups').parentElement
+    expect(screen.queryByText('Groups')).toBeNull()
+    expect(screen.queryByText(groups[0])).toBeNull()
+    expect(screen.queryByTitle(groups.join(', '))).toBeNull()
     const endpointField = screen.getByText('Endpoints').parentElement
-    if (!groupField || !endpointField) {
-      throw new Error('Expected labeled group and endpoint fields')
+    if (!endpointField) {
+      throw new Error('Expected a labeled endpoint field')
     }
     const tagField = screen.getByRole('group', { name: 'Tags' })
-    expect(within(groupField).getByText(groups[0])).toBeVisible()
-    expect(within(groupField).getByText('+2')).toHaveAttribute(
-      'title',
-      groups.slice(1).join(', ')
-    )
     expect(
       within(endpointField).getByText('openai-response, openai')
     ).toHaveAttribute('title', endpoints.join(', '))

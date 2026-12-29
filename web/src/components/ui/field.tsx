@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { cva, type VariantProps } from 'class-variance-authority'
+import { CircleAlert } from 'lucide-react'
 import { useMemo } from 'react'
 
 import { Label } from '@/components/ui/label'
@@ -232,9 +233,13 @@ function FieldError({
     <div
       role='alert'
       data-slot='field-error'
-      className={cn('text-destructive text-sm font-normal', className)}
+      className={cn(
+        'text-destructive flex min-w-0 items-start gap-1.5 text-[0.8125rem] leading-5 wrap-anywhere motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150',
+        className
+      )}
       {...props}
     >
+      <CircleAlert aria-hidden className='mt-0.5 size-4 shrink-0' />
       {content}
     </div>
   )

@@ -94,6 +94,18 @@ function rowValue(label: string): string | null {
   return screen.getByText(label).nextElementSibling?.textContent ?? null
 }
 
+test('keeps the total charge visible without a group or a user-specific ratio in personal logs', () => {
+  const client = renderDetails({
+    model_price: 0.01,
+    group_ratio: 1.5,
+    user_group_ratio: 1.2,
+  })
+  expect(screen.getByText('Total Cost')).toBeVisible()
+  expect(screen.queryByText('Group')).toBeNull()
+  expect(screen.queryByText('User Exclusive Ratio')).toBeNull()
+  client.clear()
+})
+
 test('shows the recorded request and response models in log details', () => {
   const queryClient = renderDetails({
     response_model: {

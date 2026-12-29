@@ -17,10 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  DEFAULT_PUBLIC_PRODUCTS_CONFIG,
+  PUBLIC_PRODUCTS_QUERY_KEY,
+  type PublicProductsConfig,
+} from '@/features/products/api'
 import { api } from '@/lib/api'
 
 import { ProductsNavDropdown } from '../products-nav-dropdown'
@@ -38,13 +43,17 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 
-function renderDropdown() {
+function renderDropdown(
+  pathname = '/products/desktop',
+  config?: PublicProductsConfig
+) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  if (config) qc.setQueryData(PUBLIC_PRODUCTS_QUERY_KEY, config)
   return render(
     <QueryClientProvider client={qc}>
-      <ProductsNavDropdown pathname='/products/desktop' />
+      <ProductsNavDropdown pathname={pathname} />
     </QueryClientProvider>
   )
 }
@@ -59,6 +68,61 @@ afterEach(() => {
 })
 
 describe('ProductsNavDropdown', () => {
+  it('marks only the current product when the menu opens on a detail page', async () => {
+    const user = userEvent.setup()
+    renderDropdown('/products/aigc', DEFAULT_PUBLIC_PRODUCTS_CONFIG)
+
+    await user.click(screen.getByRole('button', { name: 'Products' }))
+    expect(
+      screen.getByRole('menuitem', { current: 'page' })
+    ).toHaveAccessibleName(/MouliMouli AIGC/)
+  })
+
+  it('moves focus into the menu on ArrowDown and back to Products on Escape', async () => {
+    const user = userEvent.setup()
+    renderDropdown('/products/desktop', DEFAULT_PUBLIC_PRODUCTS_CONFIG)
+    const trigger = screen.getByRole('button', { name: 'Products' })
+
+    await user.tab()
+    expect(trigger).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    const firstItem = await screen.findByRole('menuitem', {
+      name: /MouliMouli Agent/,
+    })
+    await waitFor(() => expect(firstItem).toHaveFocus())
+    expect(firstItem).toHaveClass('focus-visible:inset-ring-2')
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('wraps long product names and badges and limits descriptions to two lines', async () => {
+    const name = 'MouliMouliEnterpriseWorkspaceForDistributedTeams'
+    const badge = 'CrossPlatformEnterpriseEdition'
+    const description =
+      'A collaborative desktop workspace for managing assistants, projects, and shared knowledge across multiple teams and devices.'
+    const user = userEvent.setup()
+    renderDropdown('/products/desktop', {
+      ...DEFAULT_PUBLIC_PRODUCTS_CONFIG,
+      products: [
+        {
+          ...DEFAULT_PUBLIC_PRODUCTS_CONFIG.products[0],
+          name,
+          badge,
+          description,
+        },
+      ],
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Products' }))
+    expect(screen.getByText(name)).toHaveClass('wrap-anywhere')
+    expect(screen.getByText(badge)).toHaveClass('wrap-anywhere')
+    expect(screen.getByText(description)).toHaveClass('line-clamp-2')
+  })
+
   it('renders enabled products from /api/v1/products and hides disabled ones', async () => {
     vi.spyOn(api, 'get').mockResolvedValueOnce({
       data: {
@@ -97,7 +161,12 @@ describe('ProductsNavDropdown', () => {
             releaseNotesUrl: '',
             tagline: '',
             taglineZh: '',
-            downloads: { macArm64: '', macX64: '', winX64: '', linuxAppImage: '' },
+            downloads: {
+              macArm64: '',
+              macX64: '',
+              winX64: '',
+              linuxAppImage: '',
+            },
             highlights: [],
             highlightsZh: [],
           },
@@ -171,7 +240,12 @@ describe('ProductsNavDropdown', () => {
             releaseNotesUrl: '',
             tagline: '',
             taglineZh: '',
-            downloads: { macArm64: '', macX64: '', winX64: '', linuxAppImage: '' },
+            downloads: {
+              macArm64: '',
+              macX64: '',
+              winX64: '',
+              linuxAppImage: '',
+            },
             highlights: [],
             highlightsZh: [],
           },

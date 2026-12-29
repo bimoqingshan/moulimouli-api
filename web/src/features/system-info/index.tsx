@@ -32,7 +32,10 @@ export function SystemInfo() {
       <SectionPageLayout.Title>
         <span className='inline-flex min-w-0 items-center gap-2'>
           <span className='truncate'>{t('System Info')}</span>
-          <Badge variant='outline' className='shrink-0'>
+          <Badge
+            variant='outline'
+            className='border-brand-accent/25 bg-brand-accent-wash text-brand-accent-ink shrink-0'
+          >
             Root
           </Badge>
         </span>

@@ -5105,7 +5105,9 @@ export function ChannelMutateDrawer({
                       <div className='space-y-0.5'>
                         <FormLabel>{t('Auto-sync prices')}</FormLabel>
                         <FormDescription>
-                          {t('Include in scheduled selling-price sync')}
+                          {t(
+                            'Price sync adds new models once priced and removes models dropped upstream. Cost probes leave the list unchanged.'
+                          )}
                         </FormDescription>
                       </div>
                       <FormControl>

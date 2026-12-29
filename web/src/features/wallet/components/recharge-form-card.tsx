@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   Check,
   ChevronRight,
+  CreditCard,
+  Ticket,
   Gift,
   ExternalLink,
   Loader2,
@@ -220,10 +222,16 @@ export function RechargeFormCard({
           : undefined
       }
       icon={<WalletCards />}
-      iconClassName='bg-brand-accent/10 text-brand-accent-ink'
-      titleClassName='text-base font-semibold sm:text-lg'
+      className='rounded-3xl'
+      iconClassName='rounded-xl bg-brand-accent-wash text-brand-accent-ink'
+      titleClassName='console-page-title text-lg sm:text-xl'
       disableHoverEffect
-      contentClassName='@container/topup min-w-0 space-y-5 p-4 sm:p-5'
+      contentClassName={cn(
+        '@container/topup min-w-0 p-4 sm:p-6',
+        !hasAnyTopup && !redemptionEnabled
+          ? 'grid gap-3 @min-[44rem]/wallet:grid-cols-2'
+          : 'space-y-5'
+      )}
     >
       {/* Online Topup Section */}
       {hasAnyTopup ? (
@@ -238,7 +246,7 @@ export function RechargeFormCard({
                   <div
                     role='group'
                     aria-labelledby='preset-label'
-                    className='grid grid-cols-2 gap-2 @min-[25rem]/topup:grid-cols-3 @min-[39rem]/topup:grid-cols-4'
+                    className='grid grid-cols-2 gap-2.5 @min-[25rem]/topup:grid-cols-3 @min-[39rem]/topup:grid-cols-4'
                   >
                     {presetAmounts.map((preset) => {
                       const presetId = `${amountId}-${preset.value}`
@@ -266,9 +274,9 @@ export function RechargeFormCard({
                           disabled={!!paymentLoading || preset.value < minTopup}
                           variant='outline'
                           className={cn(
-                            'flex h-auto min-h-20 min-w-0 flex-col items-start justify-start gap-1.5 rounded-xl px-3 py-3 text-left wrap-anywhere whitespace-normal',
+                            'flex h-auto min-h-22 min-w-0 flex-col items-start justify-start gap-1.5 rounded-2xl px-3.5 py-3 text-left wrap-anywhere whitespace-normal motion-safe:hover:-translate-y-0.5',
                             selectedPreset === preset.value
-                              ? 'border-brand-accent bg-brand-accent/5 ring-brand-accent/15 hover:bg-brand-accent/10 dark:border-brand-accent dark:bg-brand-accent/10 dark:hover:bg-brand-accent/15 ring-2'
+                              ? 'border-brand-accent bg-brand-accent-wash/70 ring-brand-accent/15 hover:bg-brand-accent-wash dark:hover:bg-brand-accent-wash ring-2'
                               : 'border-border hover:border-brand-accent/60'
                           )}
                           onClick={() => onSelectPreset(preset)}
@@ -276,7 +284,7 @@ export function RechargeFormCard({
                           <span className='flex w-full flex-wrap items-center justify-between gap-1'>
                             <span
                               id={`${presetId}-value`}
-                              className='text-base font-semibold tracking-tight tabular-nums sm:text-lg'
+                              className='console-page-title text-lg tabular-nums sm:text-xl'
                             >
                               {currencyPrefix}
                               {formatNumber(displayValue)}
@@ -284,7 +292,7 @@ export function RechargeFormCard({
                             {selectedPreset === preset.value && (
                               <Check
                                 aria-hidden='true'
-                                className='text-brand-accent-ink size-4'
+                                className='bg-brand-accent-ink text-background motion-safe:animate-in motion-safe:zoom-in-75 size-4.5 rounded-full p-0.5'
                               />
                             )}
                             {hasDiscount && (
@@ -355,7 +363,7 @@ export function RechargeFormCard({
                         amount: `${currencyPrefix}${minTopup}`,
                       })}
                       className={cn(
-                        'h-11 text-base tabular-nums md:text-base',
+                        'h-12 rounded-xl text-base tabular-nums md:text-base',
                         isCNY && 'pl-7'
                       )}
                     />
@@ -364,7 +372,7 @@ export function RechargeFormCard({
                     aria-live='polite'
                     aria-atomic='true'
                     aria-busy={calculating}
-                    className='bg-muted/60 flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-xl px-3 py-1.5'
+                    className='bg-brand-accent-wash/60 flex min-h-12 min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-xl px-3 py-1.5'
                   >
                     <span className='text-muted-foreground text-xs'>
                       {t('Amount to pay:')}
@@ -372,7 +380,7 @@ export function RechargeFormCard({
                     {calculating ? (
                       <Skeleton className='h-5 w-16' />
                     ) : (
-                      <span className='text-lg font-semibold wrap-anywhere tabular-nums'>
+                      <span className='text-brand-accent-ink console-page-title text-xl wrap-anywhere tabular-nums'>
                         {paymentAmount > 0
                           ? `${currencyPrefix}${formatCurrency(paymentAmount)}`
                           : '—'}
@@ -437,10 +445,13 @@ export function RechargeFormCard({
                               : method.name
                           }
                           aria-haspopup='dialog'
-                          className='hover:border-brand-accent/60 h-auto min-h-12 min-w-0 justify-start gap-2 rounded-xl px-3 py-2 text-left whitespace-normal'
+                          className='hover:border-brand-accent/60 hover:bg-brand-accent-wash/40 h-auto min-h-13 min-w-0 justify-start gap-2 rounded-xl px-3.5 py-2 text-left whitespace-normal hover:shadow-xs'
                         >
                           {paymentLoading === method.type ? (
-                            <Loader2 className='h-4 w-4 animate-spin' />
+                            <Loader2
+                              aria-hidden='true'
+                              className='size-4 motion-safe:animate-spin'
+                            />
                           ) : (
                             getPaymentIcon(
                               method.type,
@@ -462,7 +473,7 @@ export function RechargeFormCard({
                           {!disabled && (
                             <ChevronRight
                               aria-hidden='true'
-                              className='text-muted-foreground ms-auto size-3.5'
+                              className='text-muted-foreground group-hover/button:text-brand-accent-ink ms-auto size-3.5 motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5'
                             />
                           )}
                         </Button>
@@ -525,7 +536,10 @@ export function RechargeFormCard({
                         let methodIcon = getPaymentIcon('waffo')
                         if (paymentLoading === loadingKey) {
                           methodIcon = (
-                            <Loader2 className='h-4 w-4 animate-spin' />
+                            <Loader2
+                              aria-hidden='true'
+                              className='size-4 motion-safe:animate-spin'
+                            />
                           )
                         } else if (method.icon) {
                           methodIcon = (
@@ -550,7 +564,7 @@ export function RechargeFormCard({
                                 : method.name
                             }
                             aria-haspopup='dialog'
-                            className='hover:border-brand-accent/60 h-auto min-h-12 min-w-0 justify-start gap-2 rounded-xl px-3 py-2 text-left whitespace-normal'
+                            className='hover:border-brand-accent/60 hover:bg-brand-accent-wash/40 h-auto min-h-13 min-w-0 justify-start gap-2 rounded-xl px-3.5 py-2 text-left whitespace-normal hover:shadow-xs'
                           >
                             {methodIcon}
                             <span className='flex min-w-0 flex-col items-start gap-0.5'>
@@ -566,7 +580,7 @@ export function RechargeFormCard({
                             {!belowMin && (
                               <ChevronRight
                                 aria-hidden='true'
-                                className='text-muted-foreground ms-auto size-3.5'
+                                className='text-muted-foreground group-hover/button:text-brand-accent-ink ms-auto size-3.5 motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5'
                               />
                             )}
                           </Button>
@@ -590,8 +604,9 @@ export function RechargeFormCard({
           )}
         </div>
       ) : (
-        <Alert>
-          <AlertDescription>
+        <Alert className='bg-muted/35 rounded-2xl border-transparent p-4'>
+          <CreditCard aria-hidden='true' className='size-4.5' />
+          <AlertDescription className='leading-6 text-pretty'>
             {t(
               'Online topup is not enabled. Please use redemption code or contact administrator.'
             )}
@@ -619,7 +634,7 @@ export function RechargeFormCard({
       {redemptionEnabled ? (
         <div className='space-y-2.5 border-t pt-4 sm:space-y-3 sm:pt-6'>
           <div className='flex items-center gap-2'>
-            <IconBadge tone='neutral' size='sm'>
+            <IconBadge tone='success' size='sm'>
               <Gift />
             </IconBadge>
             <Label
@@ -635,14 +650,19 @@ export function RechargeFormCard({
               value={redemptionCode}
               onChange={(e) => onRedemptionCodeChange(e.target.value)}
               placeholder={t('Enter your redemption code')}
-              className='h-11 min-w-0'
+              className='h-11 min-w-0 rounded-xl'
             />
             <Button
               onClick={onRedeem}
               disabled={redeeming || !redemptionCode.trim()}
-              className='h-11 px-5'
+              className='h-auto min-h-11 rounded-xl px-5 py-2 whitespace-normal'
             >
-              {redeeming && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
+              {redeeming && (
+                <Loader2
+                  aria-hidden='true'
+                  className='size-4 motion-safe:animate-spin'
+                />
+              )}
               {t('Redeem')}
             </Button>
           </div>
@@ -662,8 +682,9 @@ export function RechargeFormCard({
           )}
         </div>
       ) : (
-        <Alert className='border-t'>
-          <AlertDescription>
+        <Alert className='bg-muted/35 rounded-2xl border-transparent p-4'>
+          <Ticket aria-hidden='true' className='size-4.5' />
+          <AlertDescription className='leading-6 text-pretty'>
             {t(
               'Redemption codes are disabled until the administrator confirms compliance terms.'
             )}

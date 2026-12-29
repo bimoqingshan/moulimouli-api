@@ -20,6 +20,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
@@ -46,6 +47,7 @@ import {
 } from '@/features/system-settings/models/pricing-issues'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
+import { Route as LegacyRoutingRoute } from '@/routes/_authenticated/smart-routing'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { useSidebarConfig } from '../use-sidebar-config'
@@ -95,21 +97,48 @@ function sidebarFor(admin?: object, user?: object, canConfigure = true) {
 }
 
 describe('routing menu', () => {
-  it('places Smart Routing immediately after API Keys', () => {
+  it('redirects old routing bookmarks to API Keys without carrying the routing parameters', async () => {
+    const root = createRootRoute()
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ['/smart-routing?keyId=22&model=example'],
+      }),
+      routeTree: root.addChildren([
+        createRoute({
+          getParentRoute: () => root,
+          path: '/smart-routing',
+          beforeLoad: LegacyRoutingRoute.options.beforeLoad as () => void,
+        }),
+        createRoute({
+          getParentRoute: () => root,
+          path: '/keys',
+          component: () => <h1>API Keys</h1>,
+        }),
+      ]),
+    })
+    render(<RouterProvider router={router} />)
+    expect(
+      await screen.findByRole('heading', { name: 'API Keys' })
+    ).toBeVisible()
+    expect(router.state.location.href).toBe('/keys')
+  })
+
+  it('keeps API Keys without a separate routing editor', () => {
     const { result } = sidebarFor(undefined, undefined)
     const items = result.current
       .flatMap((group) => group.items)
       .map((item) => item.title)
-    expect(items[items.indexOf('API Keys') + 1]).toBe('Smart Routing')
+    expect(items).toContain('API Keys')
+    expect(items).not.toContain('Smart Routing')
   })
-  it('hides routing with the token module', () => {
+  it('hides API Keys when the token module is disabled', () => {
     const { result } = sidebarFor(
       { console: { enabled: true, token: false } },
       undefined
     )
     expect(
       result.current.flatMap((group) => group.items).map((item) => item.title)
-    ).not.toContain('Smart Routing')
+    ).not.toContain('API Keys')
   })
 })
 

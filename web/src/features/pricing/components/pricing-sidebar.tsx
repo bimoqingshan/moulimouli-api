@@ -1,4 +1,4 @@
-import { ChevronDown, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { memo, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -28,7 +28,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { memberGroupLabel } from '@/lib/member-group'
 import { cn } from '@/lib/utils'
 
 import {
@@ -45,12 +44,10 @@ type FilterOption = {
   value: string
   label: string
   count?: number
-  suffix?: string
   icon?: ReactNode
 }
 
 type FilterSectionProps = {
-  defaultOpen?: boolean
   title: string
   value: string
   options: FilterOption[]
@@ -61,30 +58,19 @@ export interface PricingSidebarProps {
   quotaTypeFilter: string
   endpointTypeFilter: string
   vendorFilter: string
-  groupFilter: string
   tagFilter: string
   onQuotaTypeChange: (value: string) => void
   onEndpointTypeChange: (value: string) => void
   onVendorChange: (value: string) => void
-  onGroupChange: (value: string) => void
   onTagChange: (value: string) => void
   vendors: PricingVendor[]
-  groups: string[]
-  groupRatios?: Record<string, number>
   tags: string[]
   models: Array<PricingModel & { members?: PricingModel[] }>
   hasActiveFilters: boolean
   onClearFilters: () => void
   variantFilters?: ReactNode
+  inSheet?: boolean
   className?: string
-}
-
-function formatGroupRatio(ratio: number | undefined): string | undefined {
-  if (ratio == null) return undefined
-  const formatted = Number.isInteger(ratio)
-    ? ratio.toString()
-    : ratio.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
-  return `x${formatted}`
 }
 
 function FilterChip(props: {
@@ -100,9 +86,9 @@ function FilterChip(props: {
       onClick={props.onClick}
       aria-pressed={props.active}
       className={cn(
-        'h-9 w-full justify-between gap-2 rounded-lg border border-transparent px-2.5 text-xs font-normal',
+        'h-11 w-full justify-between gap-2 rounded-xl px-2.5 text-[13px] font-normal focus-visible:ring-inset lg:h-9',
         props.active
-          ? 'bg-brand-accent/10 text-brand-accent-ink hover:bg-brand-accent/15 font-medium'
+          ? 'bg-brand-accent-wash text-brand-accent-ink hover:bg-brand-accent/15 hover:text-brand-accent-ink dark:hover:bg-brand-accent/15 font-semibold'
           : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
       )}
       title={props.option.label}
@@ -111,12 +97,14 @@ function FilterChip(props: {
         <span
           aria-hidden='true'
           className={cn(
-            'size-3 shrink-0 rounded-full border transition-colors',
+            'grid size-3.5 shrink-0 place-items-center rounded-full border motion-safe:transition-colors',
             props.active
-              ? 'border-[var(--brand-accent)] bg-[var(--brand-accent)]'
-              : 'border-input bg-background'
+              ? 'border-brand-accent bg-brand-accent text-white dark:text-black'
+              : 'border-foreground/20 bg-card'
           )}
-        />
+        >
+          {props.active && <Check className='size-2.5' strokeWidth={3} />}
+        </span>
         {props.option.icon && (
           <span className='flex shrink-0 items-center'>
             {props.option.icon}
@@ -124,14 +112,14 @@ function FilterChip(props: {
         )}
         <span className='truncate'>{props.option.label}</span>
       </span>
-      {(props.option.suffix || props.option.count != null) && (
+      {props.option.count != null && (
         <span
           className={cn(
-            'shrink-0 font-mono text-[11px] tabular-nums',
-            props.active ? 'text-foreground' : 'text-muted-foreground'
+            'shrink-0 text-xs tabular-nums',
+            props.active ? 'text-brand-accent-ink' : 'text-muted-foreground'
           )}
         >
-          {props.option.suffix ?? props.option.count}
+          {props.option.count}
         </span>
       )}
     </Button>
@@ -141,17 +129,24 @@ function FilterChip(props: {
 function FilterSection(props: FilterSectionProps) {
   return (
     <Collapsible
-      defaultOpen={props.defaultOpen ?? true}
-      className='border-border/50 border-b pb-3 last:border-b-0'
+      defaultOpen
+      className='border-border/60 border-b pb-1 last:border-b-0 last:pb-0'
     >
-      <CollapsibleTrigger className='group flex w-full items-center justify-between py-2.5 text-left'>
-        <span className='text-foreground text-xs font-semibold tracking-wide'>
+      <CollapsibleTrigger className='group focus-visible:ring-ring/60 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-1 py-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset'>
+        <span className='text-foreground group-hover:text-brand-accent-ink text-[13px] font-semibold wrap-anywhere motion-safe:transition-colors'>
           {props.title}
         </span>
-        <ChevronDown className='text-muted-foreground size-3.5 transition-transform group-data-[panel-open]:rotate-180' />
+        <ChevronDown
+          aria-hidden
+          className='text-muted-foreground size-4 shrink-0 group-data-[panel-open]:rotate-180 motion-safe:transition-transform'
+        />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className='hover-scrollbar flex max-h-60 flex-col gap-0.5 overflow-y-auto pr-1'>
+        <div
+          role='group'
+          aria-label={props.title}
+          className='hover-scrollbar mb-2 flex flex-col gap-0.5 lg:max-h-64 lg:overflow-y-auto'
+        >
           {props.options.map((option) => (
             <FilterChip
               key={option.value}
@@ -218,18 +213,6 @@ export const PricingSidebar = memo(function PricingSidebar(
       .filter((vendor) => vendor.count > 0),
   ]
 
-  const groupOptions: FilterOption[] = [
-    {
-      value: FILTER_ALL,
-      label: t('All Groups'),
-    },
-    ...props.groups.map((group) => ({
-      value: group,
-      label: memberGroupLabel(group, t),
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
-    })),
-  ]
-
   const quotaOptions: FilterOption[] = [
     {
       value: QUOTA_TYPES.ALL,
@@ -283,45 +266,42 @@ export const PricingSidebar = memo(function PricingSidebar(
 
   return (
     <aside
+      aria-label={t('Filter')}
       className={cn(
-        'bg-card border-border/75 rounded-2xl border p-4',
+        'bg-card min-w-0 rounded-2xl border px-3 py-3 shadow-xs',
         props.className
       )}
     >
-      <div className='mb-2.5 flex items-center justify-between gap-2'>
-        <div>
-          <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>
+      {!props.inSheet && (
+        <div className='mb-2 flex flex-wrap items-center justify-between gap-2 ps-1'>
+          <h2 className='text-foreground flex min-w-0 items-center gap-2 text-base font-semibold wrap-anywhere'>
+            <SlidersHorizontal aria-hidden className='size-4 shrink-0' />
+            {t('Filter')}
+          </h2>
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            onClick={props.onClearFilters}
+            disabled={!props.hasActiveFilters}
+            className='text-muted-foreground hover:text-brand-accent-ink h-8 gap-1.5 rounded-lg px-2 text-xs'
+          >
+            <RotateCcw aria-hidden className='size-3.5' />
+            {t('Reset')}
+          </Button>
         </div>
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          onClick={props.onClearFilters}
-          disabled={!props.hasActiveFilters}
-          className='h-7 gap-1.5 px-2 text-xs'
-        >
-          <RotateCcw className='size-3.5' />
-          {t('Reset')}
-        </Button>
-      </div>
+      )}
 
-      {props.hasActiveFilters && (
+      {props.hasActiveFilters && !props.inSheet && (
         <Badge variant='secondary' className='mb-3'>
           {t('Filters active')}
         </Badge>
       )}
 
-      <div className='flex flex-col gap-2 empty:hidden'>
+      <div className='mb-2 flex min-w-0 flex-col gap-2 empty:hidden'>
         {props.variantFilters}
       </div>
       <div className='space-y-1'>
-        <FilterSection
-          title={t('Advanced routing filters')}
-          defaultOpen={props.groupFilter !== FILTER_ALL}
-          value={props.groupFilter}
-          options={groupOptions}
-          onChange={props.onGroupChange}
-        />
         <FilterSection
           title={t('All Vendors')}
           value={props.vendorFilter}

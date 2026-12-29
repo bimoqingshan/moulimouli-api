@@ -26,6 +26,7 @@ import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import { formatLatency } from '@/features/performance-metrics/lib/format'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
@@ -40,7 +41,7 @@ import { resolveModelProvider } from '@/lib/model-provider'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
-const FEATURED_COUNT = 3
+const FEATURED_COUNT = 5
 const featuredReasons = ['hot', 'value', 'new', 'drops', 'fast'] as const
 type FeaturedReason = (typeof featuredReasons)[number]
 
@@ -121,9 +122,11 @@ export function FeaturedModels(props: FeaturedModelsProps) {
     queryFn: async () =>
       requireServerSuccess(await getPerfMetrics(hotText ?? '', 24)).data,
   })
-  const group = recent.data?.groups?.find(
+  // A single route average cannot represent a model with multiple measured routes.
+  const measured = recent.data?.groups.filter(
     (item) => Number.isFinite(item.avg_ttft_ms) && item.avg_ttft_ms > 0
   )
+  const ttft = measured?.length === 1 ? measured[0].avg_ttft_ms : undefined
   const labels = {
     hot: t('Popular · 24h'),
     value: t('Lowest chat cost'),
@@ -133,7 +136,13 @@ export function FeaturedModels(props: FeaturedModelsProps) {
   }
 
   return (
-    <ul className='grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5'>
+    <ul
+      className={cn(
+        'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5',
+        cards.length === 4 && 'xl:grid-cols-4',
+        cards.length === FEATURED_COUNT && 'xl:grid-cols-5 xl:gap-3'
+      )}
+    >
       {cards.map(({ model, reason }) => {
         const name = model.model_name
         const provider = resolveModelProvider(name)
@@ -141,16 +150,16 @@ export function FeaturedModels(props: FeaturedModelsProps) {
         const vendor = model.vendor_name || provider?.name || t(props.category)
         const perf = props.perfByModel.get(name)
         return (
-          <li key={name} className='min-w-0'>
+          <li key={name} className='@container/featured min-w-0'>
             <Card
               role='article'
               aria-label={name}
-              className='hover:border-brand-accent/50 focus-within:border-brand-accent/50 dark:hover:border-brand-accent/50 h-full gap-5 rounded-[16px] pt-5'
+              className='hover:border-brand-accent/45 focus-within:border-brand-accent/45 h-full gap-5 rounded-3xl pt-5 shadow-xs hover:shadow-md hover:shadow-black/5 motion-safe:transition-[border-color,box-shadow] motion-reduce:transition-none @max-2xs/featured:gap-4 @max-2xs/featured:pt-3'
             >
-              <CardHeader className='flex items-center gap-3 px-5'>
+              <CardHeader className='flex items-center gap-3 px-5 @max-2xs/featured:grid @max-2xs/featured:grid-cols-[auto_minmax(0,1fr)_auto] @max-2xs/featured:grid-rows-[minmax(2.625rem,auto)_auto] @max-2xs/featured:gap-2 @max-2xs/featured:px-3'>
                 <div
                   aria-hidden='true'
-                  className='bg-background border-border/80 flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border'
+                  className='bg-background border-border/80 flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border shadow-xs @max-2xs/featured:size-9'
                 >
                   {icon ? (
                     getLobeIcon(icon, 26)
@@ -160,15 +169,15 @@ export function FeaturedModels(props: FeaturedModelsProps) {
                     </span>
                   )}
                 </div>
-                <div className='min-w-0 flex-1'>
+                <div className='min-w-0 flex-1 @max-2xs/featured:contents'>
                   <h3
                     title={name}
-                    className='line-clamp-2 text-base leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]'
+                    className='line-clamp-2 text-base leading-snug font-semibold tracking-tight [overflow-wrap:anywhere] @max-2xs/featured:col-span-full @max-2xs/featured:row-start-2 @max-2xs/featured:min-h-[2lh] @max-2xs/featured:text-sm'
                   >
                     {name}
                   </h3>
-                  <div className='text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
-                    <span title={vendor} className='truncate'>
+                  <div className='text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs @max-2xs/featured:mt-0 @max-2xs/featured:flex-col @max-2xs/featured:items-start'>
+                    <span title={vendor} className='max-w-full truncate'>
                       {vendor}
                     </span>
                     {reason && (
@@ -187,11 +196,11 @@ export function FeaturedModels(props: FeaturedModelsProps) {
                   className='text-muted-foreground size-9'
                 />
               </CardHeader>
-              <CardContent className='flex flex-1 flex-col gap-4 px-5'>
+              <CardContent className='flex flex-1 flex-col gap-4 px-5 @max-2xs/featured:px-3'>
                 <div
                   role='group'
                   aria-label={t('Pricing')}
-                  className='bg-muted/55 rounded-xl px-3 py-3 font-semibold'
+                  className='bg-muted/55 rounded-xl px-3 py-3.5 font-semibold @max-2xs/featured:p-2.5 @max-2xs/featured:[&_.grid>span]:flex-col'
                 >
                   <ModelPriceCell
                     model={model}
@@ -214,14 +223,13 @@ export function FeaturedModels(props: FeaturedModelsProps) {
                     {t('Per chat: 1,000 input + 500 output tokens')}
                   </p>
                 )}
-                {group && hotText === name && (
+                {ttft != null && hotText === name && (
                   <p className='text-muted-foreground text-xs [overflow-wrap:anywhere]'>
-                    {group.group} · {t('Average TTFT')}{' '}
-                    {formatLatency(group.avg_ttft_ms)}
+                    {t('Average TTFT')} {formatLatency(ttft)}
                   </p>
                 )}
               </CardContent>
-              <CardFooter className='flex-wrap justify-between gap-2 bg-transparent px-5 py-3'>
+              <CardFooter className='flex-wrap justify-between gap-2 bg-transparent px-5 py-3 @max-2xs/featured:p-3'>
                 <Link
                   to='/pricing'
                   search={{ model: name }}
@@ -231,11 +239,16 @@ export function FeaturedModels(props: FeaturedModelsProps) {
                   )}
                 >
                   {t('View Pricing')}
-                  <ArrowUpRight aria-hidden='true' />
+                  <ArrowUpRight
+                    aria-hidden='true'
+                    className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5 motion-safe:group-hover/button:-translate-y-0.5'
+                  />
                 </Link>
                 {props.canTry && (
                   <Link
                     to='/playground'
+                    preload={false}
+                    onClick={promptForSignIn}
                     search={{ model: name }}
                     className={cn(
                       buttonVariants({ variant: 'outline' }),

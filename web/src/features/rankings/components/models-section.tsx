@@ -200,11 +200,11 @@ export function ModelsSection(props: ModelsSectionProps) {
       role='region'
       aria-label={t('Top Models')}
       data-card-hover='false'
-      className='min-w-0 gap-0 p-0'
+      className='min-w-0 gap-0 rounded-3xl p-0 shadow-xs'
     >
       <header className='flex flex-wrap items-start justify-between gap-3 p-4 sm:p-6'>
         <div className='min-w-0 flex-1 basis-48'>
-          <h2 className='inline-flex items-center gap-2 text-lg font-semibold tracking-tight'>
+          <h2 className='display-heading inline-flex items-center gap-2 text-xl'>
             <BarChart3
               aria-hidden='true'
               className='text-brand-accent-ink size-5'

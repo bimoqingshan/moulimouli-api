@@ -20,6 +20,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,8 +34,8 @@ import {
   type PublicProductItem,
   useProductsConfig,
 } from '@/features/products/api'
-import { ProductIcon } from '@/features/products/product-icon'
-import { cn } from '@/lib/utils'
+import { ProductStatusLabel } from '@/features/products/components/product-status'
+import { ProductArtwork } from '@/features/products/product-icon'
 
 export function ProductsNavDropdown(props: { pathname: string }) {
   const { t, i18n } = useTranslation()
@@ -63,70 +64,74 @@ export function ProductsNavDropdown(props: { pathname: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={cn(
-          'inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:bg-muted',
-          isActive
-            ? 'bg-muted text-foreground'
-            : 'text-muted-foreground hover:text-foreground'
-        )}
+        aria-current={isActive ? 'location' : undefined}
+        className='site-nav-item group/products focus-visible:ring-ring/60 shrink-0 focus-visible:ring-2'
       >
-        <span>{t('Products')}</span>
-        <ChevronDown className='size-3.5 opacity-70' aria-hidden='true' />
+        {t('Products')}
+        <ChevronDown
+          className='size-3.5 opacity-70 group-data-popup-open/products:rotate-180 motion-safe:transition-transform'
+          aria-hidden='true'
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align='start'
-        sideOffset={10}
-        className='w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl p-2'
+        align='center'
+        sideOffset={24}
+        className='gateway-public bg-card w-[26rem] max-w-[calc(100vw-2rem)] rounded-2xl p-2 shadow-xl shadow-black/10 motion-reduce:animate-none'
       >
         {items.map((item) => (
           <DropdownMenuItem
             key={item.id}
+            aria-current={
+              item.route?.trim() === props.pathname ? 'page' : undefined
+            }
             onClick={() => handleSelect(item)}
-            className='flex cursor-pointer items-start gap-3 rounded-lg p-3'
+            className='aria-[current=page]:bg-muted/60 focus:bg-muted focus-visible:inset-ring-brand-accent cursor-pointer gap-3.5 rounded-xl p-3 focus-visible:inset-ring-2'
           >
-            <div className='bg-muted text-foreground mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md'>
-              <ProductIcon icon={item.icon} className='size-4' />
-            </div>
+            <ProductArtwork
+              slug={item.slug}
+              icon={item.icon}
+              className='h-16 w-21 rounded-xl'
+            />
             <div className='min-w-0 flex-1'>
               <div className='flex flex-wrap items-center gap-1.5'>
-                <span className='text-sm font-semibold wrap-anywhere'>
+                <span className='text-[15px] font-semibold wrap-anywhere'>
                   {getLocalizedProductName(item, lang)}
                 </span>
                 {item.badge && (
-                  <span className='bg-muted text-muted-foreground rounded-md px-2 py-1 text-[11px] leading-none font-medium'>
+                  <Badge
+                    variant='secondary'
+                    className='text-muted-foreground h-auto max-w-full rounded-sm px-1.5 wrap-anywhere whitespace-normal'
+                  >
                     {t(item.badge)}
-                  </span>
+                  </Badge>
                 )}
-                {item.status === 'beta' && (
-                  <span className='border-border text-muted-foreground rounded-md border px-2 py-1 text-[11px] leading-none font-medium'>
-                    {t('Beta')}
-                  </span>
-                )}
-                {item.status === 'coming-soon' && (
-                  <span className='border-border text-muted-foreground rounded-md border px-2 py-1 text-[11px] leading-none font-medium'>
-                    {t('Coming Soon')}
-                  </span>
+                {item.status !== 'available' && (
+                  <ProductStatusLabel status={item.status} />
                 )}
                 {!item.route?.trim() && item.externalUrl && (
                   <ArrowUpRight
-                    className='text-muted-foreground ml-auto size-3.5 shrink-0'
+                    className='text-muted-foreground ml-auto'
                     aria-hidden='true'
                   />
                 )}
               </div>
-              <p className='text-muted-foreground mt-1 line-clamp-2 text-xs leading-relaxed'>
+              <p className='text-muted-foreground mt-1 line-clamp-2 text-[13px] leading-5 text-balance wrap-anywhere'>
                 {getLocalizedProductDescription(item, lang)}
               </p>
             </div>
           </DropdownMenuItem>
         ))}
-        {items.length > 0 && <DropdownMenuSeparator />}
+        {items.length > 0 && <DropdownMenuSeparator className='mx-2 my-1' />}
         <DropdownMenuItem
-          onClick={() => void navigate({ to: '/products' as '/' })}
-          className='flex cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium'
+          aria-current={props.pathname === '/products' ? 'page' : undefined}
+          onClick={() => void navigate({ to: '/products' })}
+          className='group/all focus:bg-muted focus-visible:inset-ring-brand-accent cursor-pointer justify-between rounded-xl px-3 py-2.5 text-sm font-medium focus-visible:inset-ring-2'
         >
-          <span>{t('View all products')}</span>
-          <ArrowRight className='size-3.5' aria-hidden='true' />
+          {t('View all products')}
+          <ArrowRight
+            className='motion-safe:transition-transform motion-safe:group-focus/all:translate-x-0.5'
+            aria-hidden='true'
+          />
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

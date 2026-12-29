@@ -38,6 +38,7 @@ import {
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import docsScene from '@/assets/scenes/docs-cutout.webp'
 import { CopyButton } from '@/components/copy-button'
 import { EmptyState } from '@/components/empty-state'
 import { PublicLayout } from '@/components/layout'
@@ -50,6 +51,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Markdown } from '@/components/ui/markdown'
 import { Toggle } from '@/components/ui/toggle'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useStatus } from '@/hooks/use-status'
 import { getGatewayAddress } from '@/lib/gateway-address'
@@ -108,7 +110,7 @@ function ReferenceNav(props: { current: string }) {
   return (
     <nav
       aria-label={t('API Reference')}
-      className='bg-background sticky top-18 z-10 min-w-0 border-b py-2 md:top-26 md:max-h-[calc(100dvh-8rem)] md:overflow-y-auto md:border-r md:border-b-0 md:py-0 md:pr-5'
+      className='bg-background hover-scrollbar sticky top-16 z-10 min-w-0 border-b py-2 md:top-24 md:max-h-[calc(100dvh-7.5rem)] md:overflow-y-auto md:border-0 md:py-0'
     >
       <Collapsible
         open={!mobile || expanded}
@@ -120,27 +122,36 @@ function ReferenceNav(props: { current: string }) {
           }
         }}
       >
-        <CollapsibleTrigger
-          ref={triggerRef}
-          render={
-            <Button
-              variant='ghost'
-              className='group h-10 w-full justify-start gap-2 px-0 md:hidden'
-            />
-          }
-        >
-          <List aria-hidden />
-          {t('API Reference')}
-          <ChevronDown
-            aria-hidden
-            className='ml-auto group-aria-expanded:rotate-180'
+        <div className='discovery-cover rounded-2xl border'>
+          <img
+            src={docsScene}
+            width={384}
+            height={384}
+            className='discovery-art end-3 top-1/2 z-1 size-10 -translate-y-1/2 drop-shadow-sm md:size-15 dark:brightness-90'
+            alt=''
           />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <span className='mb-5 hidden text-xl font-semibold tracking-tight md:block'>
+          <span className='display-heading hidden min-h-18 items-center py-3 ps-4 pe-22 text-lg leading-tight text-balance wrap-anywhere md:flex'>
             {t('API Reference')}
           </span>
-          <div className='relative mb-4'>
+          <CollapsibleTrigger
+            ref={triggerRef}
+            render={
+              <Button
+                variant='ghost'
+                className='group h-auto min-h-11 w-full justify-start gap-2 rounded-2xl py-3 ps-3 pe-16 text-start wrap-anywhere whitespace-normal hover:bg-transparent focus-visible:ring-inset md:hidden dark:hover:bg-transparent'
+              />
+            }
+          >
+            <List aria-hidden />
+            {t('API Reference')}
+            <ChevronDown
+              aria-hidden
+              className='group-aria-expanded:rotate-180 motion-safe:transition-transform'
+            />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>
+          <div className='bg-background sticky top-0 z-10 py-3.5'>
             <SearchIcon
               aria-hidden
               className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2'
@@ -152,7 +163,7 @@ function ReferenceNav(props: { current: string }) {
               onChange={(event) => setFilter(event.currentTarget.value)}
               placeholder={t('Filter documentation...')}
               aria-label={t('Filter documentation...')}
-              className='bg-card h-10 rounded-lg pl-9'
+              className='bg-card focus-visible:border-brand-accent/80 focus-visible:ring-brand-accent/15 h-11 rounded-xl pl-9 shadow-xs'
             />
           </div>
           {matches.length === 0 && (
@@ -173,7 +184,7 @@ function ReferenceNav(props: { current: string }) {
               }
             />
           )}
-          <ul className='max-h-[45dvh] space-y-1 overflow-y-auto md:max-h-none'>
+          <ul className='hover-scrollbar max-h-[min(45dvh,calc(100dvh-12.5rem))] space-y-1 overflow-y-auto md:max-h-none'>
             {matches.map((article, index) => {
               const Icon = groupIcons[article.group] ?? BookOpen
               const selected = props.current === article.id
@@ -201,13 +212,16 @@ function ReferenceNav(props: { current: string }) {
                       }
                     }}
                     className={cn(
-                      'focus-visible:ring-ring flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm wrap-break-word transition-colors focus-visible:ring-2 focus-visible:ring-inset',
+                      'group/reference focus-visible:ring-ring flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-sm wrap-anywhere focus-visible:ring-2 focus-visible:ring-inset motion-safe:transition-colors',
                       selected
-                        ? 'bg-brand-accent/10 text-brand-accent-ink font-semibold'
+                        ? 'bg-brand-accent-wash text-brand-accent-ink font-semibold'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     )}
                   >
-                    <Icon aria-hidden className='size-4 shrink-0' />
+                    <Icon
+                      aria-hidden
+                      className='size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover/reference:translate-x-0.5'
+                    />
                     {labels[article.id] ?? article.title}
                     {selected && (
                       <ChevronRight
@@ -242,9 +256,9 @@ function ReferenceExample(props: { source: string; gateway: string }) {
   return (
     <figure
       aria-label={label}
-      className='my-6 overflow-hidden rounded-xl border border-white/10 bg-[#1e1e1c] text-[#f5f4ef] shadow-sm'
+      className='my-6 overflow-hidden rounded-2xl border border-white/10 bg-[#1b1c20] text-[#f5f4ef] shadow-sm'
     >
-      <figcaption className='flex items-center gap-2 border-b border-white/10 py-1.5 pr-2 pl-4'>
+      <figcaption className='flex items-center gap-2 border-b border-white/10 bg-white/4 py-1.5 pr-2 pl-4'>
         <Icon aria-hidden className='size-4 text-orange-300' />
         <span className='mr-auto font-mono text-xs font-medium'>{label}</span>
         <Toggle
@@ -252,7 +266,7 @@ function ReferenceExample(props: { source: string; gateway: string }) {
           onPressedChange={setWrap}
           aria-label={t('Wrap lines')}
           title={t('Wrap lines')}
-          className='size-9 text-white/75 hover:bg-white/10 hover:text-white aria-pressed:bg-white/10 aria-pressed:text-orange-300'
+          className='size-10 text-white/75 hover:bg-white/10 hover:text-white focus-visible:ring-orange-300 aria-pressed:bg-white/10 aria-pressed:text-orange-300'
         >
           <WrapText aria-hidden />
         </Toggle>
@@ -260,14 +274,15 @@ function ReferenceExample(props: { source: string; gateway: string }) {
           value={code}
           aria-label={t('Copy code')}
           size='sm'
-          className='h-9 rounded-lg hover:bg-white/10 hover:text-white dark:hover:bg-white/10'
+          className='h-10 max-w-[48%] rounded-lg whitespace-normal hover:bg-white/10 hover:text-white focus-visible:ring-orange-300 dark:hover:bg-white/10'
         >
           {t('Copy')}
         </CopyButton>
       </figcaption>
       <pre
+        tabIndex={wrap ? undefined : 0}
         className={cn(
-          'overflow-x-auto p-4 font-mono text-[13px] leading-6 sm:px-5',
+          'overflow-x-auto overscroll-x-contain p-4 font-mono text-[13px] leading-6 selection:bg-orange-200 selection:text-black focus-visible:ring-2 focus-visible:ring-orange-300 focus-visible:ring-inset focus-visible:outline-none sm:px-5',
           wrap && 'wrap-anywhere whitespace-pre-wrap'
         )}
       >
@@ -293,11 +308,11 @@ export function Docs() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <main className='mx-auto grid max-w-[1280px] grid-cols-1 items-start gap-6 px-4 pt-18 pb-16 sm:px-6 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8 md:pt-26 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-12 lg:px-8'>
+      <main className='mx-auto grid max-w-[1280px] grid-cols-1 items-start gap-5 px-4 pt-16 pb-16 sm:px-6 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8 md:pt-24 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-12 lg:px-8'>
         <ReferenceNav current={selected.id} />
         <div className='min-w-0'>
-          <header className='mb-8 flex flex-wrap items-center gap-2.5'>
-            <div className='bg-card flex min-w-0 grow basis-72 items-center gap-3 rounded-lg border py-0.5 pr-1 pl-3'>
+          <header className='mb-7 flex flex-wrap items-center gap-2.5 sm:mb-9'>
+            <div className='bg-card focus-within:border-brand-accent flex min-w-0 grow basis-72 items-center gap-3 rounded-xl border py-0.5 pr-1 pl-3.5 shadow-xs motion-safe:transition-colors'>
               <span className='text-muted-foreground shrink-0 text-xs font-medium'>
                 {t('Base URL')}
               </span>
@@ -310,7 +325,7 @@ export function Docs() {
               <CopyButton
                 value={gatewayAddress}
                 aria-label={t('Copy base URL')}
-                className='size-9 rounded-md'
+                className='size-10 rounded-lg'
               />
             </div>
             <div className='flex grow flex-wrap items-center gap-2.5 empty:hidden lg:grow-0'>
@@ -319,7 +334,7 @@ export function Docs() {
                   to='/pricing'
                   className={cn(
                     buttonVariants({ variant: 'outline' }),
-                    'h-10 grow px-4'
+                    'h-auto min-h-11 max-w-full grow rounded-xl px-4 py-2 text-center wrap-anywhere whitespace-normal'
                   )}
                 >
                   {t('View Pricing')}
@@ -328,9 +343,11 @@ export function Docs() {
               {isApiKeyLinkEnabled(status) && (
                 <Link
                   to='/keys'
+                  preload={false}
+                  onClick={promptForSignIn}
                   className={cn(
                     buttonVariants(),
-                    'gateway-action h-10 grow px-4 font-semibold'
+                    'gateway-action h-auto min-h-11 max-w-full grow rounded-xl px-4 py-2 text-center font-semibold wrap-anywhere whitespace-normal'
                   )}
                 >
                   <KeyRound aria-hidden />
@@ -340,7 +357,7 @@ export function Docs() {
             </div>
           </header>
 
-          <article key={selected.id} className='min-w-0'>
+          <article key={selected.id} className='discovery-article min-w-0'>
             {selected.id !== 'quick-start' && (
               <p className='text-muted-foreground mb-4 flex flex-wrap items-center gap-2 text-sm'>
                 <Link
@@ -368,7 +385,14 @@ export function Docs() {
               return (
                 <Markdown
                   key={sectionKey}
-                  className='[&_li::marker]:text-brand-accent-ink [&_code]:bg-brand-accent/8 [&_code]:text-brand-accent-ink [&_tr:nth-child(even)]:bg-card/70 text-[15px] leading-7 [&_code]:rounded-md [&_code]:text-[0.9em] [&_h1]:mb-5 [&_h1]:text-3xl [&_h1]:tracking-tight [&_h2]:mt-9 [&_h2]:text-2xl [&_li]:my-3 [&_li::marker]:font-semibold [&_p]:leading-7 [&_table]:text-sm [&_td]:min-w-24 [&_td]:align-top [&_td]:leading-6 [&_td:last-child]:min-w-52 [&_th]:whitespace-nowrap'
+                  className={cn(
+                    'text-[15px] leading-7 wrap-anywhere [&_li::marker]:text-brand-accent-ink [&_li]:my-3 [&_li::marker]:font-semibold [&_p]:leading-7',
+                    '[&_h1]:mb-6 [&_h1]:text-3xl [&_h1]:tracking-tight [&_h1]:sm:text-[2.375rem] [&_h2]:mt-10 [&_h2]:mb-4 [&_h2]:text-2xl [&_h2]:tracking-tight',
+                    '[&_code]:bg-brand-accent-wash [&_code]:text-brand-accent-ink [&_code]:inline-block [&_code]:max-w-full [&_code]:rounded-md [&_code]:text-[0.9em] [&_code]:leading-snug [&_code]:wrap-break-word',
+                    '[&_table]:overscroll-x-contain [&_table]:rounded-xl [&_table]:border [&_table]:text-sm [&_th]:border-0 [&_th]:py-3 [&_th]:whitespace-nowrap',
+                    '[&_tbody_tr:nth-child(even)]:bg-muted/30 [&_tbody_tr:hover]:bg-brand-accent-wash/45 motion-safe:[&_tbody_tr]:transition-colors',
+                    '[&_td]:min-w-24 [&_td]:border-x-0 [&_td]:py-3 [&_td]:align-top [&_td]:leading-6 [&_td:last-child]:min-w-52'
+                  )}
                   baseUrl={window.location.href}
                 >
                   {section}

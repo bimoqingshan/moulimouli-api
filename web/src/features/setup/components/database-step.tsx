@@ -82,15 +82,12 @@ export function DatabaseStep({ status }: DatabaseStepProps) {
 
   return (
     <div className='space-y-4'>
-      <div className='bg-card flex items-center justify-between rounded-lg border p-4'>
-        <div className='space-y-1'>
+      <div className='bg-muted/25 flex flex-col items-start justify-between gap-3 rounded-2xl border p-4 wrap-anywhere sm:flex-row'>
+        <div className='min-w-0 space-y-1'>
           <p className='text-muted-foreground text-sm font-medium'>
             {t('Detected database')}
           </p>
-          <p className='text-foreground text-base font-semibold'>
-            {meta?.label ?? t('Unknown')}
-          </p>
-          <p className='text-muted-foreground text-sm'>
+          <p className='text-muted-foreground text-sm leading-6'>
             {t(
               meta?.descriptionKey ??
                 'The setup wizard will use this database during initialization.'
@@ -100,7 +97,7 @@ export function DatabaseStep({ status }: DatabaseStepProps) {
         <StatusBadge
           label={meta?.label ?? t('Unknown')}
           variant={meta?.variant ?? 'info'}
-          className='cursor-default'
+          className='shrink-0 cursor-default'
           copyable={false}
           icon={Database}
         />

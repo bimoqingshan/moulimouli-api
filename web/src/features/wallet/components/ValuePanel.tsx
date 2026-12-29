@@ -17,11 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
+import { Calculator, ChartNoAxesCombined, ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ErrorState } from '@/components/error-state'
 import { ComboboxInput } from '@/components/ui/combobox-input'
+import { IconBadge } from '@/components/ui/icon-badge'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { usePromotion } from '@/features/pricing/hooks/use-promotion'
 import {
@@ -37,7 +39,6 @@ import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatBillingCurrencyFromUSD as money } from '@/lib/currency'
 import { formatNumber, formatQuota } from '@/lib/format'
-import { memberGroupLabel } from '@/lib/member-group'
 import { getModuleAccessFromStatus } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
@@ -48,7 +49,6 @@ export function PurchasingPower({ amount }: { amount: number }) {
   const { status } = useStatus()
   const user = useAuthStore((s) => s.auth.user)
   const [name, setName] = useState('')
-  const [group, setGroup] = useState('')
   const enabled =
     !!user &&
     !!status &&
@@ -56,15 +56,15 @@ export function PurchasingPower({ amount }: { amount: number }) {
     getModuleAccessFromStatus(status, 'pricing').enabled
   const { models } = usePricingData(enabled)
   const model = models.find((m) => m.model_name === name)
-  const quote = model && unitPrice(model, group)
+  const quote = model && unitPrice(model)
   const perUnit = Number(status?.quota_per_unit)
   const exchangeRate = Number(status?.usd_exchange_rate)
-  const budget =
-    status?.quota_display_type === 'TOKENS'
-      ? Math.floor(amount / perUnit)
-      : status?.quota_display_type === 'CNY'
-        ? amount / (exchangeRate > 0 ? exchangeRate : 1)
-        : amount
+  let budget = amount
+  if (status?.quota_display_type === 'TOKENS') {
+    budget = Math.floor(amount / perUnit)
+  } else if (status?.quota_display_type === 'CNY') {
+    budget = amount / (exchangeRate > 0 ? exchangeRate : 1)
+  }
   const units = quote && estimateUnits(budget, quote)
   const usage = useQuery({
     queryKey: ['purchase-power', user?.id],
@@ -85,10 +85,16 @@ export function PurchasingPower({ amount }: { amount: number }) {
   })
   if (!enabled || !models.length) return null
   return (
-    <section className='bg-primary/5 space-y-3 rounded-xl border p-4'>
-      <strong className='text-sm'>
-        {t('Estimated purchasing power')} · {money(budget)}
-      </strong>
+    <section className='bg-card space-y-4 rounded-3xl border p-4 sm:p-6'>
+      <h3 className='flex flex-wrap items-center gap-2.5 text-base font-semibold'>
+        <IconBadge tone='info' size='title' className='rounded-xl'>
+          <Calculator />
+        </IconBadge>
+        {t('Estimated purchasing power')}
+        <span className='console-page-title ms-auto text-xl wrap-anywhere tabular-nums'>
+          {money(budget)}
+        </span>
+      </h3>
       <ComboboxInput
         aria-label={t('Model')}
         options={models.map((m) => ({
@@ -98,27 +104,16 @@ export function PurchasingPower({ amount }: { amount: number }) {
         placeholder={t('Select model')}
         value={name}
         allowCustomValue={false}
-        onValueChange={(value) => {
-          setName(value)
-          setGroup('')
-        }}
+        onValueChange={setName}
       />
       {model && (
-        <ComboboxInput
-          aria-label={t('Group')}
-          options={model.enable_groups
-            .filter((g) => g !== 'auto' && model.group_ratio?.[g] != null)
-            .map((g) => ({ label: memberGroupLabel(g, t), value: g }))}
-          value={group || quote?.group || ''}
-          allowCustomValue={false}
-          onValueChange={setGroup}
-        />
-      )}
-      {model && (
-        <div aria-live='polite' className='space-y-1 text-sm'>
+        <div
+          aria-live='polite'
+          className='bg-muted/40 motion-safe:animate-in motion-safe:fade-in space-y-1.5 rounded-2xl p-4 text-sm leading-relaxed'
+        >
           {quote && units != null ? (
             <>
-              <strong className='text-lg tabular-nums'>
+              <strong className='console-page-title text-xl tabular-nums'>
                 ≈ {formatNumber(units, locale)}{' '}
                 {
                   {
@@ -191,14 +186,28 @@ export function SavingsStatement() {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   return (
     <details
-      className='bg-card rounded-xl border p-4 text-sm'
+      className='group/statement bg-card hover:border-brand-accent/30 overflow-hidden rounded-3xl border text-sm motion-safe:transition-colors'
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className='cursor-pointer font-semibold'>
-        {t('Monthly savings')} · {t('Latest 100 usage records')}
+      <summary className='focus-visible:ring-ring/60 flex cursor-pointer list-none items-center gap-3 rounded-3xl p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset sm:px-6 sm:py-5 [&::-webkit-details-marker]:hidden'>
+        <IconBadge tone='success' size='title' className='rounded-xl'>
+          <ChartNoAxesCombined />
+        </IconBadge>
+        <span className='flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5'>
+          <span className='console-page-title text-lg'>
+            {t('Monthly savings')}
+          </span>
+          <span className='text-muted-foreground text-xs sm:text-sm'>
+            {t('Latest 100 usage records')}
+          </span>
+        </span>
+        <ChevronDown
+          aria-hidden='true'
+          className='text-muted-foreground ms-auto size-4 shrink-0 group-open/statement:rotate-180 motion-safe:transition-transform'
+        />
       </summary>
       {open && (
-        <div className='mt-3 space-y-3'>
+        <div className='motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 space-y-4 border-t p-4 motion-safe:duration-200 sm:px-6'>
           {logs.isFetching && <p>{t('Loading...')}</p>}
           {logs.error && <ErrorState onRetry={() => void logs.refetch()} />}
           {logs.data && (
@@ -210,27 +219,41 @@ export function SavingsStatement() {
               </p>
               {result.count > 0 && (
                 <>
-                  <div className='flex flex-wrap gap-4 tabular-nums'>
-                    <span>
-                      {t('Official reference')} {money(result.reference)}
-                    </span>
-                    <span>
-                      {t('Total Usage')} {money(result.actual)}
-                    </span>
-                    <strong>
-                      {result.reference >= result.actual
-                        ? t('Savings')
-                        : t('Additional charge')}{' '}
-                      {money(Math.abs(result.reference - result.actual))}
-                    </strong>
-                  </div>
+                  <dl className='bg-muted/35 grid divide-y rounded-2xl p-4 wrap-anywhere tabular-nums @lg/wallet:grid-cols-3 @lg/wallet:divide-x @lg/wallet:divide-y-0'>
+                    <div className='flex flex-wrap items-center justify-between gap-2 py-2 @lg/wallet:grid @lg/wallet:pe-4'>
+                      <dt className='text-muted-foreground'>
+                        {t('Official reference')}
+                      </dt>
+                      <dd className='console-page-title text-xl'>
+                        {money(result.reference)}
+                      </dd>
+                    </div>
+                    <div className='flex flex-wrap items-center justify-between gap-2 py-2 @lg/wallet:grid @lg/wallet:px-4'>
+                      <dt className='text-muted-foreground'>
+                        {t('Total Usage')}
+                      </dt>
+                      <dd className='console-page-title text-xl'>
+                        {money(result.actual)}
+                      </dd>
+                    </div>
+                    <div className='flex flex-wrap items-center justify-between gap-2 py-2 @lg/wallet:grid @lg/wallet:ps-4'>
+                      <dt className='text-muted-foreground'>
+                        {result.reference >= result.actual
+                          ? t('Savings')
+                          : t('Additional charge')}
+                      </dt>
+                      <dd className='text-brand-accent-ink console-page-title text-xl'>
+                        {money(Math.abs(result.reference - result.actual))}
+                      </dd>
+                    </div>
+                  </dl>
                   <div className='flex flex-wrap gap-3'>
                     {[...result.sources].map((name) => {
                       const ref = refs.get(name)
                       return (
                         ref && (
                           <a
-                            className='underline'
+                            className='hover:text-brand-accent-ink underline underline-offset-4 motion-safe:transition-colors'
                             key={name}
                             href={ref.source}
                             target='_blank'

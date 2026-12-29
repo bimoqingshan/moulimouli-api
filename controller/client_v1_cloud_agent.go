@@ -1184,6 +1184,7 @@ func serviceAttachmentToCloudAttachment(a service.ClientV1AgentAttachment) clien
 		MimeType:        a.MimeType,
 		DataURL:         a.DataURL,
 		TextContent:     a.TextContent,
+		TextStatus:      a.TextStatus,
 		AssetID:         a.AssetID,
 		AssetURL:        a.AssetURL,
 		Title:           a.Title,

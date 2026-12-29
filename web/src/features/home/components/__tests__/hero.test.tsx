@@ -97,6 +97,23 @@ afterEach(() => {
 })
 
 describe('gateway overview', () => {
+  it('keeps all six endpoint keys touch-sized and announces a changed path even without docs', async () => {
+    const user = userEvent.setup()
+    renderHomeAgent(true, Hero, true, { HeaderNavModules: { docs: false } })
+    const ports = await screen.findByRole('group', { name: 'API endpoints' })
+    const keys = within(ports).getAllByRole('button')
+    expect(keys).toHaveLength(6)
+    for (const key of keys) expect(key).toHaveClass('min-w-11')
+
+    const address = screen.getByRole('status')
+    await user.click(within(ports).getByRole('button', { name: 'Image' }))
+    expect(address).toHaveTextContent('/v1/images/generations')
+    expect(within(address).queryByRole('link')).toBeNull()
+    expect(within(address).getByText('/v1/images/generations')).toHaveClass(
+      'wrap-anywhere'
+    )
+  })
+
   it('lets visitors choose a protocol with the keyboard and follow its reference', async () => {
     const user = userEvent.setup()
     renderHomeAgent(true, Hero)
@@ -292,6 +309,9 @@ describe('gateway overview', () => {
     const title = main.getByRole('heading', { level: 1 })
     expect(title).toHaveTextContent('One API.')
     expect(title).toHaveTextContent('Many models')
+    expect(
+      main.getByText('Use one key for text, images, video, audio and music.')
+    ).toBeVisible()
     const shortcut = main.getByRole('link', { name: 'Get API Key' })
     expect(shortcut).toHaveAttribute('href', '/keys')
     expect(shortcut).toAppearBefore(input)

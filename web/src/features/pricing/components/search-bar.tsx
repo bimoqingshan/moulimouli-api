@@ -55,23 +55,16 @@ export function SearchBar(props: SearchBarProps) {
         inputRef.current?.focus()
         inputRef.current?.select()
       }
-      if (
-        e.key === 'Escape' &&
-        document.activeElement === inputRef.current &&
-        !inputRef.current?.value
-      ) {
-        inputRef.current?.blur()
-      }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [props.enableShortcut])
 
   return (
-    <div className={cn('relative', props.className)}>
+    <div className={cn('group/search relative min-w-0', props.className)}>
       <Search
         aria-hidden='true'
-        className='text-brand-accent pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2'
+        className='text-muted-foreground group-focus-within/search:text-brand-accent-ink pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 motion-safe:transition-colors'
       />
       <Input
         ref={inputRef}
@@ -79,10 +72,29 @@ export function SearchBar(props: SearchBarProps) {
         placeholder={props.placeholder || t('Search models...')}
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
-        className='border-input bg-card focus:border-brand-accent/80 h-12 rounded-xl pr-12 pl-11 shadow-xs sm:pr-16 [&::-webkit-search-cancel-button]:hidden'
+        onKeyDown={(event) => {
+          if (
+            event.key !== 'Escape' ||
+            event.nativeEvent.isComposing ||
+            event.defaultPrevented
+          ) {
+            return
+          }
+          if (event.currentTarget.value) {
+            if (props.enableShortcut === false) return
+            event.preventDefault()
+            props.onClear()
+          } else {
+            event.currentTarget.blur()
+          }
+        }}
+        aria-keyshortcuts={
+          props.enableShortcut === false ? undefined : 'Control+K Meta+K'
+        }
+        className='border-foreground/15 bg-card focus-visible:border-brand-accent focus-visible:ring-brand-accent/15 h-13 rounded-2xl ps-12 pe-12 shadow-[0_2px_4px_rgb(0_0_0/0.03),0_6px_18px_rgb(0_0_0/0.03)] focus-visible:ring-3 motion-reduce:transition-none sm:h-14 sm:pe-20 md:text-[15px] [&::-webkit-search-cancel-button]:hidden'
         aria-label={t('Search models')}
       />
-      <div className='absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-1'>
+      <div className='absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-1'>
         {props.value ? (
           <Button
             variant='ghost'
@@ -91,14 +103,17 @@ export function SearchBar(props: SearchBarProps) {
               props.onClear()
               inputRef.current?.focus()
             }}
-            className='text-muted-foreground hover:text-foreground size-8 rounded-full'
+            className='text-muted-foreground hover:text-foreground size-9 rounded-full'
             aria-label={t('Clear search')}
           >
             <X className='size-4' />
           </Button>
         ) : (
           props.enableShortcut !== false && (
-            <kbd className='bg-muted/80 text-muted-foreground border-border/70 pointer-events-none hidden rounded-md border px-1.5 py-0.5 font-mono text-[10px] sm:inline-block'>
+            <kbd
+              aria-hidden
+              className='bg-muted/65 text-muted-foreground pointer-events-none hidden rounded-lg border px-2 py-1 font-mono text-[11px] shadow-2xs sm:inline-block'
+            >
               {navigator.platform.startsWith('Mac') ? '⌘ K' : 'Ctrl K'}
             </kbd>
           )

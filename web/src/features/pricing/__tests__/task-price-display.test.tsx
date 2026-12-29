@@ -124,7 +124,6 @@ it('shows nested task conditions and prices in detail and group tables without a
         groupRatio={{ default: 2 }}
         usableGroup={{ default: { desc: '', ratio: 2 } }}
         endpointMap={{}}
-        autoGroups={[]}
         priceRate={1}
         usdExchangeRate={1}
         tokenUnit='M'
@@ -188,6 +187,17 @@ const imageModel: PricingModel = {
   },
 }
 
+it('keeps the full amount and unit together above the label in compact price cells', () => {
+  const view = render(<ModelPriceCell model={imageModel} compact />)
+  expect(view.container).toHaveTextContent(
+    /^0\.2\/imageImage generation unit price · USD$/
+  )
+  view.rerender(<ModelPriceCell model={imageModel} />)
+  expect(view.container).toHaveTextContent(
+    /^Image generation unit price0\.2\/imageUSD$/
+  )
+})
+
 it.each([false, true])(
   'shows localized image labels and units in base and group pricing when configured=%s',
   async (configured) => {
@@ -206,7 +216,6 @@ it.each([false, true])(
           groupRatio={{ default: 2 }}
           usableGroup={{ default: { desc: '', ratio: 2 } }}
           endpointMap={{}}
-          autoGroups={[]}
           priceRate={1}
           usdExchangeRate={1}
           tokenUnit='M'
@@ -306,7 +315,7 @@ it('refreshes memoized provider prices when the group or display currency change
   }
 })
 
-it('shows one standard task price and a localized group price without duplicate tiers', async () => {
+it('shows one standard task price and the effective price without exposing group details', async () => {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -319,7 +328,6 @@ it('shows one standard task price and a localized group price without duplicate 
         groupRatio={{ default: 2 }}
         usableGroup={{ default: { desc: '', ratio: 2 } }}
         endpointMap={{}}
-        autoGroups={[]}
         priceRate={1}
         usdExchangeRate={7}
         tokenUnit='M'
@@ -334,12 +342,43 @@ it('shows one standard task price and a localized group price without duplicate 
   expect(screen.queryByText('music')).not.toBeInTheDocument()
   expect(screen.getByText('$0.22')).toBeVisible()
   expect(screen.getByText('$0.44')).toBeVisible()
+  expect(screen.queryByText('2x')).toBeNull()
+  expect(screen.queryByText('Pricing by Group')).toBeNull()
+  expect(screen.queryByText('Groups')).toBeNull()
   await act(() => i18next.changeLanguage('zhCN'))
   expect(screen.getAllByText('生成歌曲单价', { exact: false })).toHaveLength(2)
   await act(() => i18next.changeLanguage('fr'))
   expect(
     screen.getAllByText('Song generation unit price', { exact: false })
   ).toHaveLength(2)
+})
+
+it('lists distinct effective prices once and preserves free routes without group labels', () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  render(
+    <QueryClientProvider client={client}>
+      <ModelDetailsContent
+        model={{ ...model, enable_groups: ['trial', 'shared', 'premium'] }}
+        groupRatio={{ trial: 0, shared: 2, premium: 2 }}
+        usableGroup={{
+          trial: { desc: '', ratio: 0 },
+          shared: { desc: '', ratio: 2 },
+          premium: { desc: '', ratio: 2 },
+        }}
+        endpointMap={{}}
+        priceRate={1}
+        usdExchangeRate={1}
+        tokenUnit='M'
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText('$0')).toBeVisible()
+  expect(screen.getByText('$0.44')).toBeVisible()
+  expect(screen.queryByText(/^(trial|shared|premium|[02]x)$/)).toBeNull()
 })
 
 it('labels even a single task price on model cards', async () => {
@@ -578,7 +617,6 @@ it('switches provider group prices, localized conditions and examples, and shows
         groupRatio={{ default: 2 }}
         usableGroup={{ default: { desc: '', ratio: 2 } }}
         endpointMap={{}}
-        autoGroups={[]}
         priceRate={1}
         usdExchangeRate={1}
         tokenUnit='M'
@@ -634,7 +672,6 @@ function renderModelDetails(target: PricingModel) {
         groupRatio={{ default: 2 }}
         usableGroup={{ default: { desc: '', ratio: 2 } }}
         endpointMap={{}}
-        autoGroups={[]}
         priceRate={1}
         usdExchangeRate={1}
         tokenUnit='M'
@@ -642,6 +679,23 @@ function renderModelDetails(target: PricingModel) {
     </QueryClientProvider>
   )
 }
+
+it('wraps long provider names and keeps the detail tabs keyboard accessible', async () => {
+  const user = userEvent.setup()
+  const vendor = 'ProviderWithALongUnbrokenIdentifierAndRegionalSuffix'
+  renderModelDetails({ ...model, vendor_name: vendor })
+  const header = screen.getByRole('banner')
+  expect(within(header).getByText(vendor)).toHaveClass('wrap-anywhere')
+  const tabs = within(screen.getByRole('tablist', { name: 'Model details' }))
+  const overview = tabs.getByRole('tab', { name: 'Overview' })
+  expect(overview).toHaveAttribute('aria-selected', 'true')
+  overview.focus()
+  await user.keyboard('{ArrowRight}{Enter}')
+  expect(tabs.getByRole('tab', { name: 'Performance' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+})
 
 it('shows the chat token price beside a plugin that cannot use it when ordinary requests still pay it', async () => {
   renderModelDetails({

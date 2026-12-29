@@ -51,25 +51,37 @@ export function ErrorState(props: ErrorStateProps) {
         props.className
       )}
     >
-      <EmptyHeader>
-        <EmptyMedia variant='icon'>
-          <Icon className='text-destructive size-6' />
+      <EmptyHeader role='alert' className='max-w-full min-w-0 sm:max-w-sm'>
+        <EmptyMedia
+          variant='icon'
+          className='bg-destructive/10 text-destructive size-12 rounded-2xl'
+          aria-hidden='true'
+        >
+          <Icon className='size-6' />
         </EmptyMedia>
-        <EmptyTitle>
+        <EmptyTitle className='wrap-anywhere'>
           {props.title ?? t('Oops! Something went wrong')}
         </EmptyTitle>
         {props.description != null && (
-          <EmptyDescription>{props.description}</EmptyDescription>
+          <EmptyDescription className='wrap-anywhere'>
+            {props.description}
+          </EmptyDescription>
         )}
       </EmptyHeader>
-      <EmptyContent>
-        {props.onRetry != null && (
-          <Button variant='outline' size='sm' onClick={props.onRetry}>
-            {t('Retry')}
-          </Button>
-        )}
-        {props.action}
-      </EmptyContent>
+      {(props.onRetry != null || props.action != null) && (
+        <EmptyContent>
+          {props.onRetry != null && (
+            <Button
+              variant='outline'
+              className='min-h-10 rounded-xl px-5'
+              onClick={props.onRetry}
+            >
+              {t('Retry')}
+            </Button>
+          )}
+          {props.action}
+        </EmptyContent>
+      )}
     </Empty>
   )
 }

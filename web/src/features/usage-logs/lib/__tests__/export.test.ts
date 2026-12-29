@@ -72,7 +72,7 @@ async function chineseTranslator() {
 }
 
 describe('usage log CSV export', () => {
-  test('header in the user view has no user or channel column', async () => {
+  test('header in the user view omits user, group and channel', async () => {
     const t = await chineseTranslator()
 
     const header = getLogCsvHeader(false, t)
@@ -80,6 +80,7 @@ describe('usage log CSV export', () => {
     expect(header[0]).toBe('时间')
     expect(header).not.toContain('用户')
     expect(header).not.toContain('渠道')
+    expect(header).not.toContain('Group')
   })
 
   test('administrator row shows the user and channel next to the matching header', async () => {
@@ -90,7 +91,40 @@ describe('usage log CSV export', () => {
 
     expect(row).toHaveLength(header.length)
     expect(row[header.indexOf('用户')]).toBe('alice')
+    expect(row[header.indexOf('Group')]).toBe('default')
     expect(row[header.indexOf('渠道')]).toBe('#162 azure')
+  })
+
+  test('preserves the charge and action without exposing routing details in personal CSV messages', async () => {
+    const t = await chineseTranslator()
+    const log = {
+      ...consumeLog,
+      content: 'Model fixed price 1.75, group ratio 1.50, action blend',
+      other: JSON.stringify({
+        content_parts: [
+          {
+            key: 'Model fixed price {{model_price}}, group ratio {{group_ratio}}, action {{action}}',
+            params: {
+              model_price: '1.75',
+              group_ratio: '1.50',
+              action: 'blend',
+            },
+          },
+          {
+            key: 'User group will be upgraded to {{group}}',
+            params: { group: 'private-route' },
+          },
+        ],
+      }),
+    }
+    const message = getLogCsvRow(log, false, t).at(-1)
+    expect(message).toContain('1.75')
+    expect(message).toContain('blend')
+    expect(message).not.toMatch(/group|1\.50|private-route/i)
+    expect(getLogCsvRow(log, true, t).at(-1)).toContain('group ratio 1.50')
+    expect(getLogCsvRow({ ...log, other: '' }, false, t).at(-1)).toBe(
+      'Model fixed price 1.75, action blend'
+    )
   })
 
   test('consume log row matches the log table values', async () => {
@@ -100,7 +134,6 @@ describe('usage log CSV export', () => {
       '2026-10-12 08:30:05',
       '消费',
       'prod',
-      'default',
       'gpt-4o-mini',
       '是',
       '2008',
@@ -153,7 +186,7 @@ describe('usage log CSV export', () => {
     const row = getLogCsvRow(topup, false, t)
 
     expect(row.slice(1, 2)).toEqual(['充值'])
-    expect(row.slice(5, 12)).toEqual(['', '', '', '', '', '', ''])
+    expect(row.slice(4, 11)).toEqual(['', '', '', '', '', '', ''])
     expect(row.at(-1)).toBe('充值 $5')
   })
 

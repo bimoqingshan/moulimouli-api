@@ -227,11 +227,19 @@ it('supports keyboard period changes, back navigation and empty windows without 
   }))
   const router = renderRankings('/rankings?period=week')
   const week = await screen.findByRole('tab', { name: '7 days' })
+  const periods = screen.getByRole('tablist', { name: 'Period' })
+  expect(periods).toHaveClass('grid-cols-4')
+  expect(week).toHaveClass('min-h-11', 'wrap-anywhere', 'whitespace-normal')
+  expect(periods).toAppearBefore(screen.getByRole('tabpanel'))
   expect(week).toHaveAttribute('aria-selected', 'true')
   await screen.findByText('1.0K')
   week.focus()
   await user.keyboard('{ArrowRight}{Enter}')
   expect(await screen.findByText('No usage in this period')).toBeVisible()
+  const currentPanel = within(screen.getByRole('tabpanel'))
+  expect(currentPanel.getByRole('status')).toHaveTextContent(
+    'Choose another period to check for activity.'
+  )
   expect(screen.queryByText(model)).toBeNull()
   expect(screen.getByRole('tab', { name: '30 days' })).toHaveAttribute(
     'aria-selected',

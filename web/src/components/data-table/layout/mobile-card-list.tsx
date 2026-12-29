@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Row, Table } from '@tanstack/react-table'
-import { Database } from 'lucide-react'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -39,18 +38,12 @@ For commercial licensing, please contact support@quantumnous.com
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { EmptyState } from '@/components/empty-state'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
-import { tableHasCompactMeta } from './card-cell-utils'
+import { dataTableCardClassName, tableHasCompactMeta } from './card-cell-utils'
 import { CardRowContent } from './card-row-content'
 
 interface MobileCardListProps<TData> {
@@ -65,14 +58,14 @@ interface MobileCardListProps<TData> {
 
 function ListSkeleton() {
   return (
-    <div className='divide-y overflow-hidden rounded-lg border'>
+    <div className='flex min-w-0 flex-col gap-3'>
       {[1, 2, 3, 4, 5].map((i) => (
-        <div key={i} className='px-3 py-2.5'>
+        <div key={i} className={dataTableCardClassName}>
           <div className='flex items-center justify-between'>
             <Skeleton className='h-4 w-32' />
             <Skeleton className='h-5 w-16 rounded-md' />
           </div>
-          <div className='mt-1.5 grid grid-cols-2 gap-2'>
+          <div className='mt-3 grid grid-cols-2 gap-2'>
             <div className='flex-1'>
               <Skeleton className='mb-1 h-2 w-8' />
               <Skeleton className='h-4 w-full' />
@@ -90,9 +83,9 @@ function ListSkeleton() {
 
 function FallbackListSkeleton() {
   return (
-    <div className='divide-y overflow-hidden rounded-lg border'>
+    <div className='flex min-w-0 flex-col gap-3'>
       {[1, 2, 3, 4, 5].map((i) => (
-        <div key={i} className='space-y-1.5 px-3 py-2.5'>
+        <div key={i} className={cn(dataTableCardClassName, 'space-y-2')}>
           {[1, 2, 3].map((j) => (
             <div key={j} className='flex items-center justify-between'>
               <Skeleton className='h-2.5 w-16' />
@@ -107,9 +100,6 @@ function FallbackListSkeleton() {
 
 /**
  * Mobile-optimized list view for table data.
- *
- * Renders rows inside a single bordered container with dividers —
- * a Vercel/Stripe-style list rather than individual cards.
  *
  * Per-row content is shared with the desktop card view via
  * {@link CardRowContent}; see `card-row-content.tsx` for the column-meta
@@ -127,9 +117,6 @@ export function MobileCardList<TData>(props: MobileCardListProps<TData>) {
   } = props
   const { t } = useTranslation()
 
-  const resolvedEmptyTitle = emptyTitle ?? t('No Data')
-  const resolvedEmptyDescription = emptyDescription ?? t('No data available')
-
   const visibleColumns = table.getVisibleLeafColumns()
   const hasCompactMeta = React.useMemo(
     () => tableHasCompactMeta(table),
@@ -145,24 +132,19 @@ export function MobileCardList<TData>(props: MobileCardListProps<TData>) {
 
   if (!rows || rows.length === 0) {
     return (
-      <div className='rounded-lg border p-6'>
-        <Empty className='border-none p-0'>
-          <EmptyHeader>
-            <EmptyMedia variant='icon'>
-              <Database className='size-6' />
-            </EmptyMedia>
-            <EmptyTitle>{resolvedEmptyTitle}</EmptyTitle>
-            <EmptyDescription>{resolvedEmptyDescription}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </div>
+      <EmptyState
+        bordered
+        className='min-h-56'
+        title={emptyTitle}
+        description={emptyDescription ?? t('No data available')}
+      />
     )
   }
 
   return (
-    <div className='divide-y overflow-hidden rounded-lg border'>
+    <div className='flex min-w-0 flex-col gap-3'>
       {enableRowSelection && (
-        <label className='flex items-center gap-2 px-3 py-2 text-xs'>
+        <label className='bg-card flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium shadow-xs'>
           <Checkbox
             checked={table.getIsAllPageRowsSelected()}
             indeterminate={table.getIsSomePageRowsSelected()}
@@ -178,10 +160,9 @@ export function MobileCardList<TData>(props: MobileCardListProps<TData>) {
         return (
           <div
             key={key}
-            className={cn(
-              '[background-color:var(--data-table-card-bg,var(--table-row))] px-3 py-2.5',
-              getRowClassName?.(row)
-            )}
+            data-slot='data-table-card'
+            data-state={row.getIsSelected() ? 'selected' : undefined}
+            className={cn(dataTableCardClassName, getRowClassName?.(row))}
           >
             <div className='flex min-w-0 items-start gap-2'>
               {enableRowSelection && (

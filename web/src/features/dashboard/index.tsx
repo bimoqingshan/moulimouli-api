@@ -117,14 +117,14 @@ const LazyFlowCharts = lazy(() =>
 function LogStatCardsFallback() {
   return (
     <div
-      className='@container min-w-0 overflow-hidden rounded-2xl border shadow-xs'
+      className='@container min-w-0 overflow-hidden rounded-2xl border shadow-xs sm:rounded-3xl'
       aria-busy
     >
-      <div className='bg-border grid grid-cols-2 gap-px @2xl:grid-cols-4 @6xl:grid-cols-7'>
+      <div className='bg-border grid grid-cols-2 gap-px @2xl:grid-cols-4 @min-[68rem]:grid-cols-7'>
         {LOG_STAT_CARD_FALLBACK_KEYS.map((key) => (
           <div
             key={key}
-            className='bg-card min-w-0 space-y-3 p-3 last:col-span-2 @xl:p-4 @6xl:last:col-span-1'
+            className='bg-card min-w-0 space-y-3 p-3 last:col-span-2 @xl:p-4 @min-[68rem]:last:col-span-1 @7xl:p-5'
           >
             <Skeleton className='h-6 w-3/4' />
             <Skeleton className='h-7 w-2/3' />
@@ -324,23 +324,23 @@ export function Dashboard() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t(meta.titleKey)}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        <div className='space-y-3 sm:space-y-4'>
+        <div className='@container min-w-0 space-y-4 sm:space-y-5'>
           <div className='flex min-w-0 flex-wrap items-center justify-between gap-3'>
             {showSectionTabs ? (
               <Tabs
                 value={activeSection}
                 onValueChange={handleSectionChange}
-                className='max-w-full min-w-0'
+                className='w-full max-w-full min-w-0 @2xl:w-auto'
               >
                 <TabsList
                   aria-label={t('Dashboard')}
-                  className='max-w-full flex-wrap justify-start rounded-xl group-data-horizontal/tabs:h-auto'
+                  className='bg-card w-full max-w-full flex-wrap justify-start gap-1 rounded-2xl shadow-xs group-data-horizontal/tabs:h-auto'
                 >
                   {visibleSections.map((section) => (
                     <TabsTrigger
                       key={section}
                       value={section}
-                      className='h-auto min-h-9 rounded-lg px-3 whitespace-normal'
+                      className='data-active:bg-foreground data-active:text-background dark:data-active:bg-foreground dark:data-active:text-background h-auto min-h-9 flex-auto rounded-xl px-3 text-xs wrap-anywhere whitespace-normal @lg:px-4 @lg:text-sm'
                     >
                       {t(SECTION_META[section].titleKey)}
                     </TabsTrigger>
@@ -351,7 +351,7 @@ export function Dashboard() {
               <div />
             )}
             {sectionActions != null && (
-              <div className='flex min-w-0 flex-wrap items-center gap-2'>
+              <div className='ms-auto flex min-w-0 flex-wrap items-center gap-2'>
                 {sectionActions}
               </div>
             )}

@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { ChartNoAxesColumn } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
@@ -87,13 +86,14 @@ export function Rankings() {
     !snapshot.vendor_share_history.points.length
   ) {
     rankingsContent = (
-      <EmptyState
-        bordered
-        className='bg-card min-h-72 rounded-2xl'
-        icon={ChartNoAxesColumn}
-        title={t('No usage in this period')}
-        description={t('Choose another period to check for activity.')}
-      />
+      <div role='status'>
+        <EmptyState
+          bordered
+          className='bg-card min-h-72 rounded-3xl [&_[data-slot=empty-title]]:text-lg'
+          title={t('No usage in this period')}
+          description={t('Choose another period to check for activity.')}
+        />
+      </div>
     )
   } else {
     rankingsContent = (
@@ -139,7 +139,7 @@ export function Rankings() {
                 <TabsContent
                   key={key}
                   value={key}
-                  className='min-w-0 space-y-5 sm:space-y-6'
+                  className='focus-visible:ring-ring/60 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 min-w-0 space-y-5 rounded-3xl focus-visible:ring-2 focus-visible:ring-offset-2 motion-safe:duration-200 sm:space-y-6'
                 >
                   {key === period && rankingsContent}
                 </TabsContent>

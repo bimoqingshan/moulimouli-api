@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -138,7 +139,7 @@ export function SystemTaskHistory(props: { activeRefreshAt: number }) {
           <>
             <NativeSelect
               aria-label={t('Type')}
-              className='max-w-full'
+              className='max-w-full [&>select]:h-10 [&>select]:rounded-xl sm:[&>select]:h-9'
               value={filters.type}
               onChange={(event) => {
                 setFilters((previous) => ({
@@ -157,7 +158,7 @@ export function SystemTaskHistory(props: { activeRefreshAt: number }) {
             </NativeSelect>
             <NativeSelect
               aria-label={t('Status')}
-              className='max-w-full'
+              className='max-w-full [&>select]:h-10 [&>select]:rounded-xl sm:[&>select]:h-9'
               value={filters.status}
               onChange={(event) => {
                 setFilters((previous) => ({
@@ -183,6 +184,7 @@ export function SystemTaskHistory(props: { activeRefreshAt: number }) {
           <Button
             variant='destructive'
             size='sm'
+            className='h-10 rounded-xl px-3 sm:h-9'
             disabled={
               historyQuery.isFetching ||
               historyQuery.isError ||
@@ -191,6 +193,7 @@ export function SystemTaskHistory(props: { activeRefreshAt: number }) {
             }
             onClick={() => setCleanupOpen(true)}
           >
+            <Trash2 aria-hidden='true' />
             {t('Clean task history')}
           </Button>
         }

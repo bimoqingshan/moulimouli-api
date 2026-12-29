@@ -21,7 +21,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, BookOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { MouliBrandLogo } from '@/components/brand'
+import aboutScene from '@/assets/scenes/about.webp'
 import { DocumentationLink } from '@/components/documentation-link'
 import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
@@ -39,129 +39,136 @@ import { getAboutContent } from './api'
 function EmptyAboutState() {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const { systemName, logo, loading, logoLoaded } = useSystemConfig()
+  const { systemName } = useSystemConfig()
   const docs = getDocumentationUrl(status)
   const pricing = useTopNavLinks().find((link) => link.href === '/pricing')
   const currentYear = new Date().getFullYear()
 
   return (
-    <div className='mx-auto max-w-3xl px-1 pt-12 pb-8 text-center wrap-anywhere sm:pt-20'>
-      <div className='mx-auto flex max-w-2xl flex-col items-center gap-6'>
-        <div className='bg-card grid size-20 place-items-center rounded-3xl border shadow-xs'>
-          <MouliBrandLogo
-            src={logo}
-            alt=''
-            loading={loading}
-            logoLoaded={logoLoaded}
-            className='size-14 rounded-xl object-contain'
-          />
-        </div>
-        <div>
-          <div className='text-brand-accent-ink text-sm font-medium'>
+    <main className='mx-auto w-full max-w-[1248px] px-5 pt-26 pb-16 wrap-anywhere sm:px-8 sm:pt-32 lg:pt-40'>
+      <section className='grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-12'>
+        <div className='mx-auto flex max-w-xl min-w-0 flex-col items-center text-center lg:items-start lg:text-start'>
+          <div className='inline-flex items-center gap-2.5 text-sm font-medium'>
+            <span aria-hidden='true' className='gateway-mark' />
             {t('Unified AI gateway')}
           </div>
-          <h1 className='display-heading mt-3 text-4xl text-balance sm:text-5xl'>
+          <h1 className='display-heading mt-4 max-w-full text-[clamp(2.25rem,5vw,4rem)] leading-[1.1] text-balance'>
             {systemName}
+            <span aria-hidden='true' className='gateway-stop' />
           </h1>
-          <p className='text-muted-foreground mx-auto mt-5 max-w-xl text-base leading-8 text-pretty sm:text-lg'>
+          <p className='text-muted-foreground mt-5 text-base leading-relaxed text-pretty sm:text-lg'>
             {t(
               'Use one key for text, images, video, audio and music. Keep your OpenAI SDK and switch between compatible models by changing the model ID.'
             )}
           </p>
+          {(docs || (pricing && !pricing.requiresAuth)) && (
+            <div className='mt-7 flex max-w-full flex-wrap justify-center gap-3 lg:justify-start'>
+              {docs && (
+                <DocumentationLink
+                  href={docs}
+                  className={buttonVariants({
+                    size: 'lg',
+                    className:
+                      'gateway-action h-auto min-h-11 max-w-full rounded-xl px-5 py-2 whitespace-normal',
+                  })}
+                >
+                  <BookOpen aria-hidden='true' />
+                  {t('Quick Integration')}
+                </DocumentationLink>
+              )}
+              {pricing && !pricing.requiresAuth && (
+                <Link
+                  to='/pricing'
+                  className={buttonVariants({
+                    variant: 'outline',
+                    size: 'lg',
+                    className:
+                      'h-auto min-h-11 max-w-full rounded-xl px-5 py-2 whitespace-normal',
+                  })}
+                >
+                  {t('View Pricing')}
+                  <ArrowRight
+                    aria-hidden='true'
+                    className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-1'
+                  />
+                </Link>
+              )}
+            </div>
+          )}
         </div>
-        {(docs || (pricing && !pricing.requiresAuth)) && (
-          <div className='flex flex-wrap justify-center gap-3'>
-            {docs && (
-              <DocumentationLink
-                href={docs}
-                className={buttonVariants({
-                  size: 'lg',
-                  className: 'gateway-action h-11 px-5',
-                })}
-              >
-                <BookOpen aria-hidden='true' />
-                {t('Quick Integration')}
-              </DocumentationLink>
-            )}
-            {pricing && !pricing.requiresAuth && (
-              <Link
-                to='/pricing'
-                className={buttonVariants({
-                  variant: 'outline',
-                  size: 'lg',
-                  className: 'h-11 px-5',
-                })}
-              >
-                {t('View Pricing')}
-                <ArrowRight aria-hidden='true' />
-              </Link>
-            )}
-          </div>
-        )}
-        <div className='text-muted-foreground mt-6 w-full space-y-2 border-t pt-7 text-sm leading-relaxed [&_a]:underline-offset-4'>
-          <p>
-            {t('New API Project Repository:')}{' '}
-            <a
-              href='https://github.com/QuantumNous/new-api'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-primary hover:underline'
-            >
-              {t('https://github.com/QuantumNous/new-api')}
-            </a>
-          </p>
-          <p className='text-muted-foreground'>
-            <a
-              href='https://github.com/QuantumNous/new-api'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-primary hover:underline'
-            >
-              {t('NewAPI')}
-            </a>{' '}
-            © {currentYear}{' '}
-            <a
-              href='https://github.com/QuantumNous'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-primary hover:underline'
-            >
-              {t('QuantumNous')}
-            </a>{' '}
-            {t('| Based on')}{' '}
-            <a
-              href='https://github.com/songquanpeng/one-api'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-primary hover:underline'
-            >
-              {t('One API')}
-            </a>{' '}
-            © 2023{' '}
-            <a
-              href='https://github.com/songquanpeng'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-primary hover:underline'
-            >
-              {t('JustSong')}
-            </a>
-          </p>
-          <p className='text-muted-foreground'>
-            {t('This project must be used in compliance with the')}{' '}
-            <a
-              href='https://github.com/QuantumNous/new-api/blob/main/LICENSE'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-primary hover:underline'
-            >
-              {t('AGPL v3.0 License')}
-            </a>
-            .
-          </p>
+        <div className='bg-brand-accent-wash motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 mx-auto w-full max-w-2xl overflow-hidden rounded-3xl motion-safe:duration-500'>
+          <img
+            src={aboutScene}
+            alt=''
+            width={1774}
+            height={887}
+            className='aspect-2/1 w-full object-cover dark:brightness-90'
+          />
         </div>
-      </div>
-    </div>
+      </section>
+      <footer className='text-muted-foreground [&_a]:hover:text-brand-accent-ink mt-10 grid gap-2 border-t pt-7 text-center text-sm leading-relaxed sm:mt-16 lg:mt-24 [&_a]:underline-offset-4 [&_a]:focus-visible:underline [&_a]:motion-safe:transition-colors'>
+        <p>
+          {t('New API Project Repository:')}{' '}
+          <a
+            href='https://github.com/QuantumNous/new-api'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            {t('https://github.com/QuantumNous/new-api')}
+          </a>
+        </p>
+        <p className='text-muted-foreground'>
+          <a
+            href='https://github.com/QuantumNous/new-api'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            {t('NewAPI')}
+          </a>{' '}
+          © {currentYear}{' '}
+          <a
+            href='https://github.com/QuantumNous'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            {t('QuantumNous')}
+          </a>{' '}
+          {t('| Based on')}{' '}
+          <a
+            href='https://github.com/songquanpeng/one-api'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            {t('One API')}
+          </a>{' '}
+          © 2023{' '}
+          <a
+            href='https://github.com/songquanpeng'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            {t('JustSong')}
+          </a>
+        </p>
+        <p className='text-muted-foreground'>
+          {t('This project must be used in compliance with the')}{' '}
+          <a
+            href='https://github.com/QuantumNous/new-api/blob/main/LICENSE'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='text-primary hover:underline'
+          >
+            {t('AGPL v3.0 License')}
+          </a>
+          .
+        </p>
+      </footer>
+    </main>
   )
 }
 
@@ -203,7 +210,7 @@ export function About() {
 
   if (!hasContent) {
     return (
-      <PublicLayout>
+      <PublicLayout showMainContainer={false}>
         <EmptyAboutState />
       </PublicLayout>
     )

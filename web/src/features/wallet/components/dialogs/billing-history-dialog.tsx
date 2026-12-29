@@ -35,6 +35,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -104,11 +105,23 @@ export function BillingHistoryDialog({
       <Dialog
         open={open}
         onOpenChange={onOpenChange}
-        title={t('Billing History')}
+        title={
+          <span className='flex items-center gap-3'>
+            <IconBadge
+              size='title'
+              className='bg-brand-accent-wash text-brand-accent-ink rounded-xl'
+            >
+              <ReceiptText />
+            </IconBadge>
+            {t('Billing History')}
+          </span>
+        }
+        titleClassName='console-page-title text-xl'
+        descriptionClassName='text-pretty'
         description={t(
           'View your topup transaction records and payment history'
         )}
-        contentClassName='flex max-h-(--dialog-available-height) flex-col max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-4xl'
+        contentClassName='flex max-h-(--dialog-available-height) flex-col rounded-3xl max-sm:w-[calc(100vw-1.5rem)] max-sm:p-4 sm:max-w-3xl motion-reduce:animate-none'
         contentHeight='auto'
         footerClassName='sm:justify-between sm:px-6 sm:py-3'
         footer={
@@ -123,6 +136,7 @@ export function BillingHistoryDialog({
                 <Button
                   variant='outline'
                   size='icon-lg'
+                  className='size-10 rounded-xl'
                   aria-label={t('Previous page')}
                   onClick={() => handlePageChange(page - 1)}
                   disabled={page <= 1}
@@ -138,6 +152,7 @@ export function BillingHistoryDialog({
                 <Button
                   variant='outline'
                   size='icon-lg'
+                  className='size-10 rounded-xl'
                   aria-label={t('Next page')}
                   onClick={() => handlePageChange(page + 1)}
                   disabled={page >= totalPages}
@@ -151,16 +166,19 @@ export function BillingHistoryDialog({
       >
         <div className='min-h-0 space-y-3'>
           {/* Search and Filter Bar */}
-          <div className='bg-background sticky top-0 z-10 flex items-center gap-2 py-1'>
+          <div className='bg-background/95 sticky top-0 z-10 flex items-center gap-2 pt-1 pb-2 backdrop-blur-md'>
             <div className='relative min-w-0 flex-1'>
-              <Search className='text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2' />
+              <Search
+                aria-hidden='true'
+                className='text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2'
+              />
               <Input
                 type='search'
                 aria-label={t('Search by order number...')}
                 placeholder={t('Search by order number...')}
                 value={keyword}
                 onChange={(e) => handleSearch(e.target.value)}
-                className='h-10 pl-10'
+                className='h-11 rounded-xl pl-10'
               />
             </div>
             <Select
@@ -177,7 +195,7 @@ export function BillingHistoryDialog({
             >
               <SelectTrigger
                 aria-label={t('Rows per page')}
-                className='max-w-[44%] min-w-0 data-[size=default]:h-10 sm:w-32'
+                className='max-w-[44%] min-w-0 rounded-xl data-[size=default]:h-11 sm:w-32'
               >
                 <SelectValue />
               </SelectTrigger>
@@ -200,7 +218,7 @@ export function BillingHistoryDialog({
                   (placeholder) => (
                     <div
                       key={placeholder}
-                      className='rounded-lg border p-3 sm:p-4'
+                      className='rounded-2xl border p-4 sm:p-5'
                     >
                       <div className='flex items-start justify-between'>
                         <div className='min-w-0 flex-1 space-y-2'>
@@ -221,8 +239,7 @@ export function BillingHistoryDialog({
             )}
             {!loading && records.length === 0 && (
               <EmptyState
-                icon={ReceiptText}
-                className='min-h-48'
+                className='bg-muted/30 min-h-60 rounded-2xl'
                 title={t('No billing records found')}
                 description={
                   keyword
@@ -255,7 +272,7 @@ export function BillingHistoryDialog({
                     <article
                       key={record.id}
                       aria-label={record.trade_no}
-                      className='bg-card min-w-0 rounded-xl border p-3.5 sm:p-4'
+                      className='bg-card hover:border-foreground/20 focus-within:border-brand-accent/50 min-w-0 rounded-2xl border p-4 motion-safe:transition-colors sm:p-5'
                     >
                       {/* Header Row */}
                       <div className='flex items-start justify-between gap-2'>
@@ -270,7 +287,7 @@ export function BillingHistoryDialog({
                                 number: record.trade_no,
                               })}
                               tooltip={t('Copy')}
-                              className='text-muted-foreground size-8'
+                              className='text-muted-foreground hover:text-brand-accent-ink size-9 rounded-xl'
                               iconClassName='size-3.5'
                             />
                             {isAdmin && record.user_id != null && (
@@ -282,7 +299,7 @@ export function BillingHistoryDialog({
                               />
                             )}
                           </div>
-                          <div className='text-muted-foreground text-xs'>
+                          <div className='text-muted-foreground text-xs tabular-nums'>
                             {formatTimestamp(record.create_time)}
                           </div>
                         </div>
@@ -295,7 +312,7 @@ export function BillingHistoryDialog({
                       </div>
 
                       {/* Details Grid */}
-                      <dl className='mt-3 grid min-w-0 grid-cols-2 gap-3 border-t pt-3 tabular-nums sm:grid-cols-3 sm:gap-4'>
+                      <dl className='bg-muted/35 mt-3 grid min-w-0 grid-cols-2 items-baseline gap-3 rounded-xl p-3.5 tabular-nums sm:grid-cols-3 sm:gap-4'>
                         <div className='col-span-full min-w-0 space-y-1 wrap-anywhere sm:col-span-1'>
                           <dt className='text-muted-foreground text-xs'>
                             {t('Payment Method')}
@@ -308,7 +325,7 @@ export function BillingHistoryDialog({
                           <dt className='text-muted-foreground text-xs'>
                             {t('Amount')}
                           </dt>
-                          <dd className='text-sm font-semibold'>
+                          <dd className='console-page-title text-lg'>
                             {isCNYLocalOrder
                               ? formatLocalCurrencyAmount(record.amount, {
                                   digitsLarge: 2,
@@ -326,7 +343,7 @@ export function BillingHistoryDialog({
                           <dt className='text-muted-foreground text-xs'>
                             {t('Payment')}
                           </dt>
-                          <dd className='text-foreground text-sm font-semibold'>
+                          <dd className='console-page-title text-brand-accent-ink text-lg'>
                             {isCNYLocalOrder
                               ? `¥${formatNumber(record.money)}`
                               : formatNumber(record.money)}
@@ -340,6 +357,7 @@ export function BillingHistoryDialog({
                           <Button
                             size='sm'
                             variant='outline'
+                            className='min-h-10 rounded-xl px-4'
                             onClick={() => setConfirmTradeNo(record.trade_no)}
                             disabled={completing}
                           >
@@ -361,7 +379,7 @@ export function BillingHistoryDialog({
         open={!!confirmTradeNo}
         onOpenChange={(open) => !open && setConfirmTradeNo(null)}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className='rounded-3xl'>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('Complete Order')}</AlertDialogTitle>
             <AlertDialogDescription>

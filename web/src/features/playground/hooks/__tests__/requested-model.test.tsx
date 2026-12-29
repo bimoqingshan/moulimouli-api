@@ -17,37 +17,37 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, renderHook, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, it, expect, vi } from 'vitest'
 
-import { ModelGroupSelector } from '@/components/model-group-selector'
+import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
-import { DEFAULT_CONFIG, DEFAULT_PARAMETER_ENABLED } from '../../constants'
-import { buildChatCompletionPayload, getGroupFallback } from '../../lib'
+import { DEFAULT_PARAMETER_ENABLED, STORAGE_KEYS } from '../../constants'
+import {
+  buildChatCompletionPayload,
+  getInitialPlaygroundConfig,
+} from '../../lib'
 import { usePlaygroundOptions } from '../use-playground-options'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  useAuthStore.getState().auth.setUser(null)
+  localStorage.clear()
+})
 
-it('applies the catalog model once when it is available in the current group', () => {
+it('offers the full smart-routing catalog and applies an available deep link once', async () => {
   const client = new QueryClient({
-    defaultOptions: { queries: { staleTime: Infinity } },
+    defaultOptions: { queries: { retry: false } },
   })
-  client.setQueryData(
-    ['playground-groups'],
-    [{ value: 'default', label: 'default' }]
-  )
-  client.setQueryData(
-    ['playground-models', 'default'],
-    ['a', 'b'].map((value) => ({ value, label: value }))
-  )
-  const updateConfig = vi.fn()
+  const request = vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: ['a', 'b'] },
+  })
   const options = {
-    currentGroup: 'default',
     currentModel: 'a',
-    setGroups: vi.fn(),
     setModels: vi.fn(),
-    updateConfig,
+    updateConfig: vi.fn(),
   }
   const { rerender, unmount } = renderHook(
     (requestedModel: string) =>
@@ -59,113 +59,42 @@ it('applies the catalog model once when it is available in the current group', (
       ),
     }
   )
-  expect(updateConfig).not.toHaveBeenCalledWith('model', 'missing')
+  await waitFor(() =>
+    expect(options.setModels).toHaveBeenCalledWith([
+      { value: 'a', label: 'a' },
+      { value: 'b', label: 'b' },
+    ])
+  )
+  expect(request).toHaveBeenCalledWith('/api/user/models', {
+    params: { group: 'auto' },
+  })
+  expect(request).not.toHaveBeenCalledWith('/api/user/self/groups')
+  expect(options.updateConfig).not.toHaveBeenCalledWith('model', 'missing')
   rerender('b')
-  expect(updateConfig).toHaveBeenCalledWith('model', 'b')
-  updateConfig.mockClear()
+  expect(options.updateConfig).toHaveBeenCalledWith('model', 'b')
+  options.updateConfig.mockClear()
   rerender('b')
-  expect(updateConfig).not.toHaveBeenCalled()
+  expect(options.updateConfig).not.toHaveBeenCalled()
   unmount()
   client.clear()
 })
 
-it('prefers auto group fallback and sends routing_strategy only for auto', () => {
-  expect(
-    getGroupFallback(
-      [
-        { value: 'default', label: 'Default group', ratio: 1 },
-        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
-      ],
-      'missing'
-    )
-  ).toBe('auto')
-  expect(
-    getGroupFallback(
-      [
-        { value: 'default', label: 'Default group', ratio: 1 },
-        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
-      ],
-      'default'
-    )
-  ).toBe('auto')
-  expect(
-    getGroupFallback(
-      [
-        { value: 'default', label: 'Default group', ratio: 1 },
-        { value: 'vip', label: 'vip', ratio: 2 },
-        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
-      ],
-      'default'
-    )
-  ).toBeNull()
-  expect(
-    getGroupFallback(
-      [{ value: 'default', label: 'Default group', ratio: 1 }],
-      'missing'
-    )
-  ).toBe('default')
-
-  const autoPayload = buildChatCompletionPayload(
+it('ignores saved manual routing while retaining the model and generation settings', () => {
+  useAuthStore.getState().auth.setUser({ id: 43, username: 'tester', role: 1 })
+  localStorage.setItem(
+    `${STORAGE_KEYS.CONFIG}:43`,
+    JSON.stringify({
+      model: 'b',
+      group: 'vip',
+      routingStrategy: 'speed',
+      temperature: 0.3,
+    })
+  )
+  const payload = buildChatCompletionPayload(
     [],
-    { ...DEFAULT_CONFIG, group: 'auto', routingStrategy: 'speed' },
+    getInitialPlaygroundConfig(),
     DEFAULT_PARAMETER_ENABLED
   )
-  expect(autoPayload.routing_strategy).toBe('speed')
-
-  const directPayload = buildChatCompletionPayload(
-    [],
-    { ...DEFAULT_CONFIG, group: 'default', routingStrategy: 'speed' },
-    DEFAULT_PARAMETER_ENABLED
-  )
-  expect(directPayload.routing_strategy).toBeUndefined()
-})
-
-it('shows only Routing Strategy when a single route group exists alongside auto', async () => {
-  const user = userEvent.setup()
-  const onRoutingStrategyChange = vi.fn()
-  const { rerender } = render(
-    <ModelGroupSelector
-      selectedModel='gpt-4o'
-      models={[{ value: 'gpt-4o', label: 'gpt-4o' }]}
-      onModelChange={() => {}}
-      selectedGroup='auto'
-      groups={[
-        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
-        { value: 'default', label: 'Default group', ratio: 1 },
-      ]}
-      onGroupChange={() => {}}
-      routingStrategy='balanced'
-      defaultRoutingStrategy='balanced'
-      onRoutingStrategyChange={onRoutingStrategyChange}
-    />
-  )
-
-  await user.click(screen.getByRole('combobox'))
-  expect(screen.queryByText('Model Group')).toBeNull()
-  expect(screen.queryByText('Default group')).toBeNull()
-  expect(await screen.findByText('Routing Strategy')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Speed first' }))
-  expect(onRoutingStrategyChange).toHaveBeenCalledWith('speed')
-
-  rerender(
-    <ModelGroupSelector
-      selectedModel='gpt-4o'
-      models={[{ value: 'gpt-4o', label: 'gpt-4o' }]}
-      onModelChange={() => {}}
-      selectedGroup='auto'
-      groups={[
-        { value: 'auto', label: 'Smart Routing', ratio: 'auto' },
-        { value: 'default', label: 'Default group', ratio: 1 },
-        { value: 'vip', label: 'vip', ratio: 2 },
-      ]}
-      onGroupChange={() => {}}
-      routingStrategy='balanced'
-      defaultRoutingStrategy='balanced'
-      onRoutingStrategyChange={onRoutingStrategyChange}
-    />
-  )
-
-  expect(await screen.findByText('Model Group')).toBeVisible()
-  expect(screen.getByText('Default group')).toBeVisible()
-  expect(screen.getByText('Routing Strategy')).toBeVisible()
+  expect(payload).toMatchObject({ group: 'auto', model: 'b', temperature: 0.3 })
+  expect(payload).not.toHaveProperty('routing_strategy')
 })

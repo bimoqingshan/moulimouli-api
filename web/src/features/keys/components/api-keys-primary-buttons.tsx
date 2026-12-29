@@ -68,17 +68,20 @@ export function ApiKeysPrimaryButtons() {
             <Button
               variant='outline'
               size='sm'
-              className='h-10 rounded-lg px-3 sm:px-4'
+              className='group/address h-10 rounded-xl px-3 sm:px-4'
             />
           }
         >
           <Globe aria-hidden='true' />
           {t('API Addresses')}
-          <ChevronDown aria-hidden='true' />
+          <ChevronDown
+            aria-hidden='true'
+            className='group-aria-expanded/address:rotate-180 motion-safe:transition-transform'
+          />
         </PopoverTrigger>
         <PopoverContent
           align='end'
-          className='max-h-[min(28rem,var(--available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl p-3 shadow-lg'
+          className='max-h-[min(28rem,var(--available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl p-3 shadow-lg'
         >
           <PopoverTitle>{t('API Addresses')}</PopoverTitle>
           {loading ? (
@@ -120,11 +123,7 @@ export function ApiKeysPrimaryButtons() {
           )}
         </PopoverContent>
       </Popover>
-      <Button
-        size='sm'
-        className='gateway-action h-10 rounded-lg px-3 font-semibold sm:px-4'
-        onClick={() => setOpen('create')}
-      >
+      <Button variant='brand' size='lg' onClick={() => setOpen('create')}>
         <Plus className='h-4 w-4' />
         {t('Create API Key')}
       </Button>

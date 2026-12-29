@@ -100,10 +100,10 @@ function PulseCard(props: {
       role='region'
       aria-label={props.title}
       data-card-hover='false'
-      className='min-w-0 gap-0 p-0'
+      className='min-w-0 gap-0 rounded-3xl p-0 shadow-xs'
     >
       <header className='border-b p-4 sm:px-6 sm:py-5'>
-        <h2 className='inline-flex items-center gap-2 text-lg font-semibold tracking-tight'>
+        <h2 className='display-heading inline-flex items-center gap-2 text-xl'>
           {props.icon}
           {props.title}
         </h2>
@@ -126,7 +126,7 @@ function PulseEmpty(props: { label: string }) {
 
 function MoverRow(props: { row: RankingMover; intent: 'up' | 'down' }) {
   return (
-    <li className='flex min-w-0 items-center gap-3 py-3'>
+    <li className='focus-within:bg-muted/45 hover:bg-muted/45 -mx-2 flex min-w-0 items-center gap-3 px-2 py-3 motion-safe:transition-colors'>
       {props.row.vendor_icon && (
         <span aria-hidden='true' className='shrink-0'>
           {getLobeIcon(props.row.vendor_icon, 20)}

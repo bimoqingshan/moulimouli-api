@@ -28,6 +28,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 
 type SettingsPageContextValue = {
   actionsContainer: HTMLDivElement | null
@@ -123,7 +124,6 @@ export function SettingsPageFormActions(props: SettingsPageFormActionsProps) {
       {props.onReset && (
         <Button
           type='button'
-          size='sm'
           variant={props.resetVariant ?? 'outline'}
           onClick={props.onReset}
           disabled={props.isResetDisabled || props.isSaving}
@@ -135,11 +135,16 @@ export function SettingsPageFormActions(props: SettingsPageFormActionsProps) {
       <Button
         ref={props.saveButtonRef}
         type='button'
-        size='sm'
+        className='gateway-action font-semibold'
+        aria-busy={props.isSaving}
         onClick={props.onSave}
         disabled={props.isSaving || props.isSaveDisabled}
       >
-        <Save data-icon='inline-start' />
+        {props.isSaving ? (
+          <Spinner aria-hidden data-icon='inline-start' />
+        ) : (
+          <Save data-icon='inline-start' />
+        )}
         <span>{t(saveLabel)}</span>
       </Button>
     </SettingsPageActionsPortal>

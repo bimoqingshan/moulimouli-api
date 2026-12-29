@@ -104,8 +104,11 @@ it('loads an external document again after a server error and identifies the des
   renderPublicPage(DocumentPage)
   expect(await screen.findByText('Service unavailable')).toBeVisible()
   await user.click(await screen.findByRole('button', { name: 'Retry' }))
+  const link = await screen.findByRole('link', { name: /View document/ })
   expect(
-    await screen.findByRole('link', { name: /View document/ })
-  ).toHaveAttribute('href', 'https://example.com/policy')
+    screen.getByRole('heading', { level: 1, name: 'Policy' })
+  ).toBeVisible()
+  expect(link).toHaveAttribute('href', 'https://example.com/policy')
+  expect(link).toHaveAccessibleDescription('https://example.com/policy')
   expect(screen.getByText('https://example.com/policy')).toBeVisible()
 })

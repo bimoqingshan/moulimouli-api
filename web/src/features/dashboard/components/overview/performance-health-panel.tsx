@@ -17,11 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Gauge, HeartPulse, RotateCw, Timer } from 'lucide-react'
+import { Gauge, HeartPulse, Timer } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { getDashboardPerfMetricsSummary } from '@/features/performance-metrics/api'
 import {
@@ -62,101 +61,83 @@ export function PerformanceHealthPanel() {
   const topModels = useMemo(() => models.slice(0, TOP_MODEL_LIMIT), [models])
   return (
     <PanelWrapper
-      title={
-        <span className='flex items-center gap-2'>
-          <IconBadge tone='success' size='sm'>
-            <HeartPulse />
-          </IconBadge>
-          {t('Performance health')}
-        </span>
-      }
+      title={t('Performance health')}
+      icon={HeartPulse}
+      tone='success'
       description={t('Performance metrics for the last 24 hours')}
       loading={metricsQuery.isLoading}
       empty={!metricsQuery.data && metricsQuery.isError}
       error={metricsQuery.isError}
-      headerActions={
-        <Button
-          variant='outline'
-          size='icon-lg'
-          onClick={() => void metricsQuery.refetch()}
-          disabled={metricsQuery.isFetching}
-          aria-label={t('Refresh')}
-          title={t('Refresh')}
-        >
-          <RotateCw
-            className={cn(
-              metricsQuery.isFetching && 'motion-safe:animate-spin'
-            )}
-            aria-hidden
-          />
-        </Button>
-      }
+      refreshing={metricsQuery.isFetching}
+      onRefresh={() => void metricsQuery.refetch()}
     >
-      <div className='@container space-y-4 p-4 sm:p-5'>
-        <div className='grid gap-2 @lg:grid-cols-3'>
-          <MetricCell
-            icon={HeartPulse}
-            label={t('Success rate')}
-            value={formatUptimePct(summary?.success_rate ?? Number.NaN)}
-            valueClassName={getSuccessRateTextClass(
-              summary?.success_rate ?? Number.NaN
-            )}
-            tone='success'
-          />
-          <MetricCell
-            icon={Timer}
-            label={t('Average latency')}
-            value={formatLatency(summary?.avg_latency_ms ?? 0)}
-            tone='warning'
-          />
-          <MetricCell
-            icon={Gauge}
-            label={t('Throughput')}
-            value={formatThroughput(summary?.avg_tps ?? 0)}
-            tone='info'
-          />
-        </div>
-
-        {topModels.length ? (
-          <div>
-            <span className='text-muted-foreground mb-2 block text-xs font-medium'>
-              {t('Top models by traffic')}
-            </span>
-            <div className='grid grid-cols-1 gap-x-6 @xl:grid-cols-2'>
-              {topModels.map((model) => (
-                <div
-                  key={model.model_name}
-                  className='flex min-w-0 items-center justify-between gap-3 border-b py-2.5 last:border-0'
-                >
-                  <span className='min-w-0 flex-1 font-mono text-xs wrap-anywhere'>
-                    {model.model_name}
-                  </span>
-                  <span className='inline-flex shrink-0 items-center gap-1'>
-                    <span
-                      className={cn(
-                        'size-1.5 rounded-full',
-                        getSuccessRateDotClass(model.success_rate)
-                      )}
-                      aria-hidden='true'
-                    />
-                    <span
-                      className={cn(
-                        'font-mono text-sm font-semibold tabular-nums',
-                        getSuccessRateTextClass(model.success_rate)
-                      )}
-                    >
-                      {formatUptimePct(model.success_rate)}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
+      <div className='@container/health p-4 sm:p-5'>
+        <div className='grid min-w-0 items-center gap-4 @5xl/health:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] @5xl/health:gap-6'>
+          <div className='bg-muted/45 border-border/50 grid min-w-0 divide-y rounded-2xl border px-4 py-1 @lg/health:grid-cols-3 @lg/health:divide-x @lg/health:divide-y-0 @lg/health:px-1 @lg/health:py-4'>
+            <MetricCell
+              icon={HeartPulse}
+              label={t('Success rate')}
+              value={formatUptimePct(summary?.success_rate ?? Number.NaN)}
+              valueClassName={getSuccessRateTextClass(
+                summary?.success_rate ?? Number.NaN
+              )}
+              tone='success'
+            />
+            <MetricCell
+              icon={Timer}
+              label={t('Average latency')}
+              value={formatLatency(summary?.avg_latency_ms ?? 0)}
+              tone='warning'
+            />
+            <MetricCell
+              icon={Gauge}
+              label={t('Throughput')}
+              value={formatThroughput(summary?.avg_tps ?? 0)}
+              tone='info'
+            />
           </div>
-        ) : (
-          <p className='text-muted-foreground py-3 text-center text-sm'>
-            {t('No performance data available')}
-          </p>
-        )}
+
+          {topModels.length ? (
+            <div className='min-w-0'>
+              <span className='text-muted-foreground mb-1.5 block text-xs font-medium'>
+                {t('Top models by traffic')}
+              </span>
+              <ul className='grid grid-cols-1 gap-x-6 @xl/health:grid-cols-2'>
+                {topModels.map((model) => (
+                  <li
+                    key={model.model_name}
+                    className='border-border/55 flex min-w-0 items-center justify-between gap-3 border-b py-2 last:border-0 @xl/health:[&:nth-last-child(2):odd]:border-0'
+                  >
+                    <span className='min-w-0 flex-1 font-mono text-xs wrap-anywhere'>
+                      {model.model_name}
+                    </span>
+                    <span className='inline-flex shrink-0 items-center gap-1.5'>
+                      <span
+                        className={cn(
+                          'size-1.5 rounded-full',
+                          getSuccessRateDotClass(model.success_rate)
+                        )}
+                        aria-hidden='true'
+                      />
+                      <span
+                        className={cn(
+                          'text-sm font-semibold tabular-nums',
+                          getSuccessRateTextClass(model.success_rate)
+                        )}
+                      >
+                        {formatUptimePct(model.success_rate)}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className='text-muted-foreground text-center text-sm'>
+              {t('No performance data available')}
+            </p>
+          )}
+        </div>
       </div>
     </PanelWrapper>
   )
@@ -171,7 +152,7 @@ function MetricCell(props: {
 }) {
   const Icon = props.icon
   return (
-    <div className='bg-muted/40 flex min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-3 @lg:flex-col @lg:items-start'>
+    <div className='border-border/70 flex min-w-0 items-center justify-between gap-2 py-3 @lg/health:flex-col @lg/health:items-start @lg/health:px-3 @lg/health:py-0 @7xl/health:px-5'>
       <div className='text-muted-foreground flex items-center gap-2 text-xs font-medium wrap-anywhere'>
         <IconBadge tone={props.tone} size='xs'>
           <Icon />
@@ -180,7 +161,7 @@ function MetricCell(props: {
       </div>
       <div
         className={cn(
-          'text-base font-semibold tracking-tight wrap-anywhere tabular-nums @lg:text-xl',
+          'text-base font-semibold tracking-tight wrap-anywhere tabular-nums @lg/health:text-xl @7xl/health:text-2xl',
           props.valueClassName
         )}
       >

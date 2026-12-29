@@ -17,18 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate } from '@tanstack/react-router'
-import { CheckIcon, CopyIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { CopyButton } from '@/components/copy-button'
+import { PasswordInput } from '@/components/password-input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCountdown } from '@/hooks/use-countdown'
 import { api } from '@/lib/api'
-import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
@@ -50,7 +50,6 @@ export function ResetPasswordConfirm({
   const navigate = useNavigate()
   const [newPassword, setNewPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [copied, setCopied] = useState(false)
   const {
     secondsLeft,
     isActive,
@@ -73,18 +72,7 @@ export function ResetPasswordConfirm({
       } as Record<string, unknown>)
 
       if (res?.data?.success) {
-        const password = res.data.data
-        setNewPassword(password)
-        const copySuccess = await copyToClipboard(password)
-        if (copySuccess) {
-          toast.success(
-            t('Password reset and copied to clipboard: {{password}}', {
-              password,
-            })
-          )
-        } else {
-          toast.success(t('Password reset: {{password}}', { password }))
-        }
+        setNewPassword(res.data.data)
       } else {
         handleServerError(createServerError(res.data, t('Request failed')))
       }
@@ -95,29 +83,14 @@ export function ResetPasswordConfirm({
     }
   }
 
-  async function handleCopy() {
-    if (!newPassword) return
-
-    const copySuccess = await copyToClipboard(newPassword)
-    if (copySuccess) {
-      setCopied(true)
-      toast.success(
-        t('Password copied to clipboard: {{password}}', {
-          password: newPassword,
-        })
-      )
-      setTimeout(() => setCopied(false), 2000)
-    }
-  }
-
   return (
-    <AuthLayout>
+    <AuthLayout title={t('Reset password')}>
       <div className='w-full space-y-8'>
         <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Reset password')}
-          </h2>
-          <p className='text-muted-foreground text-left text-sm sm:text-base'>
+          <p
+            role='status'
+            className='text-muted-foreground text-left text-sm sm:text-base'
+          >
             {newPassword
               ? t('auth.resetPasswordConfirm.success')
               : t('auth.resetPasswordConfirm.description')}
@@ -148,33 +121,24 @@ export function ResetPasswordConfirm({
             <div className='space-y-2'>
               <Label htmlFor='password'>{t('New password')}</Label>
               <div className='flex gap-2'>
-                <Input
+                <PasswordInput
                   id='password'
+                  autoComplete='off'
                   value={newPassword}
-                  disabled
-                  className='font-mono'
+                  readOnly
+                  className='min-w-0 flex-1 [&_input]:h-10 [&_input]:rounded-xl [&_input]:pe-10 [&_input]:font-mono'
                 />
-                <Button
-                  type='button'
-                  size='icon'
+                <CopyButton
+                  value={newPassword}
                   variant='outline'
-                  onClick={handleCopy}
-                >
-                  {copied ? (
-                    <CheckIcon className='h-4 w-4' />
-                  ) : (
-                    <CopyIcon className='h-4 w-4' />
-                  )}
-                </Button>
+                  className='size-10 rounded-xl'
+                />
               </div>
-              <p className='text-muted-foreground text-xs'>
-                {t('Password has been copied to clipboard')}
-              </p>
             </div>
           )}
 
           <Button
-            className='w-full'
+            className='gateway-action h-auto min-h-11 w-full rounded-xl py-2 whitespace-normal'
             onClick={
               newPassword
                 ? () => navigate({ to: '/sign-in', replace: true })
@@ -198,7 +162,7 @@ export function ResetPasswordConfirm({
           {!newPassword && (
             <Button
               variant='link'
-              className='w-full'
+              className='h-auto min-h-10 w-full whitespace-normal'
               onClick={() => navigate({ to: '/sign-in', replace: true })}
             >
               {t('Back to login')}

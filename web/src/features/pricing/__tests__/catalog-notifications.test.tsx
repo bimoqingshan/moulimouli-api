@@ -23,8 +23,9 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -55,6 +56,7 @@ const price = {
 }
 const updates: CatalogUpdates = {
   online: 2,
+  routes: 3,
   group_ratio: { default: 1 },
   changes: [
     {
@@ -133,6 +135,22 @@ afterEach(() => {
     readAnnouncementKeys: [],
   })
 })
+it('shows the visible model families and routes even without recent changes', async () => {
+  renderCenter(
+    '1',
+    { ...updates, online: 167, routes: 325, changes: [] },
+    {
+      open: true,
+    }
+  )
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Platform updates' })
+  )
+  expect(dialog.getByText('Online models')).toBeVisible()
+  expect(dialog.getByText('167')).toBeVisible()
+  expect(dialog.getByText('325 routes')).toBeVisible()
+})
+
 it('shows old and new prices and filters removals with the keyboard', async () => {
   const user = userEvent.setup()
   renderCenter('1', updates)
@@ -140,6 +158,7 @@ it('shows old and new prices and filters removals with the keyboard', async () =
     await screen.findByRole('dialog', { name: 'Platform updates' })
   )
   expect(dialog.getByText('95.51%')).toBeVisible()
+  expect(dialog.getByText('Price increase')).toBeVisible()
   expect(dialog.getByText('+33.33%')).toBeVisible()
   expect(
     within(dialog.getByRole('article', { name: 'video-pro' })).getByText(
@@ -157,6 +176,27 @@ it('shows old and new prices and filters removals with the keyboard', async () =
   expect(dialog.getByText('legacy')).toBeVisible()
   expect(dialog.queryByText('video-pro')).toBeNull()
 })
+it('opens the matching changes from overview totals and keeps focus on the selected tab', async () => {
+  const user = userEvent.setup()
+  renderCenter('1', updates)
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Platform updates' })
+  )
+  for (const [category, model] of [
+    ['Listed', 'image-v2'],
+    ['Delisted', 'legacy'],
+    ['Price changes', 'video-pro'],
+  ]) {
+    await user.click(dialog.getByRole('button', { name: category }))
+    expect(
+      dialog.getByRole('tab', { name: category, selected: true })
+    ).toHaveFocus()
+    expect(dialog.getAllByRole('article')).toHaveLength(1)
+    expect(dialog.getByRole('article', { name: model })).toBeVisible()
+    await user.click(dialog.getByRole('tab', { name: 'Overview' }))
+  }
+})
+
 it('remembers a dismissed release only for that account and reopens on a new release', async () => {
   const user = userEvent.setup()
   const first = renderCenter('1', updates)
@@ -182,9 +222,13 @@ it('allows manual review from the bell on an empty baseline and closes with Esca
   const bell = await screen.findByRole('button', { name: 'Notifications' })
   await user.click(bell)
   expect(await screen.findByText('No model updates yet')).toBeVisible()
+  const artwork = within(screen.getByRole('tabpanel')).getByAltText('')
+  expect(artwork).toBeVisible()
   expect(bell).toHaveAttribute('aria-expanded', 'true')
   await user.click(screen.getByRole('tab', { name: 'Announcements' }))
   expect(screen.getByText('No system announcements')).toBeVisible()
+  expect(artwork).not.toBeInTheDocument()
+  expect(within(screen.getByRole('tabpanel')).getByAltText('')).toBeVisible()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(bell).toHaveAttribute('aria-expanded', 'false')
@@ -264,6 +308,251 @@ it('highlights a price drop and links to the matching catalog search', async () 
     'href',
     '/pricing?search=video-pro'
   )
+})
+
+it('distinguishes first pricing from an increase from a free price', async () => {
+  const free = { ...price, model_price: 0 }
+  const unpriced = { ...price, model_name: 'new-price' }
+  renderCenter('1', {
+    ...updates,
+    changes: [
+      { ...updates.changes[0], before: free },
+      {
+        ...updates.changes[0],
+        id: 'new',
+        before: { ...unpriced, price_unset: true },
+        after: unpriced,
+      },
+    ],
+  })
+  const changed = within(
+    await screen.findByRole('article', { name: 'video-pro' })
+  )
+  expect(changed.getByText('Price increase')).toBeVisible()
+  expect(changed.queryByText(/%/)).toBeNull()
+  const added = within(screen.getByRole('article', { name: 'new-price' }))
+  expect(added.getByText('Pricing added')).toBeVisible()
+  expect(added.queryByText('Price increase')).toBeNull()
+})
+
+it('shows the direction of each token price when input and output move apart', async () => {
+  const model = { ...price, quota_type: 0, billing_mode: 'tiered_expr' }
+  renderCenter('1', {
+    ...updates,
+    changes: [
+      {
+        ...updates.changes[0],
+        before: { ...model, billing_expr: 'tier("base", p * 2 + c * 4)' },
+        after: { ...model, billing_expr: 'tier("base", p * 3 + c * 2)' },
+      },
+    ],
+  })
+  const card = within(await screen.findByRole('article', { name: 'video-pro' }))
+  expect(card.getByText('Mixed price changes')).toBeVisible()
+  expect(card.getByText('Price increase').parentElement).toHaveTextContent(
+    'Input'
+  )
+  expect(card.getByText('Price increase').parentElement).toHaveTextContent(
+    '+50%'
+  )
+  expect(card.getByText('Price drop').parentElement).toHaveTextContent('Output')
+  expect(card.getByText('Price drop').parentElement).toHaveTextContent('−50%')
+})
+
+it('compares effective token prices, ignoring unchanged output and a change in billing unit', async () => {
+  const model = { ...price, quota_type: 0, model_ratio: 2, completion_ratio: 2 }
+  const switched = { ...price, model_name: 'switched' }
+  renderCenter('1', {
+    ...updates,
+    changes: [
+      {
+        ...updates.changes[0],
+        before: model,
+        after: { ...model, model_ratio: 1, completion_ratio: 4 },
+      },
+      {
+        ...updates.changes[0],
+        id: 'switch',
+        before: { ...model, model_name: 'switched' },
+        after: switched,
+      },
+    ],
+  })
+  const card = within(await screen.findByRole('article', { name: 'video-pro' }))
+  expect(card.getByText('Price drop').parentElement).toHaveTextContent('Input')
+  expect(card.getByText('−50%')).toBeVisible()
+  expect(card.queryByText('Price increase')).toBeNull()
+  expect(
+    within(screen.getByRole('article', { name: 'switched' })).getByText(
+      'Price change'
+    )
+  ).toBeVisible()
+})
+
+it('shows the old and new cache costs even when base token prices stay the same', async () => {
+  const model = { ...price, quota_type: 0, billing_mode: 'tiered_expr' }
+  renderCenter('1', {
+    ...updates,
+    changes: [
+      {
+        ...updates.changes[0],
+        before: {
+          ...model,
+          billing_expr: 'tier("base", p * 2 + c * 6 + cr * 0.4 + cc * 5)',
+        },
+        after: {
+          ...model,
+          billing_expr: 'tier("base", p * 2 + c * 6 + cr * 0.2 + cc * 8)',
+        },
+      },
+    ],
+  })
+  const card = within(await screen.findByRole('article', { name: 'video-pro' }))
+  expect(card.getByText('Price drop').parentElement).toHaveTextContent(
+    'Cache Read'
+  )
+  expect(card.getByText('Price increase').parentElement).toHaveTextContent(
+    'Cache Write'
+  )
+  for (const cost of ['0.4', '0.2', '5', '8']) {
+    expect(card.getByText(cost)).toBeVisible()
+  }
+})
+
+it('shows only unambiguous directions when time bands become one flat rate', async () => {
+  const model = { ...price, quota_type: 0, billing_mode: 'tiered_expr' }
+  renderCenter('1', {
+    ...updates,
+    changes: [
+      {
+        ...updates.changes[0],
+        before: {
+          ...model,
+          billing_expr:
+            'hour("UTC") < 12 ? tier("day", p * 2 + c * 8) : tier("night", p * 1 + c * 4)',
+        },
+        after: { ...model, billing_expr: 'tier("flat", p * 0.5 + c * 6)' },
+      },
+    ],
+  })
+  const card = within(await screen.findByRole('article', { name: 'video-pro' }))
+  expect(card.getByText('Price drop').parentElement).toHaveTextContent('Input')
+  expect(card.queryByText('Price increase')).toBeNull()
+  expect(card.queryByText(/%/)).toBeNull()
+})
+
+it('matches plugin prices by provider and unit even if the ordinary model rate is unset', async () => {
+  const plugin = {
+    plugin_key: 'audio',
+    plugin_name: 'Audio',
+    billing_expr: 'tier("seconds", u("seconds") * 0.8)',
+    billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+  } as const
+  const previous = {
+    ...price,
+    quota_type: 0,
+    price_unset: true,
+    billing_plugin_variants: [plugin],
+  }
+  const changed = {
+    ...plugin,
+    billing_expr: 'tier("seconds", u("seconds") * 0.4)',
+  }
+  const other = { ...previous, model_name: 'other' }
+  renderCenter('1', {
+    ...updates,
+    changes: [
+      {
+        ...updates.changes[0],
+        before: previous,
+        after: { ...previous, billing_plugin_variants: [changed] },
+      },
+      {
+        ...updates.changes[0],
+        id: 'other',
+        before: other,
+        after: {
+          ...other,
+          billing_plugin_variants: [{ ...changed, plugin_key: 'another' }],
+        },
+      },
+    ],
+  })
+  const card = within(await screen.findByRole('article', { name: 'video-pro' }))
+  expect(card.getByText('Price drop')).toBeVisible()
+  expect(card.getByText('−50%')).toBeVisible()
+  expect(
+    within(screen.getByRole('article', { name: 'other' })).getByText(
+      'Price change'
+    )
+  ).toBeVisible()
+})
+
+it('compares matching tiers separately and does not infer a direction when thresholds change', async () => {
+  const base = {
+    ...price,
+    quota_type: 0,
+    billing_mode: 'tiered_expr',
+    billing_expr:
+      'len < 1000 ? tier("short", p * 2 + c * 8) : tier("long", p * 4 + c * 12)',
+  }
+  const next = {
+    ...base,
+    billing_expr:
+      'len < 1000 ? tier("short", p * 1 + c * 8) : tier("long", p * 5 + c * 12)',
+  }
+  renderCenter('1', {
+    ...updates,
+    changes: [
+      { ...updates.changes[0], before: base, after: next },
+      {
+        ...updates.changes[0],
+        id: 'different',
+        before: { ...base, model_name: 'different' },
+        after: {
+          ...next,
+          model_name: 'different',
+          billing_expr: next.billing_expr.replace('1000', '2000'),
+        },
+      },
+    ],
+  })
+  const card = within(await screen.findByRole('article', { name: 'video-pro' }))
+  expect(card.getByText('Price drop').parentElement).toHaveTextContent('short')
+  expect(card.getByText('Price increase').parentElement).toHaveTextContent(
+    'long'
+  )
+  expect(
+    within(screen.getByRole('article', { name: 'different' })).getByText(
+      'Price change'
+    )
+  ).toBeVisible()
+})
+
+it('keeps price percentages localized as the interface language changes', async () => {
+  renderCenter('1', updates)
+  const card = within(await screen.findByRole('article', { name: 'video-pro' }))
+  try {
+    for (const lang of [
+      'zhCN',
+      'zhTW',
+      'fr',
+      'ja',
+      'ru',
+      'vi',
+      'en',
+      'not a language',
+    ]) {
+      await act(() => i18next.changeLanguage(lang))
+      expect(
+        card.getByText(
+          ['fr', 'ru', 'vi'].includes(lang) ? '+33,33%' : '+33.33%'
+        )
+      ).toBeVisible()
+    }
+  } finally {
+    await act(() => i18next.changeLanguage('en'))
+  }
 })
 
 function HeaderNotifications() {

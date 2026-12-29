@@ -18,14 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
-import { MouliOrb } from '@/components/brand'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
+import { EmptyState } from '@/components/empty-state'
 import { TableRow, TableCell } from '@/components/ui/table'
 
 interface TableEmptyProps {
@@ -45,7 +38,7 @@ interface TableEmptyProps {
   description?: string
   /**
    * Custom icon component
-   * @default MouliOrb mascot
+   * Defaults to the shared empty-state illustration.
    */
   icon?: React.ReactNode
   /**
@@ -66,26 +59,18 @@ export function TableEmpty({
   children,
 }: TableEmptyProps) {
   const { t } = useTranslation()
-  const resolvedTitle = title ?? t('No Data')
-  const resolvedDescription =
-    description ?? t('No records found. Try adjusting your filters.')
   return (
     <TableRow>
-      <TableCell colSpan={colSpan} className='h-[360px] p-0'>
-        <Empty>
-          <EmptyHeader>
-            {icon ? (
-              <EmptyMedia variant='icon'>{icon}</EmptyMedia>
-            ) : (
-              <div className='mb-1 flex items-center justify-center'>
-                <MouliOrb size={56} state='idle' />
-              </div>
-            )}
-            <EmptyTitle>{resolvedTitle}</EmptyTitle>
-            <EmptyDescription>{resolvedDescription}</EmptyDescription>
-          </EmptyHeader>
-          {children}
-        </Empty>
+      <TableCell colSpan={colSpan} className='p-0 whitespace-normal'>
+        <EmptyState
+          className='sticky start-0 min-h-56 max-w-[100cqi] sm:min-h-64'
+          title={title}
+          description={
+            description ?? t('No records found. Try adjusting your filters.')
+          }
+          iconElement={icon}
+          action={children}
+        />
       </TableCell>
     </TableRow>
   )

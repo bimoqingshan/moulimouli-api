@@ -178,9 +178,10 @@ export function CatalogOverview() {
       <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
         <h2
           id='model-overview-title'
-          className='display-heading text-3xl text-balance sm:text-4xl'
+          className='display-heading text-3xl text-balance sm:text-[2.5rem]'
         >
           {t('Explore models')}
+          <span className='gateway-stop' aria-hidden='true' />
         </h2>
         <Link
           to='/pricing'
@@ -197,12 +198,15 @@ export function CatalogOverview() {
         </Link>
       </div>
 
-      <div className='mt-3 flex flex-wrap items-center justify-between gap-3'>
-        <dl className='text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 text-sm'>
+      <div className='mt-5 flex flex-wrap items-center justify-between gap-4 sm:mt-7'>
+        <dl className='text-muted-foreground grid min-w-0 grid-cols-2 gap-x-8 gap-y-4 text-sm sm:flex sm:flex-wrap sm:gap-x-12'>
           {stats.map(({ label, value }) => (
-            <div key={label} className='flex items-baseline gap-2'>
+            <div
+              key={label}
+              className='flex min-w-0 flex-col-reverse gap-1 wrap-anywhere'
+            >
               <dt>{label}</dt>
-              <dd className='text-foreground font-semibold tabular-nums'>
+              <dd className='text-foreground text-xl font-semibold tracking-tight tabular-nums sm:text-2xl'>
                 {value}
               </dd>
             </div>
@@ -229,7 +233,7 @@ export function CatalogOverview() {
         <TabsList
           variant='line'
           aria-label={t('Category')}
-          className='hover-scrollbar w-full justify-start gap-4 overflow-x-auto px-1 pt-1 pb-1.5 shadow-[inset_0_-1px_var(--border)] group-data-horizontal/tabs:h-auto sm:gap-7'
+          className='hover-scrollbar w-full justify-start gap-1 overflow-x-auto px-1 pt-1 pb-1.5 shadow-[inset_0_-1px_var(--border)] group-data-horizontal/tabs:h-auto sm:gap-7'
         >
           {groups.map(({ category, Icon }) => (
             <TabsTrigger

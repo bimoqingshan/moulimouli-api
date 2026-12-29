@@ -29,6 +29,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
+import { useAuthStore } from '@/stores/auth-store'
 import {
   DEFAULT_CURRENCY_CONFIG,
   useSystemConfigStore,
@@ -36,6 +37,7 @@ import {
 
 import { Wallet } from '..'
 import { CreemProductsSection } from '../components/creem-products-section'
+import { PurchasingPower } from '../components/ValuePanel'
 
 const info = {
   enable_online_topup: true,
@@ -87,6 +89,47 @@ afterEach(() => {
       currency: { ...DEFAULT_CURRENCY_CONFIG },
     },
   })
+})
+
+it('estimates purchasing power for a model outside the default group without a route picker', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  useAuthStore.getState().auth.setUser({ id: 1, role: 1, username: 'alice' })
+  client.setQueryData(STATUS_QUERY_KEY, { price: 1, quota_per_unit: 500000 })
+  client.setQueryData(['pricing'], {
+    data: [
+      {
+        model_name: 'example',
+        quota_type: 1,
+        model_price: 0.5,
+        enable_groups: ['Route-C'],
+      },
+    ],
+    vendors: [],
+    group_ratio: { 'Route-C': 1 },
+  })
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { quota: 0 } },
+  })
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <PurchasingPower amount={10} />
+      </QueryClientProvider>
+    )
+    await user.click(screen.getByRole('combobox', { name: 'Model' }))
+    await user.click(await screen.findByText('example'))
+    expect(await screen.findByText(/20 Requests/)).toBeVisible()
+    expect(
+      screen.queryByRole('combobox', { name: 'Group' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Route-C')).not.toBeInTheDocument()
+  } finally {
+    useAuthStore.getState().auth.reset()
+    client.clear()
+  }
 })
 
 it('keeps the newest quote when a previous amount responds late', async () => {
@@ -380,6 +423,7 @@ it('renders product quota transfer card in CNY yuan in CNY mode', async () => {
   )
 
   expect(await screen.findByLabelText('Amount (CNY)')).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'Target product' })).toBeEnabled()
   expect(
     await screen.findByText(
       'Estimated credit: 10 Credits (rate: 1 CNY = 1 Credits)'

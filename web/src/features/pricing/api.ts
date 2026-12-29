@@ -40,6 +40,7 @@ export type CatalogChange = {
 
 export type CatalogUpdates = {
   online: number
+  routes: number
   changes: CatalogChange[]
   group_ratio: Record<string, number>
 }

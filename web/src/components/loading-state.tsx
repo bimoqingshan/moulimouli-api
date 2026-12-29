@@ -16,9 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { MouliOrb } from '@/components/brand'
+import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 
 interface LoadingStateProps {
@@ -29,25 +30,37 @@ interface LoadingStateProps {
 }
 
 const sizeMap = {
-  sm: 'size-4',
-  md: 'size-6',
-  lg: 'size-8',
+  sm: { inline: 'size-4', orb: 32 },
+  md: { inline: 'size-6', orb: 44 },
+  lg: { inline: 'size-8', orb: 56 },
 } as const
 
 export function LoadingState(props: LoadingStateProps) {
   const { t } = useTranslation()
-  const iconSize = sizeMap[props.size ?? 'md']
+  const size = sizeMap[props.size ?? 'md']
+  const message = props.message ?? t('Loading...')
 
   if (props.inline) {
     return (
       <span
         role='status'
-        className={cn('inline-flex items-center gap-2', props.className)}
-      >
-        <Loader2 className={cn(iconSize, 'motion-safe:animate-spin')} />
-        {props.message != null && (
-          <span className='text-muted-foreground text-sm'>{props.message}</span>
+        className={cn(
+          'inline-flex min-w-0 items-center gap-2',
+          props.className
         )}
+      >
+        <Spinner
+          aria-hidden='true'
+          className={cn(size.inline, 'shrink-0 motion-reduce:animate-none')}
+        />
+        <span
+          className={cn(
+            'text-muted-foreground text-sm wrap-anywhere',
+            props.message == null && 'sr-only'
+          )}
+        >
+          {message}
+        </span>
       </span>
     )
   }
@@ -56,19 +69,12 @@ export function LoadingState(props: LoadingStateProps) {
     <div
       role='status'
       className={cn(
-        'flex min-h-[200px] flex-col items-center justify-center gap-3',
+        'flex min-h-[200px] min-w-0 flex-col items-center justify-center gap-3 text-center',
         props.className
       )}
     >
-      <div
-        className='text-brand-accent-ink motion-safe:animate-spin'
-        aria-hidden
-      >
-        <Loader2 className={iconSize} />
-      </div>
-      <p className='text-muted-foreground text-sm'>
-        {props.message ?? t('Loading...')}
-      </p>
+      <MouliOrb size={size.orb} state='work' />
+      <p className='text-muted-foreground text-sm wrap-anywhere'>{message}</p>
     </div>
   )
 }

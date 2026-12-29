@@ -110,7 +110,7 @@ describe('overview panels', () => {
         <PerformanceHealthPanel />
       </QueryClientProvider>
     )
-    expect(await screen.findByText('Failed to load')).toBeVisible()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load')
     await user.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(
       await screen.findByText('No performance data available')
@@ -161,7 +161,12 @@ describe('overview panels', () => {
             {
               categoryName: 'API',
               monitors: [
-                { name: 'Route A', status: 1, uptime: 0.9999 },
+                {
+                  name: 'Route A',
+                  group: 'Route-B',
+                  status: 1,
+                  uptime: 0.9999,
+                },
                 { name: 'Route B', status: 0, uptime: 0 },
                 { name: 'Route C', status: 2 },
               ],
@@ -185,6 +190,7 @@ describe('overview panels', () => {
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(await screen.findByText('99.99%')).toBeVisible()
+    expect(screen.queryByText(/Route-B/)).not.toBeInTheDocument()
     expect(screen.getByText('0.00%')).toBeVisible()
     expect(screen.getByText('—')).toBeVisible()
     expect(screen.getByText('No data available')).toBeVisible()

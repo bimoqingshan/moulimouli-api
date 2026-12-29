@@ -16,12 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { ArrowUpRight, Scale } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { toIntlLocale } from '@/i18n/languages'
 import { formatBillingCurrencyFromUSD as money } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
-import { memberGroupLabel } from '@/lib/member-group'
 
 import { usePromotion } from '../hooks/use-promotion'
 import { unitPrice, referencePrices } from '../lib/catalog-value'
@@ -41,22 +41,29 @@ export function PriceComparison({
   if (!ref) return null
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   return (
-    <section className='bg-primary/5 space-y-3 rounded-xl border p-4 text-sm'>
-      <div className='flex flex-wrap justify-between gap-2'>
-        <strong>{t('Official reference')} · 1M tokens</strong>
+    <section className='border-border/80 from-muted/65 to-muted/20 space-y-3 rounded-2xl border bg-linear-to-br px-3.5 py-4 text-sm @lg/details:px-5'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <strong className='inline-flex items-center gap-1.5 font-semibold'>
+          <Scale
+            aria-hidden
+            className='text-brand-accent-ink size-4 shrink-0'
+          />
+          {t('Official reference')} · 1M tokens
+        </strong>
         <a
-          className='underline underline-offset-4'
+          className='text-muted-foreground hover:text-brand-accent-ink focus-visible:ring-ring inline-flex items-center gap-0.5 rounded text-xs underline-offset-4 hover:underline focus-visible:ring-2 motion-safe:transition-colors'
           href={ref.source}
           rel='noopener noreferrer'
           target='_blank'
         >
-          {ref.offPeak && t('Off-peak')} {ref.date} ↗
+          {ref.offPeak && t('Off-peak')} {ref.date}{' '}
+          <ArrowUpRight aria-hidden className='size-3.5' />
         </a>
       </div>
-      <div className='grid grid-cols-4 gap-2 text-xs wrap-anywhere tabular-nums'>
+      <div className='[&>:nth-child(-n+4)]:text-muted-foreground grid grid-cols-[1.05fr_1fr_1fr_auto] items-center gap-x-2 gap-y-2.5 text-xs wrap-anywhere tabular-nums @lg/details:grid-cols-4 @lg/details:text-sm [&>:nth-child(-n+4)]:text-xs'>
         <span />
         <span>{t('Official reference')}</span>
-        <span>{local && memberGroupLabel(local.group, t)}</span>
+        <span>{t('Example price')}</span>
         <span>{t('Difference')}</span>
         {(['input', 'output', 'cache'] as const).map((key, i) => {
           const price = ref[key],

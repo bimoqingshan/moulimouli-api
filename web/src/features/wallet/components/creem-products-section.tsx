@@ -59,14 +59,14 @@ export function CreemProductsSection({
           key={product.productId}
           variant='outline'
           aria-haspopup='dialog'
-          className='hover:border-brand-accent/60 h-auto min-w-0 flex-col items-start justify-start gap-1.5 rounded-xl p-4 text-left wrap-anywhere whitespace-normal'
+          className='hover:border-brand-accent/60 hover:bg-brand-accent-wash/40 h-auto min-w-0 flex-col items-start justify-start gap-2 rounded-2xl p-4 text-left wrap-anywhere whitespace-normal hover:shadow-xs motion-safe:hover:-translate-y-0.5'
           onClick={() => onProductSelect(product)}
         >
           <span className='text-sm font-semibold'>{product.name}</span>
           <span className='text-muted-foreground text-xs'>
             {t('Quota')}: {formatNumber(product.quota)}
           </span>
-          <span className='text-brand-accent-ink mt-auto text-lg font-semibold tabular-nums'>
+          <span className='text-brand-accent-ink console-page-title mt-auto text-xl tabular-nums'>
             {formatCreemPrice(product.price, product.currency)}
           </span>
         </Button>

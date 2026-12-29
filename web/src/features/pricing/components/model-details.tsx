@@ -31,6 +31,7 @@ import {
   Maximize2,
   Sparkles,
   Timer,
+  Gauge,
 } from 'lucide-react'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -41,7 +42,6 @@ import {
   sideDrawerContentClassName,
   sideDrawerFooterClassName,
 } from '@/components/drawer-layout'
-import { GroupBadge } from '@/components/group-badge'
 import { PublicLayout } from '@/components/layout'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
@@ -54,6 +54,7 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import {
   formatLatency,
@@ -63,7 +64,6 @@ import {
 } from '@/features/performance-metrics/lib/format'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
 import { useStatus } from '@/hooks/use-status'
-import { getLobeIcon } from '@/lib/lobe-icon'
 import { isApiKeyLinkEnabled, isSidebarModuleEnabled } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -117,6 +117,7 @@ import type {
 import { DynamicPricingBreakdown } from './dynamic-pricing-breakdown'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelDetailsApi } from './model-details-api'
+import { ModelDetailsIcon } from './model-details-icon'
 import { ModelDetailsPerformance } from './model-details-performance'
 import { PriceComparison } from './PriceComparison'
 
@@ -126,7 +127,7 @@ import { PriceComparison } from './PriceComparison'
 
 function SectionTitle(props: { children: React.ReactNode }) {
   return (
-    <h2 className='text-muted-foreground mb-3 text-xs font-semibold tracking-wider uppercase'>
+    <h2 className='text-foreground before:bg-brand-accent mb-3 flex items-center gap-2 text-base font-semibold tracking-tight before:h-4 before:w-1 before:rounded-full'>
       {props.children}
     </h2>
   )
@@ -261,15 +262,18 @@ function OverviewMetric(props: {
   const Icon = props.icon
 
   return (
-    <div className='flex min-w-0 items-center gap-2 px-3 py-2'>
-      <Icon className='text-muted-foreground/70 size-3.5 shrink-0' />
+    <div className='flex min-w-0 flex-col items-center gap-1.5 px-2 py-3 text-center @lg/details:flex-row @lg/details:gap-3 @lg/details:px-4 @lg/details:py-3.5 @lg/details:text-start'>
+      <Icon
+        aria-hidden='true'
+        className='text-brand-accent-ink size-4 shrink-0'
+      />
       <div className='min-w-0 flex-1'>
-        <div className='text-muted-foreground truncate text-[10px] font-medium tracking-wider uppercase'>
+        <div className='text-muted-foreground mb-0.5 text-xs leading-relaxed font-medium wrap-anywhere'>
           {props.label}
         </div>
         <div
           className={cn(
-            'text-foreground truncate font-mono text-sm font-semibold tabular-nums',
+            'text-foreground text-base font-semibold tracking-tight wrap-anywhere tabular-nums',
             props.valueClassName
           )}
         >
@@ -295,9 +299,9 @@ function OverviewSummaryGrid(props: { model: PricingModel }) {
   const avgLatency = summary?.avg_latency_ms ?? 0
 
   return (
-    <div className='bg-muted/20 grid overflow-hidden rounded-lg border sm:grid-cols-3 sm:divide-x'>
+    <div className='bg-card grid grid-cols-3 divide-x overflow-hidden rounded-2xl border shadow-xs'>
       <OverviewMetric
-        icon={Timer}
+        icon={Gauge}
         label='TPS'
         value={formatThroughput(avgTps)}
       />
@@ -322,7 +326,7 @@ function CatalogPillList(props: { items: string[] }) {
       {props.items.map((item) => (
         <span
           key={item}
-          className='bg-muted text-muted-foreground rounded-md px-2 py-1 text-xs font-medium'
+          className='bg-muted/70 text-foreground max-w-full rounded-md px-2 py-1 text-xs font-medium wrap-anywhere'
         >
           {item}
         </span>
@@ -333,7 +337,7 @@ function CatalogPillList(props: { items: string[] }) {
 
 function CatalogTextValue(props: { children: React.ReactNode }) {
   return (
-    <span className='text-foreground min-w-0 truncate text-sm font-semibold'>
+    <span className='text-foreground min-w-0 text-sm font-medium wrap-anywhere'>
       {props.children}
     </span>
   )
@@ -341,8 +345,8 @@ function CatalogTextValue(props: { children: React.ReactNode }) {
 
 function CatalogInfoCell(props: { label: string; children: React.ReactNode }) {
   return (
-    <div className='bg-card flex min-w-0 flex-col gap-1 px-3 py-2.5'>
-      <span className='text-muted-foreground text-[10px] font-medium tracking-wider uppercase'>
+    <div className='bg-card flex min-w-0 flex-col gap-2 px-4 py-3.5'>
+      <span className='text-muted-foreground text-xs font-medium wrap-anywhere'>
         {props.label}
       </span>
       {props.children}
@@ -355,7 +359,7 @@ function ModalityLabels(props: { items: string[] }) {
   if (props.items.length === 0) return null
 
   return (
-    <span className='inline-flex items-center gap-1 align-middle'>
+    <span className='inline-flex max-w-full flex-wrap items-center gap-1 align-middle'>
       {props.items.map((item) => (
         <span key={item} className='font-medium'>
           {t(MODALITY_LABEL_KEYS[item] ?? item)}
@@ -441,23 +445,26 @@ function ModelBackendQuickStats(props: { model: PricingModel }) {
   if (stats.length === 0) return null
 
   return (
-    <div className='bg-muted/20 grid grid-cols-2 gap-px overflow-hidden rounded-lg border @md/details:grid-cols-3 @2xl/details:grid-cols-5'>
+    <div className='bg-border/60 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border @md/details:grid-cols-3 @2xl/details:grid-cols-5'>
       {stats.map((stat) => {
         const Icon = stat.icon
         return (
           <div
             key={stat.key}
-            className='bg-background flex min-w-0 flex-col gap-0.5 px-3 py-2.5'
+            className='bg-card flex min-w-0 flex-col gap-1.5 px-3 py-3.5'
           >
-            <span className='text-muted-foreground inline-flex min-w-0 items-center gap-1 text-[10px] font-medium tracking-wider uppercase'>
-              <Icon className='size-3 shrink-0' />
-              <span className='truncate'>{stat.label}</span>
+            <span className='text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-xs font-medium'>
+              <Icon
+                className='text-brand-accent-ink size-3.5 shrink-0'
+                aria-hidden='true'
+              />
+              <span className='wrap-anywhere'>{stat.label}</span>
             </span>
-            <span className='text-foreground truncate text-sm font-semibold tabular-nums'>
+            <span className='text-foreground text-sm font-semibold wrap-anywhere tabular-nums'>
               {stat.value}
             </span>
             {stat.hint && (
-              <span className='text-muted-foreground/60 truncate text-[10px]'>
+              <span className='text-muted-foreground text-xs leading-relaxed wrap-anywhere'>
                 {stat.hint}
               </span>
             )}
@@ -532,7 +539,6 @@ function ModelBackendSignalsSection(props: { model: PricingModel }) {
 function ModelBackendProviderSection(props: { model: PricingModel }) {
   const { t } = useTranslation()
   const model = props.model
-  const groups = normalizeCatalogItems(model.enable_groups)
   const endpoints = normalizeCatalogItems(model.supported_endpoint_types)
   const tags = parseTags(model.tags)
   const cells: React.ReactNode[] = []
@@ -550,14 +556,6 @@ function ModelBackendProviderSection(props: { model: PricingModel }) {
       <ModelBillingModeBadge model={model} />
     </CatalogInfoCell>
   )
-
-  if (groups.length > 0) {
-    cells.push(
-      <CatalogInfoCell key='groups' label={t('Groups')}>
-        <CatalogPillList items={groups} />
-      </CatalogInfoCell>
-    )
-  }
 
   if (endpoints.length > 0) {
     cells.push(
@@ -588,7 +586,7 @@ function ModelBackendProviderSection(props: { model: PricingModel }) {
   return (
     <section>
       <SectionTitle>{t('Model')}</SectionTitle>
-      <div className='border-border/60 bg-border/60 grid grid-cols-1 gap-px overflow-hidden rounded-lg border sm:grid-cols-2'>
+      <div className='border-border/60 bg-border/60 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border @lg/details:grid-cols-2'>
         {cells}
       </div>
     </section>
@@ -612,34 +610,36 @@ function ModelBackendDetailsSection(props: { model: PricingModel }) {
 function ModelHeader(props: { model: PricingModel }) {
   const { t } = useTranslation()
   const model = props.model
-  const modelIconKey = model.icon || model.vendor_icon
-  const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 20) : null
   const description = model.description || model.vendor_description || null
 
   return (
-    <header className='pb-4'>
-      <div className='flex items-center gap-2.5'>
-        {modelIcon}
-        <h1 className='min-w-0 text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl'>
-          {model.model_name}
-        </h1>
+    <header className='min-w-0'>
+      <div className='flex min-w-0 items-start gap-3 @lg/details:gap-4'>
+        <ModelDetailsIcon model={model} size='detail' />
+        <div className='min-w-0 flex-1 space-y-1.5'>
+          <h1 className='text-xl leading-tight font-semibold tracking-tight wrap-anywhere @lg/details:text-[26px]'>
+            {model.model_name}
+          </h1>
+          <div className='flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px]'>
+            {model.vendor_name && (
+              <span className='text-muted-foreground min-w-0 wrap-anywhere'>
+                {model.vendor_name}
+              </span>
+            )}
+            <ModelBillingModeBadge model={model} />
+          </div>
+        </div>
         <CopyButton
           value={model.model_name || ''}
-          className='size-6'
-          iconClassName='size-3'
+          className='text-muted-foreground hover:text-brand-accent-ink size-10 rounded-xl'
+          iconClassName='size-4'
           tooltip={t('Copy model name')}
           successTooltip={t('Copied!')}
           aria-label={t('Copy model name')}
         />
       </div>
-      <div className='mt-1 flex flex-wrap items-center gap-1.5 text-xs'>
-        {model.vendor_name && (
-          <span className='text-muted-foreground'>{model.vendor_name}</span>
-        )}
-        <ModelBillingModeBadge model={model} />
-      </div>
       {description && (
-        <p className='text-muted-foreground mt-2 text-sm leading-relaxed wrap-anywhere'>
+        <p className='text-muted-foreground mt-3 text-sm leading-6 wrap-anywhere'>
           {description}
         </p>
       )}
@@ -788,14 +788,14 @@ function PriceSection(props: {
               return (
                 <div
                   key={entry.key}
-                  className='bg-muted/20 rounded-lg border p-3'
+                  className='bg-muted/30 rounded-xl border p-3'
                 >
                   <div className='text-muted-foreground text-xs'>
                     <DynamicPriceEntryLabel entry={entry} />
                   </div>
                   <div className='text-foreground mt-1 font-mono text-base font-semibold tabular-nums'>
                     {entry.formattedRange ?? entry.formatted}
-                    <span className='text-muted-foreground/40 ml-1 text-xs font-normal'>
+                    <span className='text-muted-foreground ms-1 text-xs font-normal'>
                       / {unitLabel}
                     </span>
                   </div>
@@ -811,7 +811,7 @@ function PriceSection(props: {
           </p>
         )}
         {dynamicSummary.secondaryEntries.length > 0 && (
-          <div className='bg-muted/20 mt-3 rounded-lg border px-3 py-2.5'>
+          <div className='bg-muted/30 mt-3 rounded-xl border px-3 py-2.5'>
             <div className='space-y-1.5'>
               {dynamicSummary.secondaryEntries.map((entry) => {
                 const unitLabelKey = getDynamicPriceUnitLabelKey(entry)
@@ -830,7 +830,7 @@ function PriceSection(props: {
                     </span>
                     <span className='text-muted-foreground font-mono text-sm tabular-nums'>
                       {entry.formattedRange ?? entry.formatted}
-                      <span className='text-muted-foreground/40 ml-1 text-xs font-normal'>
+                      <span className='text-muted-foreground ms-1 text-xs font-normal'>
                         / {unitLabel}
                       </span>
                     </span>
@@ -889,7 +889,7 @@ function PriceSection(props: {
         props.usdExchangeRate,
         baseGroupRatioMap
       )}
-      <span className='text-muted-foreground/40 ml-1 text-xs font-normal'>
+      <span className='text-muted-foreground ms-1 text-xs font-normal'>
         / {tokenUnitLabel}
       </span>
     </>
@@ -900,7 +900,7 @@ function PriceSection(props: {
       <SectionTitle>{t('Base Price')}</SectionTitle>
       <div className='grid grid-cols-2 gap-2'>
         {primaryPriceTypes.map((item) => (
-          <div key={item.type} className='bg-muted/20 rounded-lg border p-3'>
+          <div key={item.type} className='bg-muted/30 rounded-xl border p-3'>
             <div className='text-muted-foreground text-xs'>{item.label}</div>
             <div className='text-foreground mt-1 font-mono text-base font-semibold tabular-nums'>
               {renderPrice(item.type)}
@@ -909,7 +909,7 @@ function PriceSection(props: {
         ))}
       </div>
       {secondaryItems.length > 0 && (
-        <div className='bg-muted/20 mt-3 rounded-lg border px-3 py-2.5'>
+        <div className='bg-muted/30 mt-3 rounded-xl border px-3 py-2.5'>
           <div className='space-y-1.5'>
             {secondaryItems.map((item) => (
               <div
@@ -928,37 +928,6 @@ function PriceSection(props: {
         </div>
       )}
     </section>
-  )
-}
-
-// ----------------------------------------------------------------------------
-// Auto group chain (used inside group pricing section)
-// ----------------------------------------------------------------------------
-
-function AutoGroupChain(props: { model: PricingModel; autoGroups: string[] }) {
-  const { t } = useTranslation()
-  const modelEnableGroups = Array.isArray(props.model.enable_groups)
-    ? props.model.enable_groups
-    : []
-  const autoChain = props.autoGroups.filter((g) =>
-    modelEnableGroups.includes(g)
-  )
-
-  if (autoChain.length === 0) return null
-
-  return (
-    <div className='text-muted-foreground mb-3 flex flex-wrap items-center gap-1 text-xs'>
-      <span className='font-medium'>{t('Auto Group Chain')}</span>
-      <span className='text-muted-foreground/40'>→</span>
-      {autoChain.map((g, idx) => (
-        <span key={g} className='flex items-center gap-1'>
-          <GroupBadge group={g} size='sm' />
-          {idx < autoChain.length - 1 && (
-            <span className='text-muted-foreground/40'>→</span>
-          )}
-        </span>
-      ))}
-    </div>
   )
 }
 
@@ -1006,14 +975,13 @@ function getDynamicFormattedPricesByTier(
 }
 
 // ----------------------------------------------------------------------------
-// Group pricing table
+// Effective prices for visible routes
 // ----------------------------------------------------------------------------
 
-type GroupPricingSectionProps = {
+type RoutePricingSectionProps = {
   model: PricingModel
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
-  autoGroups: string[]
   priceRate: number
   usdExchangeRate: number
   tokenUnit: TokenUnit
@@ -1023,23 +991,23 @@ type GroupPricingSectionProps = {
 // Plugin keys cannot start with an underscore, so this tab value is free.
 const ORDINARY_PRICING_TAB = '__model__'
 
-function GroupPricingSection(props: GroupPricingSectionProps) {
+function RoutePricingSection(props: RoutePricingSectionProps) {
   const { t } = useTranslation()
   const variants = props.model.billing_plugin_variants
   if (!variants?.length) {
-    return <ProviderGroupPricingSection {...props} />
+    return <ProviderRoutePricingSection {...props} />
   }
   const ordinary = props.model.ordinary_pricing
   return (
     <section>
-      <SectionTitle>{t('Pricing by Group')}</SectionTitle>
+      <SectionTitle>{t('Example price')}</SectionTitle>
       <Tabs
         key={props.model.model_name}
         defaultValue={ordinary ? ORDINARY_PRICING_TAB : variants[0].plugin_key}
       >
         <TabsList
           aria-label={t('Provider')}
-          className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'
+          className='[&_[role=tab][data-active]]:text-brand-accent-ink max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto [&_[role=tab]]:min-h-9 [&_[role=tab]]:max-w-full'
         >
           {ordinary && (
             <TabsTrigger value={ORDINARY_PRICING_TAB}>
@@ -1060,7 +1028,10 @@ function GroupPricingSection(props: GroupPricingSectionProps) {
                 }}
                 size={16}
               />
-              <span className='truncate' title={variant.plugin_name}>
+              <span
+                className='wrap-anywhere whitespace-normal'
+                title={variant.plugin_name}
+              >
                 {variant.plugin_name}
               </span>
             </TabsTrigger>
@@ -1068,7 +1039,7 @@ function GroupPricingSection(props: GroupPricingSectionProps) {
         </TabsList>
         {ordinary && (
           <TabsContent value={ORDINARY_PRICING_TAB}>
-            <ProviderGroupPricingSection
+            <ProviderRoutePricingSection
               {...props}
               model={withOrdinaryPricing(props.model)}
               hideTitle
@@ -1078,7 +1049,7 @@ function GroupPricingSection(props: GroupPricingSectionProps) {
         {variants.map((variant) => (
           <TabsContent key={variant.plugin_key} value={variant.plugin_key}>
             {variant.billing_expr || variant.billing_mode === 'ratio' ? (
-              <ProviderGroupPricingSection
+              <ProviderRoutePricingSection
                 {...props}
                 model={withPluginPricing(props.model, variant)}
                 hideTitle
@@ -1095,16 +1066,22 @@ function GroupPricingSection(props: GroupPricingSectionProps) {
   )
 }
 
-function ProviderGroupPricingSection(
-  props: GroupPricingSectionProps & { hideTitle?: boolean }
+function ProviderRoutePricingSection(
+  props: RoutePricingSectionProps & { hideTitle?: boolean }
 ) {
   const { t, i18n } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
 
-  const availableGroups = useMemo(
-    () => getAvailableGroups(props.model, props.usableGroup || {}),
-    [props.model, props.usableGroup]
-  )
+  const availableGroups = useMemo(() => {
+    const byRatio = new Map<number, string>()
+    for (const group of getAvailableGroups(props.model, props.usableGroup)) {
+      const ratio = props.groupRatio[group]
+      if (Number.isFinite(ratio)) byRatio.set(ratio, group)
+    }
+    return [...byRatio.values()].sort(
+      (a, b) => props.groupRatio[a] - props.groupRatio[b]
+    )
+  }, [props.model, props.usableGroup, props.groupRatio])
 
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
@@ -1135,14 +1112,9 @@ function ProviderGroupPricingSection(
   if (availableGroups.length === 0) {
     return (
       <section>
-        {!props.hideTitle && (
-          <SectionTitle>{t('Pricing by Group')}</SectionTitle>
-        )}
-        <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
+        {!props.hideTitle && <SectionTitle>{t('Example price')}</SectionTitle>}
         <p className='text-muted-foreground text-sm'>
-          {t(
-            'This model is not available in any group, or no group pricing information is configured.'
-          )}
+          {t('No available routes')}
         </p>
       </section>
     )
@@ -1168,9 +1140,8 @@ function ProviderGroupPricingSection(
       return (
         <section>
           {!props.hideTitle && (
-            <SectionTitle>{t('Pricing by Group')}</SectionTitle>
+            <SectionTitle>{t('Example price')}</SectionTitle>
           )}
-          <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
           <div className='rounded-lg border border-amber-200/70 bg-amber-50/70 p-3 dark:border-amber-500/20 dark:bg-amber-500/10'>
             <div className='text-sm font-medium text-amber-800 dark:text-amber-200'>
               {t('Special billing expression')}
@@ -1210,45 +1181,26 @@ function ProviderGroupPricingSection(
       groupRatioMultiplier: 1,
       usageSchema: props.model.billing_usage_schema,
     })
-    const formattedPricesByGroup = new Map(
-      availableGroups.map((group) => {
-        const ratio = props.groupRatio[group] || 1
-        return [
-          group,
-          getDynamicFormattedPricesByTier(dynamicTiers, {
-            modelName: props.model.model_name,
-            tokenUnit: props.tokenUnit,
-            showRechargePrice,
-            priceRate: props.priceRate,
-            usdExchangeRate: props.usdExchangeRate,
-            groupRatioMultiplier: ratio,
-            usageSchema: props.model.billing_usage_schema,
-          }),
-        ] as const
-      })
-    )
-
     return (
       <section>
-        {!props.hideTitle && (
-          <SectionTitle>{t('Pricing by Group')}</SectionTitle>
-        )}
-        <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
+        {!props.hideTitle && <SectionTitle>{t('Example price')}</SectionTitle>}
         <div className='space-y-3'>
           {availableGroups.map((group) => {
-            const ratio = props.groupRatio[group] || 1
-            const formattedPricesByTier =
-              formattedPricesByGroup.get(group) ??
-              new Map<DynamicPricingTier, Map<string, string>>()
-
+            const ratio = props.groupRatio[group]
+            const formattedPricesByTier = getDynamicFormattedPricesByTier(
+              dynamicTiers,
+              {
+                modelName: props.model.model_name,
+                tokenUnit: props.tokenUnit,
+                showRechargePrice,
+                priceRate: props.priceRate,
+                usdExchangeRate: props.usdExchangeRate,
+                groupRatioMultiplier: ratio,
+                usageSchema: props.model.billing_usage_schema,
+              }
+            )
             return (
               <div key={group} className='overflow-hidden rounded-lg border'>
-                <div className='bg-muted/20 flex items-center justify-between gap-3 border-b px-3 py-2'>
-                  <GroupBadge group={group} size='sm' />
-                  <span className='text-muted-foreground font-mono text-xs'>
-                    {ratio}x
-                  </span>
-                </div>
                 <StaticDataTable
                   className='rounded-none border-0'
                   tableClassName='text-sm'
@@ -1366,7 +1318,7 @@ function ProviderGroupPricingSection(
                         },
                       ]}
                     />
-                    <p className='text-muted-foreground/40 px-3 pb-2 text-[10px]'>
+                    <p className='text-muted-foreground px-3 pb-2 text-xs leading-relaxed'>
                       {t('Approximate prices for common specs.')}
                     </p>
                   </div>
@@ -1374,7 +1326,7 @@ function ProviderGroupPricingSection(
               </div>
             )
           })}
-          <p className='text-muted-foreground/40 mt-1.5 text-[10px]'>
+          <p className='text-muted-foreground mt-2 text-xs leading-relaxed'>
             {dynamicTiers.some(
               (tier) => 'unitPrices' in tier || tier.billingUnit === 'request'
             )
@@ -1389,10 +1341,7 @@ function ProviderGroupPricingSection(
   if (isUnconfiguredTaskUsageModel(props.model)) {
     return (
       <section>
-        {!props.hideTitle && (
-          <SectionTitle>{t('Pricing by Group')}</SectionTitle>
-        )}
-        <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
+        {!props.hideTitle && <SectionTitle>{t('Example price')}</SectionTitle>}
         <UnconfiguredTaskPricingNotice model={props.model} />
       </section>
     )
@@ -1421,30 +1370,15 @@ function ProviderGroupPricingSection(
 
   return (
     <section>
-      {!props.hideTitle && <SectionTitle>{t('Pricing by Group')}</SectionTitle>}
-      <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
+      {!props.hideTitle && <SectionTitle>{t('Example price')}</SectionTitle>}
       <StaticDataTable
         className='-mx-4 rounded-none border-0 sm:mx-0'
         tableClassName='text-sm'
         headerRowClassName='hover:bg-transparent'
         data={availableGroups}
         getRowKey={(group) => group}
-        columns={[
-          {
-            id: 'group',
-            header: t('Group'),
-            className: thClass,
-            cellClassName: 'py-2.5',
-            cell: (group) => <GroupBadge group={group} size='sm' />,
-          },
-          {
-            id: 'ratio',
-            header: t('Ratio'),
-            className: thClass,
-            cellClassName: 'text-muted-foreground py-2.5 font-mono',
-            cell: (group) => `${props.groupRatio[group] || 1}x`,
-          },
-          ...(isTokenBased
+        columns={
+          isTokenBased
             ? [
                 {
                   id: 'input',
@@ -1476,12 +1410,12 @@ function ProviderGroupPricingSection(
                   cellClassName: 'py-2.5 text-right font-mono',
                   cell: renderFixedGroupPrice,
                 },
-              ]),
-        ]}
+              ]
+        }
       />
       <div className='-mx-4 sm:mx-0'>
         {isTokenBased && (
-          <p className='text-muted-foreground/40 mt-1.5 px-4 text-[10px] sm:px-0'>
+          <p className='text-muted-foreground mt-2 px-4 text-xs leading-relaxed sm:px-0'>
             {t('Prices shown per {{unit}} tokens', { unit: tokenUnitLabel })}
           </p>
         )}
@@ -1507,7 +1441,6 @@ export interface ModelDetailsContentProps {
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
   endpointMap: Record<string, { path?: string; method?: string }>
-  autoGroups: string[]
   priceRate: number
   usdExchangeRate: number
   tokenUnit: TokenUnit
@@ -1517,8 +1450,6 @@ export interface ModelDetailsContentProps {
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const { t } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
-  // The group pricing tabs list a model-level base price beside the plugin
-  // prices.
   const baseModel = useMemo(() => withBasePricing(props.model), [props.model])
 
   const isDynamic =
@@ -1535,32 +1466,45 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
     taskTiers.length === 0
 
   return (
-    <div className='@container/details space-y-4'>
+    <div className='@container/details min-w-0 space-y-5'>
       <ModelHeader model={props.model} />
       <PriceComparison model={props.model} />
 
-      <Tabs defaultValue='overview' className='gap-4'>
-        <TabsList className='bg-muted/60 grid w-full grid-cols-3 gap-1 rounded-lg p-1 group-data-horizontal/tabs:h-auto'>
+      <Tabs defaultValue='overview' className='min-w-0 gap-5'>
+        <TabsList
+          aria-label={t('Model details')}
+          className='bg-muted/60 grid w-full grid-cols-3 items-stretch gap-1 rounded-2xl p-1 group-data-horizontal/tabs:h-auto'
+        >
           {TAB_VALUES.map((value) => {
             const Icon = TAB_META[value].icon
             return (
               <TabsTrigger
                 key={value}
                 value={value}
-                className='h-8 min-w-0 gap-1.5 rounded-md px-3 text-xs sm:text-sm'
+                className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-10 min-w-0 gap-1.5 rounded-xl px-1.5 text-[13px] whitespace-normal @lg/details:px-3 @lg/details:text-sm'
               >
-                <Icon className='size-3.5' />
-                <span className='truncate'>{t(TAB_META[value].labelKey)}</span>
+                <Icon
+                  aria-hidden='true'
+                  className='hidden size-4 @sm/details:block'
+                />
+                <span className='min-w-0 wrap-anywhere'>
+                  {t(TAB_META[value].labelKey)}
+                </span>
               </TabsTrigger>
             )
           })}
         </TabsList>
 
-        <TabsContent value='overview' className='space-y-6 outline-none'>
+        <TabsContent
+          value='overview'
+          className='motion-safe:animate-in motion-safe:fade-in min-w-0 space-y-6 outline-none motion-safe:duration-200'
+        >
           <OverviewSummaryGrid model={props.model} />
 
-          <section className='bg-card/60 space-y-5 rounded-xl border p-4 shadow-sm'>
-            <SectionTitle>{t('Pricing')}</SectionTitle>
+          <section className='bg-card min-w-0 space-y-5 rounded-2xl border p-4 shadow-xs @xl/details:p-5'>
+            {(baseModel.price_unset || !showBasePrices) && (
+              <SectionTitle>{t('Pricing')}</SectionTitle>
+            )}
             {baseModel.price_unset && (
               <p className='text-muted-foreground text-sm'>
                 {t('Unset price')}
@@ -1589,11 +1533,10 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
             )}
             {!baseModel.price_unset ||
             props.model.billing_plugin_variants?.length ? (
-              <GroupPricingSection
+              <RoutePricingSection
                 model={props.model}
                 groupRatio={props.groupRatio}
                 usableGroup={props.usableGroup}
-                autoGroups={props.autoGroups}
                 priceRate={props.priceRate}
                 usdExchangeRate={props.usdExchangeRate}
                 tokenUnit={props.tokenUnit}
@@ -1605,11 +1548,17 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
           <ModelBackendDetailsSection model={props.model} />
         </TabsContent>
 
-        <TabsContent value='performance' className='outline-none'>
+        <TabsContent
+          value='performance'
+          className='motion-safe:animate-in motion-safe:fade-in min-w-0 outline-none motion-safe:duration-200'
+        >
           <ModelDetailsPerformance model={props.model} />
         </TabsContent>
 
-        <TabsContent value='api' className='outline-none'>
+        <TabsContent
+          value='api'
+          className='motion-safe:animate-in motion-safe:fade-in min-w-0 outline-none motion-safe:duration-200'
+        >
           <ModelDetailsApi
             model={props.model}
             endpointMap={props.endpointMap}
@@ -1637,8 +1586,13 @@ function ModelActions(props: { model: PricingModel }) {
     <>
       {canTry && (
         <Link
-          className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}
+          className={cn(
+            buttonVariants({ variant: 'outline' }),
+            'min-h-11 h-auto max-w-full rounded-xl px-4 py-2 text-center whitespace-normal'
+          )}
           to='/playground'
+          preload={false}
+          onClick={promptForSignIn}
           search={{ model: props.model.model_name }}
         >
           <MessageSquareText aria-hidden='true' />
@@ -1646,7 +1600,15 @@ function ModelActions(props: { model: PricingModel }) {
         </Link>
       )}
       {canGetKey && (
-        <Link className={cn(buttonVariants(), 'h-10 px-4')} to='/keys'>
+        <Link
+          className={cn(
+            buttonVariants(),
+            'gateway-action h-auto min-h-11 max-w-full rounded-xl px-4 py-2 text-center font-semibold whitespace-normal'
+          )}
+          to='/keys'
+          preload={false}
+          onClick={promptForSignIn}
+        >
           <KeyRound aria-hidden='true' />
           {t('Get API Key')}
         </Link>
@@ -1671,7 +1633,7 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
         side='right'
         initialFocus={contentRef}
         className={sideDrawerContentClassName(
-          'sm:max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl'
+          'bg-card sm:max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl'
         )}
       >
         <SheetHeader className='sr-only'>
@@ -1681,13 +1643,13 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
         <div
           ref={contentRef}
           tabIndex={-1}
-          className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-11 pb-5 focus:outline-none sm:px-6 sm:pt-12 sm:pb-6'
+          className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-12 pb-6 focus:outline-none sm:px-7 sm:pt-12 sm:pb-7'
         >
           <ModelDetailsContent {...contentProps} />
         </div>
         <SheetFooter
           className={sideDrawerFooterClassName(
-            'flex flex-row flex-wrap justify-end pb-[max(.75rem,env(safe-area-inset-bottom))] empty:hidden'
+            'flex flex-row flex-wrap justify-end pb-[max(.75rem,env(safe-area-inset-bottom))] empty:hidden sm:px-7 max-sm:[&>a]:grow'
           )}
         >
           <ModelActions model={props.model} />
@@ -1708,7 +1670,6 @@ export function ModelDetails() {
     groupRatio,
     usableGroup,
     endpointMap,
-    autoGroups,
     isLoading,
     priceRate,
     usdExchangeRate,
@@ -1772,24 +1733,25 @@ export function ModelDetails() {
   return (
     <PublicLayout>
       <div className='mx-auto max-w-5xl px-4 sm:px-6'>
-        <Button
-          variant='ghost'
-          size='sm'
-          onClick={handleBack}
-          className='text-muted-foreground hover:text-foreground mb-4 h-auto gap-1 px-0 py-1 text-xs'
-        >
-          <ArrowLeft className='size-3.5' />
-          {t('Back')}
-        </Button>
+        <div className='mb-6 flex min-w-0 flex-wrap items-center justify-between gap-3'>
+          <Button
+            variant='ghost'
+            size='sm'
+            onClick={handleBack}
+            className='text-muted-foreground hover:text-brand-accent-ink h-10 rounded-xl'
+          >
+            <ArrowLeft className='size-3.5' />
+            {t('Back')}
+          </Button>
 
-        <div className='mb-4 flex flex-wrap justify-end gap-2 empty:hidden'>
-          <ModelActions model={model} />
+          <div className='flex flex-wrap justify-end gap-2 empty:hidden'>
+            <ModelActions model={model} />
+          </div>
         </div>
         <ModelDetailsContent
           model={model}
           groupRatio={groupRatio || {}}
           usableGroup={usableGroup || {}}
-          autoGroups={autoGroups || []}
           priceRate={priceRate ?? 1}
           usdExchangeRate={usdExchangeRate ?? 1}
           tokenUnit={tokenUnit}

@@ -83,7 +83,7 @@ export function DataTableRowActions<TData>({
   const canToggle = !isUsed && !isExpired
 
   return (
-    <div className='-ml-1.5 flex items-center gap-1'>
+    <div className='-ms-1.5 flex items-center gap-1 max-sm:gap-1.5'>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -96,6 +96,7 @@ export function DataTableRowActions<TData>({
               }}
               disabled={!canEdit}
               aria-label={t('Edit')}
+              className='hover:bg-brand-accent-wash hover:text-brand-accent-ink dark:hover:bg-brand-accent-wash rounded-lg max-sm:size-10'
             />
           }
         >

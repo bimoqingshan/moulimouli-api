@@ -246,7 +246,7 @@ function BillingBreakdown(props: {
   const userGR = other.user_group_ratio
   const isUserGR = userGR != null && Number.isFinite(userGR) && userGR !== -1
   const effectiveGR = isUserGR ? userGR : other.group_ratio
-  if (effectiveGR != null && Number.isFinite(effectiveGR)) {
+  if (isAdmin && effectiveGR != null && Number.isFinite(effectiveGR)) {
     rows.push({
       label: isUserGR ? t('User Exclusive Ratio') : t('Group Ratio'),
       value: `${formatRatio(effectiveGR)}x`,
@@ -627,9 +627,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const operationText = renderAuditContent(other, t)
   const details =
     (isTopup ? operationText : null) ??
-    renderLogContent(other, t) ??
-    props.log.content ??
-    ''
+    renderLogContent(other, t, props.isAdmin, props.log.content)
   const auditRoute = isManage && props.isAdmin ? other?.audit_info : undefined
   // Channel update records which fields changed (stable field tokens); render
   // them with their localized labels for admins.
@@ -759,7 +757,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
             />
           )}
 
-          {(props.log.group || other?.group) && (
+          {props.isAdmin && (props.log.group || other?.group) && (
             <DetailRow
               label={t('Group')}
               value={memberGroupLabel(props.log.group || other?.group || '', t)}

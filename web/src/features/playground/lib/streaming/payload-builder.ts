@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { DEFAULT_GROUP } from '../../constants'
 import type {
   ChatCompletionRequest,
   Message,
@@ -39,13 +40,9 @@ export function buildChatCompletionPayload(
 
   const payload: ChatCompletionRequest = {
     model: config.model,
-    group: config.group,
+    group: DEFAULT_GROUP,
     messages: processedMessages,
     stream: config.stream,
-  }
-
-  if (config.group === 'auto' && config.routingStrategy) {
-    payload.routing_strategy = config.routingStrategy
   }
 
   if (parameterEnabled.temperature) {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -200,6 +202,168 @@ func TestChannelPriceMaintenancePriorityAndLock(t *testing.T) {
 		}
 	}
 	assert.Equal(t, `tier("standard", p * 2.4 + c * 4.8)`, exprA)
+}
+
+func TestScheduledChannelPriceSyncModels(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+			var catalog atomic.Value
+			catalog.Store(`{"data":[{"id":"kept"},{"id":"target"},{"id":"new"},{"id":"new"},{"id":"unpriced"},{"id":"ignore"},{"id":"hidden-1"}]}`)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/models":
+					_, _ = w.Write([]byte(catalog.Load().(string)))
+				case "/api/pricing":
+					_, _ = w.Write([]byte(`{"data":[{"model_name":"target","model_ratio":1},{"model_name":"new","model_ratio":2,"completion_ratio":3},{"model_name":"removed","model_ratio":12},{"model_name":"ignore","model_ratio":1},{"model_name":"hidden-1","model_ratio":1}]}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			mapping := `{"alias":"target"}`
+			ch := &model.Channel{Type: constant.ChannelTypeNewAPI, Name: "sync", Key: "test", BaseURL: &server.URL,
+				Models: "kept,alias,removed", ModelMapping: &mapping, Group: "default,vip"}
+			ch.SetOtherSettings(dto.ChannelOtherSettings{
+				PriceAutoSyncEnabled: true, PriceMarkupPercent: 25, PriceLockedModels: []string{"alias"},
+				UpstreamModelUpdateIgnoredModels:      []string{"ignore", "regex:^hidden-"},
+				UpstreamModelUpdateLastDetectedModels: []string{"stale"},
+				UpstreamModelUpdateLastRemovedModels:  []string{"kept"},
+				ProbedCostPrices:                      map[string]dto.ChannelProbedCostPrice{"removed": {InputPerM: 10}, "unpriced": {InputPerM: 99}},
+			})
+			require.NoError(t, ch.Insert())
+			other := &model.Channel{Type: constant.ChannelTypeOpenAI, Name: "manual", Key: "test", BaseURL: &server.URL,
+				Models: "removed", Group: "default"}
+			require.NoError(t, other.Insert())
+			_, err := probeChannelCostPrices(t.Context(), ch, false)
+			require.NoError(t, err)
+			afterProbe, err := model.GetChannelById(ch.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, "kept,alias,removed", afterProbe.Models)
+			assert.NotContains(t, afterProbe.GetOtherSettings().ProbedCostPrices, "new")
+			revisions, err := model.GetLatestSyncRevisions()
+			require.NoError(t, err)
+			summary, err := runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			require.Empty(t, summary.Errors)
+			assert.Equal(t, []channelModelChange{{ChannelID: ch.Id, Added: []string{"new"}, Removed: []string{"removed"}}}, summary.ModelChanges)
+			assert.Equal(t, []string{"new"}, summary.UpdatedModels)
+			assert.Equal(t, []string{"alias"}, summary.SkippedLocked)
+			assert.Equal(t, []string{"unpriced"}, summary.SkippedNoCost)
+			stored, err := model.GetChannelById(ch.Id, true)
+			require.NoError(t, err)
+			require.Equal(t, "kept,alias,new", stored.Models)
+			settings := stored.GetOtherSettings()
+			assert.NotZero(t, settings.UpstreamModelUpdateLastCheckTime)
+			assert.Equal(t, []string{"unpriced"}, settings.UpstreamModelUpdateLastDetectedModels)
+			assert.Empty(t, settings.UpstreamModelUpdateLastRemovedModels)
+			assert.NotContains(t, settings.ProbedCostPrices, "removed")
+			assert.NotContains(t, settings.ProbedCostPrices, "unpriced")
+			assert.Equal(t, 4.0, settings.ProbedCostPrices["new"].InputPerM)
+			expr, ok := billing_setting.GetBillingExpr("new")
+			require.True(t, ok)
+			assert.Equal(t, `tier("standard", p * 5 + c * 15)`, expr)
+			assert.ElementsMatch(t, []string{"kept", "alias", "new"}, model.GetGroupEnabledModels("vip"))
+			assert.ElementsMatch(t, []string{"kept", "alias", "new", "removed"}, model.GetGroupEnabledModels("default"))
+
+			summary, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			assert.Empty(t, summary.UpdatedModels)
+			assert.Empty(t, summary.ModelChanges)
+			var bumps int64
+			require.NoError(t, db.Model(&model.SystemTask{}).Where("type = ? AND id > ?", model.SyncTaskType(model.SyncTopicChannels), revisions[model.SyncTopicChannels]).Count(&bumps).Error)
+			assert.Equal(t, int64(1), bumps)
+			for _, invalid := range []string{`{"data":[]}`, `{"has_more":true,"data":[{"id":"new"}]}`, `{"data":[{"id":"a,b"}]}`} {
+				catalog.Store(invalid)
+				summary, err = runScheduledChannelPriceSync(t.Context(), nil)
+				require.NoError(t, err)
+				assert.NotEmpty(t, summary.Errors)
+				stored, err = model.GetChannelById(ch.Id, true)
+				require.NoError(t, err)
+				assert.Equal(t, "kept,alias,new", stored.Models)
+				assert.NotEmpty(t, stored.GetOtherSettings().PriceLastError)
+			}
+			catalog.Store(`{"data":[{"id":"kept"},{"id":"target"},{"id":"removed"}]}`)
+			_, err = runScheduledChannelPriceSync(t.Context(), func(done, total int) {
+				if done == total {
+					require.NoError(t, db.Model(ch).Update("status", common.ChannelStatusManuallyDisabled).Error)
+				}
+			})
+			require.ErrorContains(t, err, "changed during price sync")
+			stored, err = model.GetChannelById(ch.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, "kept,alias,new", stored.Models)
+			_, configured := billing_setting.GetBillingExpr("removed")
+			assert.False(t, configured)
+		})
+	}
+}
+
+func TestScheduledChannelPriceSyncEmbeddedPricing(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+	var lists atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		lists.Add(1)
+		_, _ = w.Write([]byte(`{"data":[{"id":"available","pricing":{"prompt":"0.000003","completion":"0.00001"}},{"id":"no-price"}]}`))
+	}))
+	defer server.Close()
+	base := server.URL + "/v1"
+	channel := &model.Channel{Type: constant.ChannelTypeOpenRouter, Name: "router", BaseURL: &base, Key: "test", Group: "default", Models: "gone"}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{PriceAutoSyncEnabled: true, UpstreamModelUpdateCheckEnabled: true, UpstreamModelUpdateAutoSyncEnabled: true})
+	require.NoError(t, channel.Insert())
+	monitor := operation_setting.GetMonitorSetting()
+	previous := monitor.PriceAutoSyncEnabled
+	monitor.PriceAutoSyncEnabled = true
+	t.Cleanup(func() { monitor.PriceAutoSyncEnabled = previous })
+
+	runChannelUpstreamModelUpdateTaskOnce(t.Context(), false, true, nil)
+	summary, err := runScheduledChannelPriceSync(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Empty(t, summary.Errors)
+	assert.Equal(t, int32(1), lists.Load())
+	assert.Equal(t, []string{"available"}, summary.UpdatedModels)
+	assert.Equal(t, []string{"no-price"}, summary.SkippedNoCost)
+	assert.Equal(t, []string{"available"}, model.GetGroupEnabledModels("default"))
+}
+
+func TestScheduledChannelPriceSyncDelistingWithoutPriceChanges(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"no-price"}]}`))
+		case "/v1/usage":
+			_, _ = w.Write([]byte(`{"isValid":true,"remaining":10}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ch := &model.Channel{Type: constant.ChannelTypeSub2API, Name: "passive", Key: "test", BaseURL: &server.URL, Models: "retired", Group: "default"}
+	ch.SetOtherSettings(dto.ChannelOtherSettings{PriceAutoSyncEnabled: true, BalanceAlertThreshold: common.GetPointer(5.0), BalanceLastAlertTime: 1})
+	require.NoError(t, ch.Insert())
+	summary, err := runScheduledChannelPriceSync(t.Context(), nil)
+	require.NoError(t, err)
+	require.Empty(t, summary.Errors)
+	assert.Empty(t, summary.UpdatedModels)
+	assert.Equal(t, []string{"no-price"}, summary.SkippedNoCost)
+	stored, err := model.GetChannelById(ch.Id, true)
+	require.NoError(t, err)
+	assert.Empty(t, stored.Models)
+	assert.Empty(t, model.GetGroupEnabledModels("default"))
+	assert.Equal(t, 10.0, stored.Balance)
+	assert.Zero(t, stored.GetOtherSettings().BalanceLastAlertTime)
+	assert.Equal(t, []string{"no-price"}, stored.GetOtherSettings().UpstreamModelUpdateLastDetectedModels)
 }
 
 func TestChannelPriceMaintenanceValidationAndPreserve(t *testing.T) {
@@ -522,9 +686,9 @@ export const protocols = { openai_video: { decodeRequest: () => ({ kind: "submit
 	defer orSrv.Close()
 	orBase := orSrv.URL
 	orCh := &model.Channel{Type: constant.ChannelTypeOpenAI, Name: "openrouter-probe", Status: common.ChannelStatusEnabled, Key: "sk-or", BaseURL: &orBase, Models: "openai/gpt-demo"}
-	orMatched, orOK, err := tryProbeModelsPricing(context.Background(), orCh, orBase)
+	orCatalog, err := fetchPricedModels(t.Context(), orCh, orBase)
 	require.NoError(t, err)
-	require.True(t, orOK)
+	orMatched := orCatalog.costs(orCh)
 	assert.InDelta(t, 2.5, orMatched["openai/gpt-demo"].InputPerM, 1e-6)
 	assert.InDelta(t, 10.0, orMatched["openai/gpt-demo"].OutputPerM, 1e-6)
 	assert.InDelta(t, 0.5, orMatched["openai/gpt-demo"].CacheReadPerM, 1e-6)
@@ -736,7 +900,7 @@ func TestProbeChannelCostPricesMarketplaceFallback(t *testing.T) {
 	origRate := operation_setting.USDExchangeRate
 	operation_setting.USDExchangeRate = 7.0
 	t.Cleanup(func() { operation_setting.USDExchangeRate = origRate })
-	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Option{}, &model.Ability{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Option{}, &model.Ability{}, &model.SystemTask{}))
 
 	origRegistry := jsplugin.DefaultRegistry
 	reg := jsplugin.NewRegistry()
@@ -863,6 +1027,31 @@ export const protocols = { openai_video: { decodeRequest: () => ({ kind: "submit
 	veoSell, ok := billing_setting.GetPluginBillingExpr("mkt-test", "veo-req")
 	require.True(t, ok)
 	assert.Equal(t, `tier("request", u("count") * 0.0725)`, veoSell)
+
+	var catalog atomic.Value
+	catalog.Store(`{"has_more":true,"data":[{"model_name":"veo-req","quota_type":1,"model_price":0.35}]}`)
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/marketplace" {
+			_, _ = w.Write([]byte(catalog.Load().(string)))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer next.Close()
+	require.NoError(t, model.DB.Model(ch).Updates(map[string]any{"base_url": next.URL, "models": "topaz-starlight2.6,happywan"}).Error)
+	syncRes, err = runScheduledChannelPriceSync(t.Context(), nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, syncRes.Errors)
+	assert.Empty(t, syncRes.ModelChanges)
+	catalog.Store(`{"data":[{"model_name":"veo-req","billing_mode":"per_request","quota_type":1,"model_price":0.42},{"model_name":"HappyWan"},{"model_name":"not-declared","quota_type":1,"model_price":0.4}]}`)
+	syncRes, err = runScheduledChannelPriceSync(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Empty(t, syncRes.Errors)
+	assert.Equal(t, []channelModelChange{{ChannelID: ch.Id, Added: []string{"veo-req"}, Removed: []string{"topaz-starlight2.6"}}}, syncRes.ModelChanges)
+	assert.ElementsMatch(t, []string{"happywan", "veo-req"}, model.GetGroupEnabledModels("default"))
+	veoSell, ok = billing_setting.GetPluginBillingExpr("mkt-test", "veo-req")
+	require.True(t, ok)
+	assert.Equal(t, `tier("request", u("count") * 0.087)`, veoSell)
 }
 
 func TestChannelPriceMaintenanceTkeAPIMarketplace(t *testing.T) {

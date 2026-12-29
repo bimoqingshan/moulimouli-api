@@ -90,7 +90,7 @@ export function SystemBrand(props: SystemBrandProps) {
             <MouliBrandLogo
               src={logo}
               alt={name}
-              className='size-full rounded-lg object-contain'
+              className='size-full! rounded-lg object-contain'
             />
           </div>
           <span className='text-foreground truncate text-[17px] font-bold tracking-tight group-data-[collapsible=icon]:hidden'>

@@ -17,7 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Save, Trash2 } from 'lucide-react'
+import {
+  Plus,
+  Save,
+  Trash2,
+  Download,
+  Loader2,
+  PanelsTopLeft,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -104,9 +111,7 @@ export function ProductsConfigTab() {
     return <LoadingState />
   }
 
-  const updateDesktop = (
-    patch: Partial<ClientV1ProductsConfig['desktop']>
-  ) => {
+  const updateDesktop = (patch: Partial<ClientV1ProductsConfig['desktop']>) => {
     setDraft({ ...draft, desktop: { ...draft.desktop, ...patch } })
   }
 
@@ -132,7 +137,13 @@ export function ProductsConfigTab() {
     <div className='space-y-6'>
       <Card>
         <CardHeader>
-          <CardTitle>{t('MouliMouli Agent downloads')}</CardTitle>
+          <CardTitle className='flex items-center gap-2 text-base'>
+            <Download
+              aria-hidden='true'
+              className='text-brand-accent-ink size-4.5'
+            />
+            {t('MouliMouli Agent downloads')}
+          </CardTitle>
           <CardDescription>
             {t(
               'Displayed on the public /products/desktop page. Leave a URL blank to mark that platform as Coming Soon.'
@@ -238,7 +249,13 @@ export function ProductsConfigTab() {
       <Card>
         <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3'>
           <div>
-            <CardTitle>{t('Product navigation menu')}</CardTitle>
+            <CardTitle className='flex items-center gap-2 text-base'>
+              <PanelsTopLeft
+                aria-hidden='true'
+                className='text-brand-accent-ink size-4.5'
+              />
+              {t('Product navigation menu')}
+            </CardTitle>
             <CardDescription>
               {t(
                 'Controls items shown in the top Products dropdown and the /products directory page.'
@@ -248,6 +265,7 @@ export function ProductsConfigTab() {
           <Button
             type='button'
             variant='outline'
+            className='text-brand-accent-ink hover:text-brand-accent-ink h-10 rounded-xl px-3'
             size='sm'
             onClick={() =>
               setDraft({
@@ -261,7 +279,7 @@ export function ProductsConfigTab() {
               })
             }
           >
-            <Plus className='mr-1.5 size-4' aria-hidden='true' />
+            <Plus className='size-4' aria-hidden='true' />
             {t('Add product')}
           </Button>
         </CardHeader>
@@ -269,7 +287,7 @@ export function ProductsConfigTab() {
           {draft.products.map((product, idx) => (
             <div
               key={`product-${product.sortOrder}`}
-              className='border-border grid gap-3 rounded-xl border p-4 sm:grid-cols-6'
+              className='border-border focus-within:border-brand-accent/40 grid gap-3 rounded-xl border p-4 motion-safe:transition-colors sm:grid-cols-6'
             >
               <div className='space-y-1 sm:col-span-2'>
                 <Label>{t('Product ID')}</Label>
@@ -372,7 +390,8 @@ export function ProductsConfigTab() {
                 <Button
                   type='button'
                   variant='ghost'
-                  size='sm'
+                  size='icon'
+                  className='text-destructive hover:text-destructive hover:bg-destructive/10 max-sm:size-10'
                   onClick={() =>
                     setDraft({
                       ...draft,
@@ -392,10 +411,17 @@ export function ProductsConfigTab() {
       <div className='flex justify-end'>
         <Button
           type='button'
+          variant='brand'
+          size='lg'
+          aria-busy={saveMutation.isPending}
           disabled={saveMutation.isPending}
           onClick={() => saveMutation.mutate(draft)}
         >
-          <Save className='mr-1.5 size-4' aria-hidden='true' />
+          {saveMutation.isPending ? (
+            <Loader2 aria-hidden='true' className='motion-safe:animate-spin' />
+          ) : (
+            <Save className='size-4' aria-hidden='true' />
+          )}
           {saveMutation.isPending ? t('Saving...') : t('Save changes')}
         </Button>
       </div>

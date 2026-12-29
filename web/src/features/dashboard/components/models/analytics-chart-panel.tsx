@@ -57,7 +57,7 @@ export function AnalyticsChartPanel<T extends string>(
       <EmptyState
         icon={ChartNoAxesColumn}
         title={t('No data available')}
-        className='text-muted-foreground min-h-36 p-5 md:p-6'
+        className='text-muted-foreground min-h-40 p-5 md:p-6'
       />
     )
   } else {
@@ -75,25 +75,30 @@ export function AnalyticsChartPanel<T extends string>(
         const option = props.options.find((item) => item.value === value)
         if (option) props.onChange(option.value)
       }}
-      className='bg-card min-w-0 gap-0 overflow-hidden rounded-2xl border shadow-xs'
+      className='bg-card @container min-w-0 gap-0 overflow-hidden rounded-2xl border shadow-xs sm:rounded-3xl'
     >
-      <div className='flex min-w-0 flex-wrap items-center justify-between gap-3 border-b p-4 sm:px-5'>
-        <div className='flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1'>
-          <h3 className='flex min-w-0 items-center gap-2 text-base font-semibold tracking-tight'>
-            <IconBadge tone={props.tone} size='sm'>
-              <Icon />
-            </IconBadge>
-            {props.title}
-          </h3>
-          {!props.loading && !props.empty && (
-            <span className='text-muted-foreground text-sm tabular-nums'>
-              {t('Total:')} {props.total}
-            </span>
-          )}
+      <div className='border-border/65 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b p-4 sm:px-5'>
+        <div className='flex min-w-0 items-center gap-3'>
+          <IconBadge tone={props.tone} size='title' className='rounded-xl'>
+            <Icon />
+          </IconBadge>
+          <div className='min-w-0 space-y-0.5'>
+            <h2 className='text-base font-semibold tracking-tight wrap-anywhere'>
+              {props.title}
+            </h2>
+            {!props.loading && !props.empty && (
+              <p className='text-muted-foreground text-xs leading-relaxed wrap-anywhere'>
+                {t('Total:')}{' '}
+                <span className='text-foreground font-medium tabular-nums'>
+                  {props.total}
+                </span>
+              </p>
+            )}
+          </div>
         </div>
         <TabsList
           aria-label={props.title}
-          className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+          className='w-full max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto @xl:w-fit'
         >
           {props.options.map((option) => {
             const OptionIcon: LucideIcon | undefined =
@@ -102,7 +107,7 @@ export function AnalyticsChartPanel<T extends string>(
               <TabsTrigger
                 key={option.value}
                 value={option.value}
-                className='h-auto min-h-9 flex-auto rounded-lg px-3 text-xs whitespace-normal sm:text-sm'
+                className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 min-w-0 flex-auto rounded-lg px-3 text-xs wrap-anywhere whitespace-normal sm:text-sm'
               >
                 {OptionIcon && (
                   <OptionIcon aria-hidden data-icon='inline-start' />

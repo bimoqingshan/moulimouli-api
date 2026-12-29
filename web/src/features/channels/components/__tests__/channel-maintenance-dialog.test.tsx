@@ -103,6 +103,24 @@ describe('ChannelMaintenanceDialog layout and currency', () => {
     })
   })
 
+  it('explains that price sync changes the model list while cost probes leave it unchanged', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChannelMaintenanceDialog channel={sampleChannel} onClose={() => {}} />
+      </QueryClientProvider>
+    )
+
+    const autoSync = await screen.findByRole('switch', {
+      name: 'Auto-sync prices',
+    })
+    expect(autoSync).toHaveAccessibleDescription(
+      /adds new models once priced.*removes models.*upstream.*cost probes.*unchanged/i
+    )
+  })
+
   it('uses wide Dialog layout and displays balances and prices in CNY', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

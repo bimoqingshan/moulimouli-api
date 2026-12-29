@@ -68,7 +68,9 @@ async function renderLogs(props: {
       type: 2,
       content: '',
       quota: 5000,
-      other: JSON.stringify({ billing_source: source }),
+      token_name: 'prod-key',
+      group: 'private-route',
+      other: JSON.stringify({ billing_source: source, group_ratio: 1.25 }),
     })
   )
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
@@ -186,11 +188,16 @@ test('uses personal subscriptions when an admin switches to only-self view', asy
   })
   expect(screen.getByRole('img', { name: 'Wallet' })).toBeVisible()
 
+  expect(screen.getAllByText('private-route')[0]).toBeVisible()
+  expect(screen.getAllByText('1.25x')[0]).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Switch scope' }))
   await waitFor(() => expect(client.isFetching()).toBe(0))
   expect(screen.queryByRole('img', { name: 'Wallet' })).not.toBeInTheDocument()
   expect(screen.getByRole('img', { name: 'Subscription' })).toBeVisible()
 
+  expect(screen.queryByText('private-route')).toBeNull()
+  expect(screen.queryByText(/1\.25x/)).toBeNull()
+  expect(screen.queryByRole('combobox', { name: 'Group' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Switch scope' }))
   expect(await screen.findByRole('img', { name: 'Wallet' })).toBeVisible()
 })

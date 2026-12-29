@@ -27,6 +27,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
@@ -265,8 +266,19 @@ func getUpstreamModelUpdateMinCheckIntervalSeconds() int64 {
 	return interval
 }
 
+type upstreamCatalogStatus struct {
+	Success       *bool  `json:"success"`
+	HasMore       bool   `json:"has_more"`
+	NextPageToken string `json:"next_page_token"`
+}
+
+func (s upstreamCatalogStatus) complete() bool {
+	return (s.Success == nil || *s.Success) && !s.HasMore && s.NextPageToken == ""
+}
+
 func parseOpenAIModelIDs(body []byte) ([]string, error) {
 	var result struct {
+		upstreamCatalogStatus
 		Data *[]OpenAIModel `json:"data"`
 	}
 	if err := common.Unmarshal(body, &result); err != nil {
@@ -274,6 +286,9 @@ func parseOpenAIModelIDs(body []byte) ([]string, error) {
 	}
 	if result.Data == nil {
 		return nil, fmt.Errorf("invalid OpenAI Models response: data is required")
+	}
+	if !result.complete() {
+		return nil, errors.New("upstream did not return a complete model list")
 	}
 	ids := normalizeModelNames(lo.Map(*result.Data, func(item OpenAIModel, _ int) string {
 		return item.ID
@@ -467,17 +482,19 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		return nil, sanitizeAdvancedCustomRequestError(err, key, url)
 	}
 
-	var result OpenAIModelsResponse
+	var result struct {
+		upstreamCatalogStatus
+		Data []OpenAIModel `json:"data"`
+	}
 	if err := common.Unmarshal(body, &result); err != nil {
 		return nil, err
 	}
-	ids := lo.Map(result.Data, func(item OpenAIModel, _ int) string {
-		if channel.Type == constant.ChannelTypeGemini {
-			return strings.TrimPrefix(item.ID, "models/")
-		}
+	if !result.complete() {
+		return nil, errors.New("upstream did not return a complete model list")
+	}
+	return normalizeModelNames(lo.Map(result.Data, func(item OpenAIModel, _ int) string {
 		return item.ID
-	})
-	return normalizeModelNames(ids), nil
+	})), nil
 }
 
 func fetchAdvancedCustomUpstreamModelIDs(channel *model.Channel, baseURL string) ([]string, error) {
@@ -806,6 +823,7 @@ func runChannelUpstreamModelUpdateTaskOnce(ctx context.Context, force bool, allo
 		totalChannels = 0
 	}
 	processed := 0
+	priceSyncEnabled := operation_setting.GetMonitorSetting().PriceAutoSyncEnabled
 
 	lastID := 0
 scanLoop:
@@ -847,6 +865,11 @@ scanLoop:
 
 			settings := channel.GetOtherSettings()
 			if !settings.UpstreamModelUpdateCheckEnabled {
+				continue
+			}
+			// Price maintenance owns automatic listing for these channels.
+			// A second writer could relist unpriced or discontinued models.
+			if !force && priceSyncEnabled && settings.PriceAutoSyncEnabled {
 				continue
 			}
 

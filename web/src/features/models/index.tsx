@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { Plus } from 'lucide-react'
+import { Boxes, Building2, Cloud, Plus, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -48,16 +48,22 @@ const route = getRouteApi('/_authenticated/models/$section')
 
 const SECTION_META: Record<
   ModelsSectionId,
-  { titleKey: string; tabKey: string }
+  { titleKey: string; tabKey: string; icon: LucideIcon }
 > = {
   metadata: {
     titleKey: 'Model management',
     tabKey: 'Models',
+    icon: Boxes,
   },
-  vendors: { titleKey: 'Vendor management', tabKey: 'Vendors' },
+  vendors: {
+    titleKey: 'Vendor management',
+    tabKey: 'Vendors',
+    icon: Building2,
+  },
   deployments: {
     titleKey: 'Deployments',
     tabKey: 'Deployments',
+    icon: Cloud,
   },
 }
 
@@ -97,7 +103,8 @@ function ModelsContent() {
   if (activeSection === 'vendors') {
     actions = (
       <Button
-        size='sm'
+        variant='brand'
+        size='lg'
         onClick={() => {
           setCurrentVendor(null)
           setOpen('create-vendor')
@@ -110,7 +117,11 @@ function ModelsContent() {
     content = <VendorsTable />
   } else if (activeSection === 'deployments') {
     actions = (
-      <Button onClick={() => setCreateDeploymentOpen(true)} size='sm'>
+      <Button
+        onClick={() => setCreateDeploymentOpen(true)}
+        variant='brand'
+        size='lg'
+      >
         <Plus className='size-4' />
         {t('Create deployment')}
       </Button>
@@ -129,12 +140,23 @@ function ModelsContent() {
         <SectionPageLayout.Content>
           <div className='flex h-full min-h-0 flex-col gap-4'>
             <Tabs value={activeSection} onValueChange={handleSectionChange}>
-              <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
-                {MODELS_SECTION_IDS.map((section) => (
-                  <TabsTrigger key={section} value={section}>
-                    {t(SECTION_META[section].tabKey)}
-                  </TabsTrigger>
-                ))}
+              <TabsList
+                aria-label={t(meta.titleKey)}
+                className='max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto max-sm:w-full'
+              >
+                {MODELS_SECTION_IDS.map((section) => {
+                  const { icon: Icon, tabKey } = SECTION_META[section]
+                  return (
+                    <TabsTrigger
+                      key={section}
+                      value={section}
+                      className='data-active:bg-card data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 px-3 wrap-anywhere whitespace-normal'
+                    >
+                      <Icon aria-hidden='true' className='hidden sm:block' />
+                      {t(tabKey)}
+                    </TabsTrigger>
+                  )
+                })}
               </TabsList>
             </Tabs>
             <div className='min-h-0 flex-1'>{content}</div>

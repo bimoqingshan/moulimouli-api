@@ -145,7 +145,7 @@ const codeMirrorTheme = EditorView.theme({
     lineHeight: '1.5rem',
     minHeight: 'var(--code-editor-min-height)',
     minWidth: 'max-content',
-    padding: '1rem 1rem 1rem 0',
+    padding: '1rem 1rem 1rem var(--code-editor-inset)',
   },
   '.cm-editor': {
     background: 'transparent',
@@ -415,6 +415,7 @@ function CodeMirrorCodeView({
       style={
         {
           '--code-editor-min-height': editorMinHeight,
+          '--code-editor-inset': showLineNumbers ? '0px' : '1rem',
         } as CSSProperties
       }
     />
@@ -440,9 +441,9 @@ export const CodeBlockFrame = ({
     {...props}
   >
     {showToolbar && (
-      <div className='bg-muted/35 border-border/70 flex min-h-10 items-center gap-2 border-b px-2 py-1.5'>
+      <div className='bg-muted/35 border-border/70 flex min-h-10 items-center gap-2 border-b py-1.5 ps-4 pe-2'>
         <div className='min-w-0 flex-1'>
-          <div className='text-muted-foreground truncate font-mono text-[11px] font-medium tracking-wide uppercase'>
+          <div className='text-muted-foreground truncate font-mono text-xs font-medium'>
             {title}
           </div>
         </div>
@@ -454,7 +455,7 @@ export const CodeBlockFrame = ({
     <div className='relative min-w-0'>
       <div
         className={cn(
-          'code-block-scroll max-w-full overflow-auto transition-[max-height] duration-200 ease-out',
+          'code-block-scroll max-w-full overflow-auto motion-safe:transition-[max-height] motion-safe:duration-200 motion-safe:ease-out',
           bodyClassName
         )}
         style={{ maxHeight: bodyMaxHeight }}

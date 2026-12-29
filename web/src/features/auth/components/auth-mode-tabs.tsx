@@ -16,103 +16,51 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { cn } from '@/lib/utils'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AuthModalMode } from '@/stores/auth-modal-store'
 
 interface AuthModeTabsProps {
   mode: AuthModalMode
-  allowSignUp: boolean
-  onModeChange?: (mode: AuthModalMode) => void
-  redirectTo?: string
-  className?: string
+  onModeChange: (mode: AuthModalMode) => void
+  children: ReactNode
 }
 
-const activeTabClassName =
-  'bg-background text-foreground shadow-xs dark:bg-white/10'
-const inactiveTabClassName = 'text-muted-foreground hover:text-foreground'
-const baseTabClassName =
-  'inline-flex h-8 items-center justify-center rounded-full px-3 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
-
-export function AuthModeTabs(props: AuthModeTabsProps) {
+export function AuthModeTabs({
+  mode,
+  onModeChange,
+  children,
+}: AuthModeTabsProps) {
   const { t } = useTranslation()
 
-  if (!props.allowSignUp) {
-    return null
-  }
-
-  const isSignIn = props.mode === 'sign-in'
-  const isSignUp = props.mode === 'sign-up'
-
-  if (props.onModeChange) {
-    const onModeChange = props.onModeChange
-    return (
-      <div
-        role='tablist'
-        aria-label={t('Sign in')}
-        className={cn(
-          'border-border/70 bg-muted/60 grid grid-cols-2 gap-1 rounded-full border p-1',
-          props.className
-        )}
-      >
-        <button
-          type='button'
-          role='tab'
-          aria-selected={isSignIn}
-          onClick={() => onModeChange('sign-in')}
-          className={cn(
-            baseTabClassName,
-            isSignIn ? activeTabClassName : inactiveTabClassName
-          )}
-        >
-          {t('Sign in')}
-        </button>
-        <button
-          type='button'
-          role='tab'
-          aria-selected={isSignUp}
-          onClick={() => onModeChange('sign-up')}
-          className={cn(
-            baseTabClassName,
-            isSignUp ? activeTabClassName : inactiveTabClassName
-          )}
-        >
-          {t('Sign up')}
-        </button>
-      </div>
-    )
-  }
-
   return (
-    <div
-      className={cn(
-        'border-border/70 bg-muted/60 grid grid-cols-2 gap-1 rounded-full border p-1',
-        props.className
-      )}
+    <Tabs
+      value={mode}
+      className='gap-5 [@media(max-height:30rem)]:gap-3'
+      onValueChange={(value) => {
+        if (value === 'sign-in' || value === 'sign-up') onModeChange(value)
+      }}
     >
-      <Link
-        to='/sign-in'
-        search={props.redirectTo ? { redirect: props.redirectTo } : undefined}
-        aria-current={isSignIn ? 'page' : undefined}
-        className={cn(
-          baseTabClassName,
-          isSignIn ? activeTabClassName : inactiveTabClassName
-        )}
+      <TabsList
+        aria-label={t('Sign in')}
+        className='w-full rounded-2xl border-0 group-data-horizontal/tabs:h-11'
       >
-        {t('Sign in')}
-      </Link>
-      <Link
-        to='/sign-up'
-        aria-current={isSignUp ? 'page' : undefined}
-        className={cn(
-          baseTabClassName,
-          isSignUp ? activeTabClassName : inactiveTabClassName
-        )}
+        <TabsTrigger value='sign-in' className='rounded-xl px-1'>
+          {t('Sign in')}
+        </TabsTrigger>
+        <TabsTrigger value='sign-up' className='rounded-xl px-1'>
+          {t('Sign up')}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent
+        key={mode}
+        value={mode}
+        className='motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 min-w-0 motion-safe:duration-200'
       >
-        {t('Sign up')}
-      </Link>
-    </div>
+        {children}
+      </TabsContent>
+    </Tabs>
   )
 }

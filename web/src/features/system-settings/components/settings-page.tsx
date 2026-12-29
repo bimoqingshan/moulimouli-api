@@ -20,8 +20,10 @@ import { useParams } from '@tanstack/react-router'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import settingsArtwork from '@/assets/scenes/settings.webp'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
+import { LoadingState } from '@/components/loading-state'
 
 import { useSystemOptions, getOptionValue } from '../hooks/use-system-options'
 import type { SystemOption } from '../types'
@@ -69,18 +71,27 @@ function SettingsPageFrame(props: SettingsPageFrameProps) {
     >
       <SectionPageLayout>
         <SectionPageLayout.Title>
-          <span className='inline-flex max-w-full min-w-0 items-center gap-2 align-middle'>
-            <span className='truncate'>{props.title}</span>
-            <span
-              ref={setTitleStatusContainer}
-              className='inline-flex min-w-0 shrink-0 items-center'
+          <span className='flex min-w-0 items-center gap-2.5'>
+            <img
+              src={settingsArtwork}
+              alt=''
+              width={40}
+              height={40}
+              className='size-8 shrink-0 sm:size-10'
             />
+            <span className='flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5'>
+              <span className='wrap-anywhere'>{props.title}</span>
+              <span
+                ref={setTitleStatusContainer}
+                className='inline-flex min-w-0 items-center empty:hidden'
+              />
+            </span>
           </span>
         </SectionPageLayout.Title>
         <SectionPageLayout.Actions>
           <div
             ref={setActionsContainer}
-            className='flex flex-wrap items-center justify-end gap-2'
+            className='flex max-w-full flex-wrap items-center justify-end gap-2'
           />
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
@@ -131,9 +142,7 @@ export function SettingsPage<
   if (isLoading) {
     return (
       <SettingsPageFrame title={t(sectionMeta.titleKey)}>
-        <div className='text-muted-foreground flex min-h-40 items-center justify-center text-sm'>
-          {t(loadingMessage)}
-        </div>
+        <LoadingState message={t(loadingMessage)} className='min-h-40' />
       </SettingsPageFrame>
     )
   }

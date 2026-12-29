@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUpDown, Check, Filter } from 'lucide-react'
+import { ArrowUpDown, Check, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -59,6 +59,11 @@ import {
 import type { TokenUnit } from '../types'
 import { PricingSidebar, type PricingSidebarProps } from './pricing-sidebar'
 
+const segmentClassName =
+  'bg-muted/60 min-h-9 min-w-max shrink-0 rounded-xl border p-0.5 data-[size=sm]:rounded-xl'
+const segmentItemClassName =
+  'text-muted-foreground aria-pressed:bg-card aria-pressed:text-brand-accent-ink h-7 min-w-max flex-auto rounded-[9px] px-1.5 text-xs whitespace-nowrap aria-pressed:shadow-xs motion-reduce:transition-none sm:px-2.5'
+
 export interface PricingToolbarProps extends PricingSidebarProps {
   filteredCount: number
   totalCount?: number
@@ -91,79 +96,62 @@ export function PricingToolbar(props: PricingToolbarProps) {
   ]
 
   return (
-    <div className='border-border/80 border-b pb-3'>
-      <div className='flex flex-wrap items-center justify-between gap-3'>
-        <div className='flex flex-wrap items-center gap-2.5'>
+    <div className='@container/toolbar min-w-0'>
+      <div className='flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2'>
+        <div
+          className={cn(
+            'flex min-w-0 flex-wrap items-center gap-2.5',
+            props.viewMode === 'card' &&
+              props.totalCount === props.filteredCount &&
+              'lg:contents'
+          )}
+        >
           <Button
             type='button'
             variant='outline'
             size='sm'
+            aria-expanded={mobileFiltersOpen}
+            aria-haspopup='dialog'
+            title={t('Filter')}
             onClick={() => setMobileFiltersOpen(true)}
-            className='h-9 gap-1.5 px-3 lg:hidden'
+            className='relative h-9 gap-1.5 rounded-xl px-2.5 lg:hidden'
           >
-            <Filter className='size-3.5' />
-            {t('Filter')}
+            <SlidersHorizontal aria-hidden className='size-3.5' />
+            <span className='@min-[19rem]/toolbar:@max-[22rem]/toolbar:sr-only'>
+              {t('Filter')}
+            </span>
             {props.activeFilterCount > 0 && (
-              <Badge className='ml-0.5 size-5 justify-center rounded-full p-0 text-[10px]'>
+              <Badge className='size-5 justify-center rounded-full p-0 text-[10px] @max-[26rem]/toolbar:absolute @max-[26rem]/toolbar:-end-1 @max-[26rem]/toolbar:-top-1 @max-[26rem]/toolbar:size-4'>
                 {props.activeFilterCount}
               </Badge>
             )}
           </Button>
 
-          <div className='text-muted-foreground flex items-baseline gap-1 text-sm'>
-            <span className='text-foreground font-mono font-semibold tabular-nums'>
+          <div
+            role='status'
+            aria-atomic='true'
+            className={cn(
+              'text-muted-foreground flex flex-wrap items-baseline gap-x-1 text-[13px] sm:text-sm @max-[30rem]/toolbar:sr-only',
+              props.viewMode === 'card' &&
+                props.totalCount === props.filteredCount &&
+                'sr-only'
+            )}
+          >
+            <span className='text-foreground text-base font-semibold tracking-tight tabular-nums sm:text-lg'>
               {formatNumber(props.filteredCount, locale)}
-            </span>
+            </span>{' '}
             <span>{props.filteredCount === 1 ? t('model') : t('models')}</span>
             {props.totalCount != null &&
               props.filteredCount !== props.totalCount && (
-                <span className='text-muted-foreground font-mono text-xs'>
-                  / {formatNumber(props.totalCount, locale)}
+                <span className='text-muted-foreground text-xs tabular-nums'>
+                  {' / '}
+                  {formatNumber(props.totalCount, locale)}
                 </span>
               )}
           </div>
         </div>
 
-        <div className='flex min-w-0 flex-wrap items-center gap-2'>
-          <ToggleGroup
-            value={[props.showRechargePrice ? 'recharge' : 'standard']}
-            onValueChange={(values) => {
-              if (values.length > 0) {
-                props.onRechargePriceChange(values[0] === 'recharge')
-              }
-            }}
-            variant='outline'
-            size='sm'
-            aria-label={t('Price display mode')}
-            className='rounded-full'
-          >
-            <ToggleGroupItem value='standard' className='first:rounded-l-full'>
-              {t('Standard')}
-            </ToggleGroupItem>
-            <ToggleGroupItem value='recharge' className='last:rounded-r-full'>
-              {t('Recharge')}
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            value={[props.tokenUnit]}
-            onValueChange={(values) => {
-              if (values[0] === 'M' || values[0] === 'K') {
-                props.onTokenUnitChange(values[0])
-              }
-            }}
-            variant='outline'
-            size='sm'
-            aria-label={t('Token unit')}
-            className='rounded-full'
-          >
-            <ToggleGroupItem value='M' className='first:rounded-l-full'>
-              /1M
-            </ToggleGroupItem>
-            <ToggleGroupItem value='K' className='last:rounded-r-full'>
-              /1K
-            </ToggleGroupItem>
-          </ToggleGroup>
-
+        <div className='me-auto flex min-w-0 items-center gap-1.5 max-sm:grow max-sm:justify-between sm:gap-2'>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger
               render={
@@ -171,16 +159,20 @@ export function PricingToolbar(props: PricingToolbarProps) {
                   type='button'
                   variant='outline'
                   size='sm'
-                  className='h-8 max-w-full gap-1.5 px-3 text-xs'
+                  title={sortLabels[props.sortBy as SortOption] || t('Sort')}
+                  className='h-9 max-w-40 min-w-0 gap-1.5 rounded-xl px-2.5 text-[13px] sm:px-3'
                 />
               }
             >
-              <ArrowUpDown className='size-3.5' />
-              <span className='truncate'>
+              <ArrowUpDown aria-hidden className='size-3.5' />
+              <span className='truncate @max-[26rem]/toolbar:sr-only'>
                 {sortLabels[props.sortBy as SortOption] || t('Sort')}
               </span>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align='end' className='w-44'>
+            <DropdownMenuContent
+              align='end'
+              className='w-fit min-w-48 rounded-2xl p-1.5'
+            >
               {sortGroups.map((group, index) => (
                 <Fragment key={group.id}>
                   {index > 0 && <DropdownMenuSeparator />}
@@ -189,9 +181,11 @@ export function PricingToolbar(props: PricingToolbarProps) {
                       <DropdownMenuItem
                         key={value}
                         onClick={() => props.onSortChange(value)}
-                        className='gap-2'
+                        aria-current={props.sortBy === value}
+                        className='aria-[current=true]:text-brand-accent-ink min-h-9 gap-2 rounded-lg'
                       >
                         <Check
+                          aria-hidden
                           className={cn(
                             'size-4 shrink-0',
                             props.sortBy === value ? 'opacity-100' : 'opacity-0'
@@ -205,40 +199,93 @@ export function PricingToolbar(props: PricingToolbarProps) {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-
           <DataTableViewModeToggle
+            className='h-9 [&_button]:w-8'
             value={props.viewMode}
             onChange={props.onViewModeChange}
           />
+        </div>
+        <div className='flex min-w-0 flex-wrap items-center gap-1.5 max-sm:grow sm:gap-2'>
+          <ToggleGroup
+            value={[props.showRechargePrice ? 'recharge' : 'standard']}
+            onValueChange={(values) => {
+              if (values.length > 0) {
+                props.onRechargePriceChange(values[0] === 'recharge')
+              }
+            }}
+            spacing={0.5}
+            size='sm'
+            aria-label={t('Price display mode')}
+            className={cn(segmentClassName, 'max-sm:grow')}
+          >
+            <ToggleGroupItem value='standard' className={segmentItemClassName}>
+              {t('Standard')}
+            </ToggleGroupItem>
+            <ToggleGroupItem value='recharge' className={segmentItemClassName}>
+              {t('Recharge')}
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <ToggleGroup
+            value={[props.tokenUnit]}
+            onValueChange={(values) => {
+              if (values[0] === 'M' || values[0] === 'K') {
+                props.onTokenUnitChange(values[0])
+              }
+            }}
+            spacing={0.5}
+            size='sm'
+            aria-label={t('Token unit')}
+            className={segmentClassName}
+          >
+            <ToggleGroupItem
+              dir='ltr'
+              value='M'
+              className={segmentItemClassName}
+            >
+              /1M
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              dir='ltr'
+              value='K'
+              className={segmentItemClassName}
+            >
+              /1K
+            </ToggleGroupItem>
+          </ToggleGroup>
         </div>
       </div>
 
       <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
         <SheetContent
           side='left'
-          className={sideDrawerContentClassName('sm:max-w-md')}
+          className={sideDrawerContentClassName('sm:max-w-md sm:rounded-e-3xl')}
         >
           <SheetHeader className={sideDrawerHeaderClassName()}>
-            <SheetTitle>{t('Filter')}</SheetTitle>
-            <SheetDescription>
-              {t('Filter models by provider, group, type, endpoint, and tags.')}
+            <SheetTitle className='flex items-center gap-2'>
+              <SlidersHorizontal
+                aria-hidden
+                className='text-brand-accent-ink size-4'
+              />
+              {t('Filter')}
+            </SheetTitle>
+            <SheetDescription className='pe-8 text-pretty wrap-anywhere'>
+              {t('Filter models...')}
             </SheetDescription>
           </SheetHeader>
-          <div className={sideDrawerFormClassName('gap-0')}>
+          <div
+            className={sideDrawerFormClassName('gap-0 overscroll-y-contain')}
+          >
             <PricingSidebar
+              inSheet
               quotaTypeFilter={props.quotaTypeFilter}
               endpointTypeFilter={props.endpointTypeFilter}
               vendorFilter={props.vendorFilter}
-              groupFilter={props.groupFilter}
               tagFilter={props.tagFilter}
               onQuotaTypeChange={props.onQuotaTypeChange}
               onEndpointTypeChange={props.onEndpointTypeChange}
               onVendorChange={props.onVendorChange}
-              onGroupChange={props.onGroupChange}
               onTagChange={props.onTagChange}
               vendors={props.vendors}
-              groups={props.groups}
-              groupRatios={props.groupRatios}
               tags={props.tags}
               models={props.models}
               hasActiveFilters={props.hasActiveFilters}
@@ -247,9 +294,23 @@ export function PricingToolbar(props: PricingToolbarProps) {
               className='border-0 bg-transparent p-0 shadow-none'
             />
           </div>
-          <SheetFooter className={sideDrawerFooterClassName('grid-cols-1')}>
+          <SheetFooter
+            className={sideDrawerFooterClassName(
+              'grid-cols-[auto_minmax(0,1fr)] sm:flex-nowrap'
+            )}
+          >
             <Button
-              className='h-11 w-full'
+              type='button'
+              variant='outline'
+              className='h-auto min-h-11 rounded-xl px-3 whitespace-normal'
+              onClick={props.onClearFilters}
+              disabled={!props.hasActiveFilters}
+            >
+              <RotateCcw aria-hidden className='size-3.5' />
+              {t('Reset')}
+            </Button>
+            <Button
+              className='gateway-action h-auto min-h-11 min-w-0 flex-1 rounded-xl py-2 font-semibold wrap-anywhere whitespace-normal'
               onClick={() => setMobileFiltersOpen(false)}
             >
               {t('Show results')} · {formatNumber(props.filteredCount, locale)}

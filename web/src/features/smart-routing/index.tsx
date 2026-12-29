@@ -154,7 +154,10 @@ export function SmartRouting(props: { model?: string; keyId?: number }) {
             <EmptyState
               title={t('Create API Key')}
               action={
-                <Button render={<Link to='/keys' />}>{t('API Keys')}</Button>
+                <Button variant='brand' size='lg' render={<Link to='/keys' />}>
+                  <KeyRound aria-hidden />
+                  {t('API Keys')}
+                </Button>
               }
             />
           )}

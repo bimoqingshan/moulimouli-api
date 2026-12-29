@@ -105,7 +105,9 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
     },
     onError: (err) => {
       const msg =
-        err instanceof Error ? err.message : t('Failed to authorize desktop app')
+        err instanceof Error
+          ? err.message
+          : t('Failed to authorize desktop app')
       setErrorMessage(msg)
       handleServerError(err, msg)
     },
@@ -146,17 +148,19 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
 
   return (
     <PublicLayout>
-      <div className='mx-auto flex min-h-[70vh] w-full max-w-lg items-center justify-center px-6 py-16'>
-        <Card className='w-full'>
+      <div className='mx-auto flex min-h-[70vh] w-full max-w-lg items-center justify-center py-10 sm:px-6 sm:py-16'>
+        <Card className='motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 w-full min-w-0 rounded-3xl shadow-sm motion-safe:duration-200'>
           <CardHeader className='space-y-3 text-center'>
-            <div className='bg-muted mx-auto flex size-12 items-center justify-center rounded-2xl'>
+            <div className='mx-auto flex size-14 items-center justify-center rounded-2xl bg-[var(--brand-accent-wash)] text-[var(--brand-accent-ink)]'>
               {isMobile ? (
                 <Smartphone className='size-6' aria-hidden='true' />
               ) : (
                 <Laptop className='size-6' aria-hidden='true' />
               )}
             </div>
-            <CardTitle className='text-2xl'>{appTitle}</CardTitle>
+            <CardTitle className='display-heading text-2xl text-balance wrap-anywhere'>
+              {appTitle}
+            </CardTitle>
             <CardDescription>{appDescription}</CardDescription>
           </CardHeader>
 
@@ -199,7 +203,9 @@ export function DeepLinkAuthorizePage(props: { search: DeepLinkSearchParams }) {
                 </div>
                 {props.search.client_version && (
                   <div className='flex items-center justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('Version')}</span>
+                    <span className='text-muted-foreground'>
+                      {t('Version')}
+                    </span>
                     <Badge variant='secondary'>
                       v{props.search.client_version}
                     </Badge>

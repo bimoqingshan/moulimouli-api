@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { GitBranch, Play, Star } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { GroupRatioBadge } from '@/features/keys/components/auto-group-visuals'
 import {
   summarizeRoutes,
@@ -47,9 +47,6 @@ export function RouteCounts({ routes }: { routes: number }) {
 export function RouteGroupList(props: RouteGroupListProps) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const [splitByGroup, setSplitByGroup] = useState(false)
-  const canSplit = !!props.onDetails && props.groups.length > 1
-  const showGroups = props.showGroups || (canSplit && splitByGroup)
   const grouped = props.groups.map(({ group, lines }) => ({
     group,
     entries: lines.map((model) => ({ group, model })),
@@ -57,7 +54,9 @@ export function RouteGroupList(props: RouteGroupListProps) {
   // A single pool is the normal view. Each candidate keeps its own price
   // and health key even when an ID is available from several groups.
   const candidates = grouped.flatMap((section) => section.entries)
-  const sections = showGroups ? grouped : [{ group: null, entries: candidates }]
+  const sections = props.showGroups
+    ? grouped
+    : [{ group: null, entries: candidates }]
   const constraints = {
     standard_image: t('1K · low / medium / high'),
     text_video: t('Text to video · 720p'),
@@ -65,15 +64,15 @@ export function RouteGroupList(props: RouteGroupListProps) {
     min_five_seconds: t('5s or longer'),
   }
   const grid = cn(
-    'grid min-w-0 items-center gap-x-4 gap-y-2 px-4 sm:px-5',
+    'grid min-w-0 grid-cols-2 items-center gap-x-4 gap-y-2.5 px-4 sm:px-5',
     props.onDetails
-      ? 'grid-cols-[minmax(0,1fr)_auto] @min-[48rem]:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_7rem]'
-      : 'grid-cols-[minmax(0,1fr)_auto] @min-[48rem]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)]'
+      ? '@min-[48rem]:grid-cols-[minmax(0,1.3fr)_minmax(14rem,1.1fr)_minmax(0,0.8fr)_9.5rem]'
+      : '@min-[48rem]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)]'
   )
   const showTry =
     !!props.onDetails && isSidebarModuleEnabled('chat', 'playground')
   return (
-    <div className='@container min-w-0'>
+    <div className='motion-safe:animate-in motion-safe:fade-in @container min-w-0 motion-safe:duration-200'>
       {!props.groups.length && (
         <p className='text-muted-foreground p-4 text-sm'>
           {t('No available routes')}
@@ -104,7 +103,7 @@ export function RouteGroupList(props: RouteGroupListProps) {
               <div
                 className={cn(
                   grid,
-                  'bg-muted/55 text-muted-foreground py-2.5 text-xs'
+                  'bg-muted/40 text-muted-foreground py-2.5 text-xs font-medium'
                 )}
               >
                 <div className='col-span-full flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @min-[48rem]:col-auto'>
@@ -115,7 +114,7 @@ export function RouteGroupList(props: RouteGroupListProps) {
                     </span>
                   ) : (
                     <GitBranch
-                      className='text-muted-foreground size-3.5'
+                      className='text-brand-accent-ink size-3.5'
                       aria-hidden='true'
                     />
                   )}
@@ -127,18 +126,6 @@ export function RouteGroupList(props: RouteGroupListProps) {
                     <span className='text-muted-foreground text-xs'>
                       <RouteCounts routes={entries.length} />
                     </span>
-                  )}
-                  {canSplit && i === 0 && (
-                    <Button
-                      type='button'
-                      variant='ghost'
-                      size='sm'
-                      aria-pressed={splitByGroup}
-                      className='text-muted-foreground hover:text-foreground h-6 px-2 text-xs font-normal'
-                      onClick={() => setSplitByGroup(!splitByGroup)}
-                    >
-                      {splitByGroup ? t('Combine routes') : t('View by group')}
-                    </Button>
                   )}
                 </div>
                 <span className='hidden @min-[48rem]:block'>{t('Price')}</span>
@@ -179,16 +166,10 @@ export function RouteGroupList(props: RouteGroupListProps) {
                       key={`${source}/${id}`}
                       className={cn(
                         grid,
-                        'hover:bg-muted/20 py-3.5 transition-colors'
+                        'hover:bg-muted/30 focus-within:bg-muted/30 py-3.5 motion-safe:transition-colors'
                       )}
                     >
-                      <div
-                        className={cn(
-                          'min-w-0',
-                          !props.onDetails &&
-                            'col-span-full @min-[48rem]:col-auto'
-                        )}
-                      >
+                      <div className='col-span-full min-w-0 @min-[48rem]:col-auto'>
                         <div className='flex min-w-0 items-center gap-1'>
                           {!group && entries.length > 1 && (
                             <span
@@ -198,12 +179,12 @@ export function RouteGroupList(props: RouteGroupListProps) {
                               {formatNumber(index + 1, locale)}
                             </span>
                           )}
-                          <code className='text-[13px] leading-relaxed font-medium wrap-anywhere'>
+                          <code className='min-w-0 text-[13px] leading-relaxed font-medium wrap-anywhere'>
                             {id}
                           </code>
                           <CopyButton
                             value={id}
-                            className='text-muted-foreground size-7'
+                            className='text-muted-foreground hover:text-brand-accent-ink size-9 rounded-lg @min-[48rem]:size-8'
                             iconClassName='size-3.5'
                             tooltip={t('Copy model ID')}
                           />
@@ -213,7 +194,7 @@ export function RouteGroupList(props: RouteGroupListProps) {
                           lowest) && (
                           <div className='text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs'>
                             {id === props.root && (
-                              <span className='text-foreground/80 bg-muted rounded-sm px-1.5 py-0.5'>
+                              <span className='text-brand-accent-ink bg-brand-accent-wash rounded-md px-2 py-1 font-medium'>
                                 {t('Root model')}
                               </span>
                             )}
@@ -228,9 +209,10 @@ export function RouteGroupList(props: RouteGroupListProps) {
                           </div>
                         )}
                       </div>
-                      <div className='min-w-0'>
+                      <div className='col-span-full min-w-0 @min-[31rem]:col-auto'>
                         {ratio !== undefined ? (
                           <ModelPriceCell
+                            compact
                             model={model}
                             options={{
                               ...props.options,
@@ -244,7 +226,7 @@ export function RouteGroupList(props: RouteGroupListProps) {
                           </span>
                         )}
                       </div>
-                      <div className='max-w-36 min-w-0 @min-[48rem]:max-w-none'>
+                      <div className='min-w-0 @min-[48rem]:max-w-none'>
                         <span className='text-muted-foreground mb-1 block text-xs @min-[48rem]:hidden'>
                           {t('7-day success rate')}
                         </span>
@@ -255,13 +237,14 @@ export function RouteGroupList(props: RouteGroupListProps) {
                         />
                       </div>
                       {props.onDetails && (
-                        <div className='col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-0.5 @min-[48rem]:col-auto @min-[48rem]:row-auto'>
+                        <div className='flex min-w-0 flex-wrap items-center justify-end gap-1 @min-[31rem]:col-span-full @min-[48rem]:col-auto'>
                           {props.onFavorite && (
                             <Button
                               size='icon-sm'
                               variant='ghost'
                               aria-label={`${t('Favorites')} · ${id}`}
                               title={t('Favorites')}
+                              className='size-10 rounded-xl aria-pressed:bg-amber-500/10 @min-[48rem]:size-8'
                               aria-pressed={favored}
                               onClick={() => props.onFavorite?.(id)}
                             >
@@ -281,8 +264,14 @@ export function RouteGroupList(props: RouteGroupListProps) {
                               variant='ghost'
                               aria-label={`${t('Try now')} · ${id}`}
                               title={t('Try now')}
+                              className='hover:text-brand-accent-ink size-10 rounded-xl @min-[48rem]:size-8'
                               render={
-                                <Link to='/playground' search={{ model: id }} />
+                                <Link
+                                  to='/playground'
+                                  preload={false}
+                                  onClick={promptForSignIn}
+                                  search={{ model: id }}
+                                />
                               }
                             >
                               <Play
@@ -294,7 +283,8 @@ export function RouteGroupList(props: RouteGroupListProps) {
                           <Button
                             size='sm'
                             variant='ghost'
-                            className='px-2 text-xs'
+                            className='hover:text-brand-accent-ink h-10 rounded-xl px-2.5 text-[13px] @min-[48rem]:h-9'
+                            aria-haspopup='dialog'
                             onClick={() => props.onDetails?.(id)}
                           >
                             {t('Details')}

@@ -100,8 +100,15 @@ export function NetworkTopology(props: { docsUrl?: string }) {
   const endpoint = (
     <>
       <span className='text-brand-accent-ink font-semibold'>POST</span>
-      <code>{active.path}</code>
-      {props.docsUrl && <ArrowUpRight aria-hidden='true' className='size-4' />}
+      <code key={active.operation} className='discovery-endpoint wrap-anywhere'>
+        {active.path}
+      </code>
+      {props.docsUrl && (
+        <ArrowUpRight
+          aria-hidden='true'
+          className='size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover/endpoint:translate-x-0.5 motion-safe:group-hover/endpoint:-translate-y-0.5'
+        />
+      )}
     </>
   )
   return (
@@ -205,7 +212,7 @@ export function NetworkTopology(props: { docsUrl?: string }) {
             key={port.operation}
             variant='ghost'
             size='icon'
-            className='gateway-port absolute aspect-square h-auto w-[11.5%] min-w-10 -translate-1/2 rounded-[23%] p-0'
+            className='gateway-port absolute aspect-square h-auto w-[11.5%] min-w-11 -translate-1/2 rounded-[23%] p-0 focus-visible:ring-offset-4'
             aria-pressed={port === active}
             aria-label={labels[port.operation]}
             title={labels[port.operation]}
@@ -224,15 +231,15 @@ export function NetworkTopology(props: { docsUrl?: string }) {
         ))}
       </div>
       <div
-        className='relative flex justify-center font-mono text-xs sm:text-[13px]'
-        aria-live='polite'
+        className='relative mt-2 flex justify-center font-mono text-xs sm:mt-0 sm:text-[13px]'
+        role='status'
       >
         {!props.docsUrl && (
           <span className='inline-flex items-center gap-2'>{endpoint}</span>
         )}
         {props.docsUrl && (
           <DocumentationLink
-            className='gateway-route'
+            className='gateway-route group/endpoint focus-visible:ring-ring/60 min-h-11 max-w-full shadow-xs focus-visible:ring-2 motion-reduce:transition-none'
             href={props.docsUrl}
             operation={active.operation}
           >

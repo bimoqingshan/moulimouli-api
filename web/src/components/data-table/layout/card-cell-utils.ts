@@ -25,6 +25,9 @@ import type { ReactNode } from 'react'
  * component so the module exports only non-component utilities.
  */
 
+export const dataTableCardClassName =
+  'min-w-0 rounded-2xl border bg-(--data-table-card-bg,var(--card)) p-3.5 shadow-xs motion-safe:transition-[background-color,border-color] motion-safe:duration-150 focus-within:border-brand-accent/40 data-[state=selected]:[--data-table-card-bg:var(--table-row-selected)] data-[state=selected]:border-brand-accent/50'
+
 export function getCellLabel<TData>(cell: Cell<TData, unknown>): string | null {
   const { header, meta } = cell.column.columnDef
   if (typeof header === 'string') {

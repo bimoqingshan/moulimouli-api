@@ -16,29 +16,35 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Inbox, TriangleAlert } from 'lucide-react'
+import { Inbox, RotateCw, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
+import { Button } from '@/components/ui/button'
+import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 interface PanelWrapperProps {
-  title: ReactNode
+  title: string
+  icon: LucideIcon
+  tone: IconBadgeTone
   description?: ReactNode
   loading?: boolean
   error?: boolean
   empty?: boolean
   emptyMessage?: string
-  contentClassName?: string
-  headerActions?: ReactNode
+  emptyIllustration?: string
+  onRefresh?: () => void
+  refreshing?: boolean
   children?: ReactNode
 }
 
 export function PanelWrapper(props: PanelWrapperProps) {
   const { t } = useTranslation()
   const titleId = useId()
+  const Icon = props.icon
   let content: ReactNode = props.children
   if (props.loading) {
     content = (
@@ -50,9 +56,11 @@ export function PanelWrapper(props: PanelWrapperProps) {
       </div>
     )
   } else if (props.empty) {
+    const emptyIcon = props.emptyIllustration ? undefined : Inbox
     content = (
       <EmptyState
-        icon={props.error ? TriangleAlert : Inbox}
+        icon={props.error ? TriangleAlert : emptyIcon}
+        illustration={props.emptyIllustration}
         title={
           props.error
             ? t('Failed to load')
@@ -76,27 +84,45 @@ export function PanelWrapper(props: PanelWrapperProps) {
     <section
       aria-labelledby={titleId}
       aria-busy={props.loading}
-      className='bg-card flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border shadow-xs'
+      className='bg-card flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border shadow-xs @xl:rounded-3xl'
     >
-      <div className='flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-5'>
-        <div className='flex min-w-0 flex-col gap-1.5'>
-          <h3 id={titleId} className='text-base font-semibold tracking-tight'>
+      <div className='border-border/65 flex items-center gap-3 border-b p-4 sm:px-5'>
+        <IconBadge tone={props.tone} size='title' className='rounded-xl'>
+          <Icon />
+        </IconBadge>
+        <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+          <h2
+            id={titleId}
+            className='text-base font-semibold tracking-tight wrap-anywhere'
+          >
             {props.title}
-          </h3>
+          </h2>
           {props.description != null && (
-            <div className='text-muted-foreground text-xs leading-relaxed'>
+            <div className='text-muted-foreground text-xs leading-relaxed wrap-anywhere'>
               {props.description}
             </div>
           )}
         </div>
-        {props.headerActions}
+        {props.onRefresh && (
+          <Button
+            variant='outline'
+            size='icon-lg'
+            className='text-muted-foreground hover:text-brand-accent-ink rounded-xl'
+            onClick={props.onRefresh}
+            disabled={props.refreshing}
+            aria-label={t('Refresh')}
+            title={t('Refresh')}
+          >
+            <RotateCw
+              aria-hidden
+              className={cn(props.refreshing && 'motion-safe:animate-spin')}
+            />
+          </Button>
+        )}
       </div>
       <div
-        className={cn(
-          'min-w-0 flex-1',
-          props.empty && 'grid items-center',
-          props.contentClassName
-        )}
+        role={props.error && props.empty ? 'alert' : undefined}
+        className={cn('min-w-0 flex-1', props.empty && 'grid items-center')}
       >
         {content}
       </div>

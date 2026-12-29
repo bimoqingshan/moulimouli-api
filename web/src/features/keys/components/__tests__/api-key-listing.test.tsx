@@ -303,13 +303,15 @@ function KeysPage() {
   )
 }
 
-async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
+async function renderKeysPage(
+  status = 1,
+  overrides: Partial<ApiKey> | null = {}
+) {
   let currentKey = { ...key, status, ...overrides }
   vi.mocked(api.get).mockImplementation(async (url) => {
     if (url.startsWith('/api/token/')) {
-      return {
-        data: { success: true, data: { items: [currentKey], total: 1 } },
-      }
+      const items = overrides === null ? [] : [currentKey]
+      return { data: { success: true, data: { items, total: items.length } } }
     }
     return { data: { success: true, data: { default: { ratio: 1 } } } }
   })
@@ -345,13 +347,19 @@ async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
       </QueryClientProvider>
     </I18nextProvider>
   )
-  await screen.findByText(currentKey.name)
+  await screen.findByText(
+    overrides === null ? 'No API Keys Found' : currentKey.name
+  )
   return { post, put }
 }
 
 it('combines creation and last use while keeping expiry, models and IP restrictions separate', async () => {
   await renderKeysPage()
-  for (const name of ['Name', 'API Key', 'Group', 'Models', 'IP Restriction']) {
+  expect(
+    screen.queryByRole('columnheader', { name: 'Group' })
+  ).not.toBeInTheDocument()
+  expect(screen.queryByText('Default group')).not.toBeInTheDocument()
+  for (const name of ['Name', 'API Key', 'Models', 'IP Restriction']) {
     expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
   }
   expect(screen.getByRole('columnheader', { name: 'Time' })).toBeInTheDocument()
@@ -446,6 +454,18 @@ it.each([true, false])(
   }
 )
 
+it('shows the creation hint alongside the mobile empty illustration when there are no keys', async () => {
+  const matchMedia = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...matchMedia(query),
+    matches: query.includes('max-width'),
+  }))
+  await renderKeysPage(1, null)
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.getByAltText('')).toBeVisible()
+  expect(screen.getByText(/Create your first API key/)).toBeVisible()
+})
+
 it('keeps full mobile information without group or quota section headings', async () => {
   const matchMedia = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
@@ -469,9 +489,9 @@ it('keeps full mobile information without group or quota section headings', asyn
       screen.queryByText(zh.translation['Group'], { exact: true })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByText(zh.translation['Default group'])
-    ).toBeInTheDocument()
-    expect(screen.getByText('1x')).toBeInTheDocument()
+      screen.queryByText(zh.translation['Default group'])
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('1x')).not.toBeInTheDocument()
     expect(screen.getByText(zh.translation['Models'])).toBeInTheDocument()
     expect(
       screen.getByText(zh.translation['IP Restriction'])

@@ -29,6 +29,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 type DataTableBulkActionsProps<TData> = {
@@ -54,7 +56,7 @@ export function DataTableBulkActions<TData>({
   placement = 'floating',
   children,
 }: DataTableBulkActionsProps<TData>): React.ReactNode | null {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const selectedRows = table.getFilteredSelectedRowModel().rows
   const selectedCount = selectedRows.length
   const toolbarRef = useRef<HTMLDivElement>(null)
@@ -172,21 +174,21 @@ export function DataTableBulkActions<TData>({
           count: selectedCount,
         })}
         aria-describedby='bulk-actions-description'
+        data-slot='data-table-bulk-actions'
+        data-placement={placement}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
           placement === 'floating'
-            ? 'fixed bottom-6 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl transition-all delay-100 duration-300 ease-out hover:scale-105'
-            : 'shrink-0 rounded-xl',
+            ? 'fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-2xl shadow-lg motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150'
+            : 'max-w-full shrink-0 rounded-2xl shadow-xs',
           'focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none'
         )}
       >
         <div
           className={cn(
-            'p-2 shadow-xl',
-            'rounded-xl border',
-            'bg-background/95 supports-[backdrop-filter]:bg-background/60 backdrop-blur-lg',
-            'flex flex-wrap items-center gap-2'
+            'border-brand-accent/30 bg-card flex flex-wrap items-center gap-2 rounded-2xl border p-2',
+            placement === 'floating' && 'max-h-[60dvh] overflow-y-auto'
           )}
         >
           <Tooltip>
@@ -196,7 +198,7 @@ export function DataTableBulkActions<TData>({
                   variant='outline'
                   size='icon'
                   onClick={handleClearSelection}
-                  className='size-6'
+                  className='size-10 rounded-lg sm:size-8'
                   aria-label={t('Clear selection')}
                   title={t('Clear selection (Escape)')}
                 />
@@ -217,15 +219,15 @@ export function DataTableBulkActions<TData>({
           />
 
           <div
-            className='flex items-center gap-x-1 text-sm'
+            className='flex items-center gap-x-1.5 text-sm font-medium'
             id='bulk-actions-description'
           >
             <Badge
               variant='default'
-              className='min-w-8 rounded-lg'
+              className='bg-brand-accent-wash text-brand-accent-ink h-6 min-w-7 rounded-lg font-semibold tabular-nums'
               aria-label={t('{{count}} selected', { count: selectedCount })}
             >
-              {selectedCount}
+              {formatNumber(selectedCount, toIntlLocale(i18n.language))}
             </Badge>{' '}
             <span className='hidden sm:inline'>
               {entityName}

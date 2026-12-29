@@ -87,9 +87,9 @@ export function TransferDialog({
       onOpenChange={onOpenChange}
       title={t('Transfer Rewards')}
       description={t('Move affiliate rewards to your main balance')}
-      contentClassName='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-md'
-      titleClassName='text-xl font-semibold'
-      footerClassName='grid grid-cols-2 gap-2 sm:flex'
+      contentClassName='rounded-3xl motion-reduce:animate-none max-sm:w-[calc(100vw-1.5rem)] sm:max-w-md'
+      titleClassName='console-page-title text-xl'
+      footerClassName='grid grid-cols-2 gap-2 sm:flex [&>button]:h-auto [&>button]:min-h-11 [&>button]:rounded-xl [&>button]:px-3 [&>button]:py-2 [&>button]:whitespace-normal'
       contentHeight='auto'
       bodyClassName='space-y-4'
       footer={
@@ -105,18 +105,23 @@ export function TransferDialog({
             onClick={handleConfirm}
             disabled={transferring || !canTransfer}
           >
-            {transferring && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
+            {transferring && (
+              <Loader2
+                aria-hidden='true'
+                className='size-4 motion-safe:animate-spin'
+              />
+            )}
             {t('Transfer')}
           </Button>
         </>
       }
     >
-      <div className='space-y-4 py-3 sm:space-y-6 sm:py-4'>
-        <div className='space-y-2'>
-          <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
+      <div className='space-y-5 py-1'>
+        <div className='bg-muted/35 space-y-2 rounded-2xl p-4'>
+          <Label className='text-muted-foreground text-sm font-medium'>
             {t('Available Rewards')}
           </Label>
-          <div className='text-2xl font-semibold'>
+          <div className='console-page-title text-3xl wrap-anywhere tabular-nums'>
             {formatQuota(availableQuota)}
           </div>
         </div>
@@ -124,7 +129,7 @@ export function TransferDialog({
         <div className='space-y-3'>
           <Label
             htmlFor='transfer-amount'
-            className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
+            className='text-muted-foreground text-sm font-medium'
           >
             {t('Transfer Amount')}
           </Label>
@@ -136,7 +141,7 @@ export function TransferDialog({
             min={minimumAmount}
             max={maximumAmount}
             step={minimumAmount}
-            className='font-mono text-lg'
+            className='h-11 rounded-xl text-lg tabular-nums'
           />
           <p className='text-muted-foreground text-xs'>
             {t('Minimum:')} {formatQuota(minimumQuota)}

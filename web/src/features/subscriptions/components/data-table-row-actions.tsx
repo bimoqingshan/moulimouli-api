@@ -56,7 +56,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   }
 
   return (
-    <div className='-ml-1.5 flex items-center gap-1'>
+    <div className='-ms-1.5 flex items-center gap-1 max-sm:gap-1.5'>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -66,6 +66,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               disabled={!complianceConfirmed}
               onClick={handleEdit}
               aria-label={t('Edit')}
+              className='hover:bg-brand-accent-wash hover:text-brand-accent-ink dark:hover:bg-brand-accent-wash rounded-lg max-sm:size-10'
             />
           }
         >
@@ -83,6 +84,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               disabled={!complianceConfirmed}
               onClick={handleResetSubscriptions}
               aria-label={t('Reset subscription quota')}
+              className='hover:bg-brand-accent-wash hover:text-brand-accent-ink dark:hover:bg-brand-accent-wash rounded-lg max-sm:size-10'
             />
           }
         >
@@ -102,8 +104,8 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               aria-label={toggleLabel}
               className={
                 isEnabled
-                  ? 'text-destructive hover:text-destructive'
-                  : 'text-success hover:text-success'
+                  ? 'text-destructive hover:text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/10 rounded-lg max-sm:size-10'
+                  : 'text-success hover:text-success hover:bg-success/10 dark:hover:bg-success/10 rounded-lg max-sm:size-10'
               }
             />
           }

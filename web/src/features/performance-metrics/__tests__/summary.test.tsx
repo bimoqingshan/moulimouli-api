@@ -168,10 +168,12 @@ describe('server performance summaries', () => {
     expect(uptimeValues).not.toContain(50)
   })
 
-  it('shows each group success rate in its own sparkline label', () => {
+  it('keeps individual routing groups out of public model performance', () => {
     renderModelDetails()
-    expect(screen.getByText('100.00%')).toBeVisible()
-    expect(screen.getByText('0.00%')).toBeVisible()
+    expect(screen.queryByText('Per-group performance')).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Group' })).toBeNull()
+    expect(screen.queryByText('100.00%')).toBeNull()
+    expect(screen.queryByText('0.00%')).toBeNull()
   })
 
   it('displays the supplied group summary instead of averaging hourly percentages', () => {

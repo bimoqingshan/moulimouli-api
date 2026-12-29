@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useRender } from '@base-ui/react/use-render'
+import { CircleAlert } from 'lucide-react'
 import * as React from 'react'
 import {
   Controller,
@@ -252,7 +253,10 @@ function FormDescription({ className, ...props }: React.ComponentProps<'p'>) {
     <p
       data-slot='form-description'
       id={formDescriptionId}
-      className={cn('text-muted-foreground text-sm', className)}
+      className={cn(
+        'text-muted-foreground text-[0.8125rem] leading-relaxed wrap-anywhere',
+        className
+      )}
       {...props}
     />
   )
@@ -275,9 +279,13 @@ function FormMessage({ className, ...props }: React.ComponentProps<'p'>) {
       data-slot='form-message'
       data-form-root={formContext?.id}
       id={formMessageId}
-      className={cn('text-destructive text-sm', className)}
+      className={cn(
+        'text-destructive flex min-w-0 items-start gap-1.5 text-[0.8125rem] leading-5 wrap-anywhere motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150',
+        className
+      )}
       {...props}
     >
+      <CircleAlert aria-hidden className='mt-0.5 size-4 shrink-0' />
       {translatedBody}
     </p>
   )

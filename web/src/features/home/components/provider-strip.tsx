@@ -59,10 +59,13 @@ export function ProviderStrip(props: { vendors: PricingVendor[] }) {
   const logos = (hasVendors ? props.vendors : textProtocols).map((vendor) => (
     <li
       key={'id' in vendor ? vendor.id : vendor.name}
-      className='text-foreground/75 flex shrink-0 items-center gap-2.5 text-lg font-semibold tracking-tight sm:text-[21px]'
+      className='group/provider text-foreground/75 hover:text-foreground flex shrink-0 items-center gap-2.5 text-base font-semibold tracking-tight motion-safe:transition-colors sm:text-xl'
     >
       {vendor.icon && (
-        <span aria-hidden='true' className='grayscale'>
+        <span
+          aria-hidden='true'
+          className='grayscale group-hover/provider:grayscale-0 motion-safe:transition-[filter]'
+        >
           {getLobeIcon(vendor.icon, 28)}
         </span>
       )}
@@ -71,7 +74,7 @@ export function ProviderStrip(props: { vendors: PricingVendor[] }) {
   ))
 
   return (
-    <div className='border-y'>
+    <div className='bg-card/65 border-y'>
       <div
         role='region'
         aria-label={
@@ -83,7 +86,7 @@ export function ProviderStrip(props: { vendors: PricingVendor[] }) {
           ref={viewport}
           tabIndex={loopWidth ? 0 : undefined}
           className={cn(
-            'hover-scrollbar focus-visible:ring-ring/60 flex min-h-21 items-center overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset sm:min-h-26',
+            'hover-scrollbar focus-visible:ring-ring/60 flex min-h-20 items-center overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset sm:min-h-23',
             scrolling && 'gateway-providers'
           )}
         >

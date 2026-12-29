@@ -32,6 +32,9 @@ For commercial licensing, please contact support@quantumnous.com
 @import './theme-presets.css';
 @import './pixel-robot.css';
 @import './gateway.css';
+@import './console-polish.css';
+@import './public-discovery.css';
+@import './feedback.css';
 
 @layer base {
   :root {

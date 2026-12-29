@@ -145,6 +145,25 @@ it('retains mobile search and filter values after expanding and resets them whil
   ).not.toBeInTheDocument()
 })
 
+it('keeps the visible filter summary in sync when resetting and choosing an option again', async () => {
+  setMobileViewport(false)
+  const user = userEvent.setup()
+  render(<Fixture />)
+
+  expect(screen.getByRole('button', { name: /^Status/ })).toHaveTextContent(
+    'Enabled'
+  )
+  await user.click(screen.getByRole('button', { name: 'Reset' }))
+  await user.click(screen.getByRole('button', { name: 'Status' }))
+  await user.click(await screen.findByRole('option', { name: /Enabled/ }))
+  await user.keyboard('{Escape}')
+
+  expect(screen.getByRole('button', { name: /^Status/ })).toHaveTextContent(
+    'Enabled'
+  )
+  expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled()
+})
+
 it.each([
   { mobile: false, collapsibleOnMobile: true, condition: 'on desktop' },
   { mobile: true, collapsibleOnMobile: undefined, condition: 'without opt-in' },

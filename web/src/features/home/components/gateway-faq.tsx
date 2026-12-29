@@ -55,11 +55,14 @@ export function GatewayFAQ() {
   ]
   return (
     <section className='mx-auto grid w-full max-w-[1280px] items-start gap-7 px-5 py-16 sm:px-8 lg:grid-cols-[.6fr_1fr] lg:py-20'>
-      <h2 className='display-heading text-3xl sm:text-4xl'>{t('FAQ')}</h2>
-      <Accordion className='border-y'>
+      <h2 className='display-heading text-3xl sm:text-[2.5rem]'>
+        {t('FAQ')}
+        <span className='gateway-stop' aria-hidden='true' />
+      </h2>
+      <Accordion className='border-y motion-reduce:[&_[data-slot=accordion-content]]:animate-none'>
         {questions.map(({ question, answer }) => (
           <AccordionItem key={question} value={question}>
-            <AccordionTrigger className='items-center gap-4 py-5 text-base hover:no-underline sm:text-lg'>
+            <AccordionTrigger className='hover:text-brand-accent-ink aria-expanded:text-brand-accent-ink items-center gap-4 py-5 text-base hover:no-underline motion-safe:transition-colors sm:text-lg'>
               {question}
             </AccordionTrigger>
             <AccordionContent className='text-muted-foreground max-w-2xl pr-5 pb-6 text-[15px] leading-7'>

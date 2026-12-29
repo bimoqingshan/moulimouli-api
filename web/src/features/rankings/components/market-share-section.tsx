@@ -216,10 +216,10 @@ export function MarketShareSection(props: MarketShareSectionProps) {
       role='region'
       aria-label={t('Market Share')}
       data-card-hover='false'
-      className='min-w-0 gap-0 p-0'
+      className='min-w-0 gap-0 rounded-3xl p-0 shadow-xs'
     >
       <header className='p-4 sm:p-6'>
-        <h2 className='inline-flex items-center gap-2 text-lg font-semibold tracking-tight'>
+        <h2 className='display-heading inline-flex items-center gap-2 text-xl'>
           <PieChart
             aria-hidden='true'
             className='text-brand-accent-ink size-5'
@@ -266,9 +266,9 @@ export function MarketShareSection(props: MarketShareSectionProps) {
               <li
                 key={vendor.vendor}
                 value={vendor.rank}
-                className='border-border/65 flex min-w-0 items-center gap-2.5 border-t py-3 sm:gap-3'
+                className='border-border/65 focus-within:bg-muted/45 hover:bg-muted/45 -mx-2 flex min-w-0 items-center gap-2.5 border-t px-2 py-3 motion-safe:transition-colors sm:gap-3'
               >
-                <span className='bg-muted text-muted-foreground grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold tabular-nums'>
+                <span className='bg-muted text-muted-foreground grid size-7 shrink-0 place-items-center rounded-lg text-xs font-semibold tabular-nums'>
                   {vendor.rank}
                 </span>
                 <div className='min-w-0 flex-1 space-y-0.5'>

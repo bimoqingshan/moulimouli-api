@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/samber/lo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -678,6 +679,24 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 	if len(changes) == 0 {
 		return errors.New("select model pricing changes before saving")
 	}
+	return UpdateModelPricingAndChannels(changes, nil)
+}
+
+type ChannelPriceUpdate struct {
+	Before     *Channel
+	Models     []string
+	Settings   dto.ChannelOtherSettings
+	BalanceUSD *float64
+}
+
+// UpdateModelPricingAndChannels commits the routes and their selling prices
+// together. A delisting or a locked price may require only a channel write.
+func UpdateModelPricingAndChannels(changes []ModelPricingChange, updates []ChannelPriceUpdate) error {
+	if len(changes) == 0 {
+		return DB.Transaction(func(tx *gorm.DB) error {
+			return saveChannelPriceUpdates(tx, updates)
+		})
+	}
 	seen := make(map[string]bool)
 	for _, change := range changes {
 		if seen[change.ModelName] {
@@ -688,7 +707,7 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 			return ErrModelPricingConflict
 		}
 	}
-	return mutateModelPricingOptions(func(_ *gorm.DB, values map[string]map[string]any) error {
+	return mutateModelPricingOptions(func(tx *gorm.DB, values map[string]map[string]any) error {
 		defaults := defaultPricingMaps()
 		for _, change := range changes {
 			previous := modelPricingValues(values, change.ModelName)
@@ -704,8 +723,47 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 			}
 			replaceModelPricing(values, change.ModelName, pricing)
 		}
-		return nil
+		return saveChannelPriceUpdates(tx, updates)
 	})
+}
+
+func saveChannelPriceUpdates(tx *gorm.DB, updates []ChannelPriceUpdate) error {
+	for _, update := range updates {
+		before := update.Before
+		var current Channel
+		if err := lockForUpdate(tx).First(&current, before.Id).Error; err != nil {
+			return err
+		}
+		// The network probe ran outside this transaction. Do not undo edits
+		// made in the meantime or apply prices from a different supplier.
+		if current.Status != common.ChannelStatusEnabled || current.Type != before.Type ||
+			current.Key != before.Key || current.GetBaseURL() != before.GetBaseURL() ||
+			lo.FromPtr(current.Setting) != lo.FromPtr(before.Setting) || lo.FromPtr(current.HeaderOverride) != lo.FromPtr(before.HeaderOverride) ||
+			current.Models != before.Models || current.GetModelMapping() != before.GetModelMapping() ||
+			current.OtherSettings != before.OtherSettings || current.GetPriority() != before.GetPriority() {
+			return fmt.Errorf("channel %d changed during price sync", before.Id)
+		}
+		encoded, err := common.Marshal(update.Settings)
+		if err != nil {
+			return err
+		}
+		fields := map[string]any{"settings": string(encoded)}
+		if update.BalanceUSD != nil {
+			fields["balance"] = *update.BalanceUSD
+			fields["balance_updated_time"] = update.Settings.PriceLastSyncTime
+		}
+		if !slices.Equal(current.GetModels(), update.Models) {
+			current.Models = strings.Join(update.Models, ",")
+			fields["models"] = current.Models
+			if err := current.UpdateAbilities(tx); err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&current).Updates(fields).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpdateModelPricingOptions keeps legacy single-option callers on the same

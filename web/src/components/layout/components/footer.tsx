@@ -24,6 +24,7 @@ import { MouliBrandLogo } from '@/components/brand'
 import { DocumentationLink } from '@/components/documentation-link'
 import { HtmlContent } from '@/components/html-content'
 import { buttonVariants } from '@/components/ui/button'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getDocumentationUrl } from '@/hooks/use-top-nav-links'
@@ -35,6 +36,7 @@ import {
 import { cn } from '@/lib/utils'
 
 interface FooterLink {
+  requiresAuth?: boolean
   text: string
   href: string
 }
@@ -69,7 +71,7 @@ function FooterLinkItem(props: { link: FooterLink }) {
         href={props.link.href}
         target='_blank'
         rel='noopener noreferrer'
-        className='text-muted-foreground hover:text-foreground text-sm transition-colors duration-200'
+        className='text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center text-sm motion-safe:transition-[color,translate] motion-safe:duration-200 motion-safe:hover:translate-x-1'
       >
         {label}
       </a>
@@ -79,7 +81,9 @@ function FooterLinkItem(props: { link: FooterLink }) {
   return (
     <Link
       to={props.link.href}
-      className='text-muted-foreground hover:text-foreground text-sm transition-colors duration-200'
+      preload={props.link.requiresAuth ? false : undefined}
+      onClick={props.link.requiresAuth ? promptForSignIn : undefined}
+      className='text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center text-sm motion-safe:transition-[color,translate] motion-safe:duration-200 motion-safe:hover:translate-x-1'
     >
       {label}
     </Link>
@@ -261,23 +265,37 @@ export function Footer(props: FooterProps) {
   const showKeys = isApiKeyLinkEnabled(status)
   const products: FooterLink[] = [{ text: 'Products', href: '/products' }]
   if (modules.pricing.enabled) {
-    products.unshift({ text: 'Model Square', href: '/pricing' })
+    products.unshift({
+      text: 'Model Square',
+      href: '/pricing',
+      requiresAuth: modules.pricing.requireAuth,
+    })
   }
   if (isSidebarModuleEnabled('chat', 'playground', status)) {
-    products.push({ text: 'Playground', href: '/playground' })
+    products.push({
+      text: 'Playground',
+      href: '/playground',
+      requiresAuth: true,
+    })
   }
   const resources: FooterLink[] = []
   if (docsUrl) resources.push({ text: 'API Reference', href: docsUrl })
   if (modules.rankings.enabled) {
-    resources.push({ text: 'Rankings', href: '/rankings' })
+    resources.push({
+      text: 'Rankings',
+      href: '/rankings',
+      requiresAuth: modules.rankings.requireAuth,
+    })
   }
   const account: FooterLink[] = []
   if (modules.console && isSidebarModuleEnabled('console', 'detail', status)) {
-    account.push({ text: 'Overview', href: '/dashboard' })
+    account.push({ text: 'Overview', href: '/dashboard', requiresAuth: true })
   }
-  if (showKeys) account.push({ text: 'API Keys', href: '/keys' })
+  if (showKeys) {
+    account.push({ text: 'API Keys', href: '/keys', requiresAuth: true })
+  }
   if (modules.console && isSidebarModuleEnabled('personal', 'topup', status)) {
-    account.push({ text: 'Wallet', href: '/wallet' })
+    account.push({ text: 'Wallet', href: '/wallet', requiresAuth: true })
   }
   const displayColumns = isDemoSiteMode
     ? (props.columns ?? fallbackColumns)
@@ -289,14 +307,17 @@ export function Footer(props: FooterProps) {
 
   return (
     <footer
-      className={cn('border-border/60 relative z-10 border-t', props.className)}
+      className={cn(
+        'border-border/75 bg-card/65 relative z-10 border-t',
+        props.className
+      )}
     >
       <div className='mx-auto max-w-[1280px] px-5 py-12 sm:px-8 md:py-16'>
         <div className='flex flex-col justify-between gap-10 lg:flex-row lg:gap-16'>
           {/* Brand column */}
           <div className='min-w-0 lg:max-w-[23rem]'>
             <Link to='/' className='group flex items-center gap-2.5'>
-              <div className='flex size-7 shrink-0 items-center justify-center'>
+              <div className='flex size-8 shrink-0 items-center justify-center motion-safe:transition-transform motion-safe:group-hover:scale-105'>
                 <MouliBrandLogo
                   src={displayLogo}
                   alt={displayName}
@@ -315,6 +336,8 @@ export function Footer(props: FooterProps) {
                 {showKeys && (
                   <Link
                     to='/keys'
+                    preload={false}
+                    onClick={promptForSignIn}
                     className={cn(
                       buttonVariants(),
                       'gateway-action h-10 px-4 font-semibold'
@@ -344,7 +367,7 @@ export function Footer(props: FooterProps) {
                 <p className='text-foreground mb-3 text-sm font-semibold'>
                   {t(column.title)}
                 </p>
-                <ul className='space-y-2.5'>
+                <ul className='space-y-1.5'>
                   {column.links.map((link) => (
                     <li key={link.href}>
                       <FooterLinkItem link={link} />

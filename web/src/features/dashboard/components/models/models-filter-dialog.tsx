@@ -23,9 +23,9 @@ import { useTranslation } from 'react-i18next'
 import { DateTimePicker } from '@/components/datetime-picker'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
+import { FieldLegend, FieldSeparator, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Select,
   SelectContent,
@@ -81,20 +81,6 @@ function detectQuickRangeDays(
   const days = Math.round((end.getTime() - start.getTime()) / 86_400_000)
   return TIME_RANGE_PRESETS.some((preset) => preset.days === days) ? days : null
 }
-
-/**
- * Section divider component for better visual organization
- */
-const SectionDivider = ({ label }: { label: string }) => (
-  <div className='relative'>
-    <div className='absolute inset-0 flex items-center'>
-      <span className='w-full border-t' />
-    </div>
-    <div className='relative flex justify-center text-xs uppercase'>
-      <span className='bg-background text-muted-foreground px-2'>{label}</span>
-    </div>
-  </div>
-)
 
 export function ModelsFilter(props: ModelsFilterProps) {
   const { t } = useTranslation()
@@ -175,7 +161,7 @@ export function ModelsFilter(props: ModelsFilterProps) {
         <Button
           variant='outline'
           size='lg'
-          className='h-auto min-h-9 max-w-full whitespace-normal'
+          className='h-auto min-h-10 max-w-full rounded-xl px-3.5 whitespace-normal'
         >
           <Filter data-icon='inline-start' aria-hidden />
           {t('Filter')}
@@ -186,15 +172,15 @@ export function ModelsFilter(props: ModelsFilterProps) {
         props.descriptionKey ??
           'Filter the model analytics view by time range and user.'
       )}
-      contentClassName='max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-lg'
-      contentHeight='min(48vh, 460px)'
+      contentClassName='max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-lg sm:rounded-3xl'
+      bodyClassName='grid gap-4 max-sm:py-3'
       footerClassName='grid grid-cols-2 gap-2 sm:flex'
       footer={
         <>
           <Button
             onClick={handleReset}
             variant='outline'
-            className='min-h-9'
+            className='h-auto min-h-10 rounded-xl whitespace-normal'
             type='button'
           >
             <RotateCcw data-icon='inline-start' aria-hidden />
@@ -202,7 +188,7 @@ export function ModelsFilter(props: ModelsFilterProps) {
           </Button>
           <Button
             onClick={handleApply}
-            className='gateway-action min-h-9'
+            className='gateway-action h-auto min-h-10 rounded-xl whitespace-normal'
             type='submit'
           >
             <Search data-icon='inline-start' aria-hidden />
@@ -211,108 +197,108 @@ export function ModelsFilter(props: ModelsFilterProps) {
         </>
       }
     >
-      <ScrollArea className='h-full pr-3 sm:pr-4'>
-        <div className='grid gap-2.5 py-2'>
-          {/* Quick time range selection */}
-          <div className='grid gap-2'>
-            <Label className='flex items-center gap-2'>
-              <Calendar className='h-4 w-4' />
-              {t('Quick Range')}
-            </Label>
-            <div className='grid grid-cols-2 gap-2 sm:flex'>
-              {TIME_RANGE_PRESETS.map((range) => (
-                <Button
-                  key={range.days}
-                  type='button'
-                  aria-pressed={selectedRange === range.days}
-                  variant={selectedRange === range.days ? 'default' : 'outline'}
-                  onClick={() => handleQuickRange(range.days)}
-                  className={cn(
-                    'min-h-9 flex-1',
-                    selectedRange === range.days &&
-                      'ring-[var(--brand-accent)] ring-2 ring-offset-2'
-                  )}
-                >
-                  {t(range.label)}
-                </Button>
-              ))}
-            </div>
-          </div>
-
-          <SectionDivider label={t('Custom Time Range')} />
-
-          {/* Custom time range */}
-          <div className='grid gap-2.5'>
-            <div className='grid gap-2'>
-              <Label htmlFor='start_timestamp'>{t('Start Time')}</Label>
-              <DateTimePicker
-                value={filters.start_timestamp}
-                onChange={(date) =>
-                  handleChange('start_timestamp', date || undefined)
-                }
-                placeholder={t('Select start time')}
-              />
-            </div>
-
-            <div className='grid gap-2'>
-              <Label htmlFor='end_timestamp'>{t('End Time')}</Label>
-              <DateTimePicker
-                value={filters.end_timestamp}
-                onChange={(date) =>
-                  handleChange('end_timestamp', date || undefined)
-                }
-                placeholder={t('Select end time')}
-              />
-            </div>
-          </div>
-
-          <SectionDivider label={t('Chart Settings')} />
-
-          <div className='grid gap-2'>
-            <Label htmlFor='time_granularity'>{t('Time Granularity')}</Label>
-            <Select
-              items={TIME_GRANULARITY_OPTIONS.map((option) => ({
-                value: option.value,
-                label: t(option.label),
-              }))}
-              value={filters.time_granularity}
-              onValueChange={(value) =>
-                handleChange('time_granularity', value as TimeGranularity)
-              }
+      <FieldSet className='min-w-0'>
+        <FieldLegend variant='label' className='mb-2 flex items-center gap-2'>
+          <Calendar className='text-brand-accent-ink size-4' aria-hidden />
+          {t('Quick Range')}
+        </FieldLegend>
+        <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+          {TIME_RANGE_PRESETS.map((range) => (
+            <Button
+              key={range.days}
+              type='button'
+              aria-pressed={selectedRange === range.days}
+              variant={selectedRange === range.days ? 'default' : 'outline'}
+              onClick={() => handleQuickRange(range.days)}
+              className={cn(
+                'h-auto min-h-10 rounded-xl px-2 py-1 whitespace-normal',
+                selectedRange === range.days &&
+                  'bg-brand-accent-wash text-brand-accent-ink border-brand-accent/50 hover:bg-brand-accent/15'
+              )}
             >
-              <SelectTrigger>
-                <SelectValue placeholder={t('Select time granularity')} />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                <SelectGroup>
-                  {TIME_GRANULARITY_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {t(option.label)}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Admin-only fields */}
-          {isAdmin && (
-            <>
-              <SectionDivider label={t('Admin Only')} />
-
-              <div className='grid gap-2'>
-                <Label htmlFor='username'>{t('Username')}</Label>
-                <Input
-                  id='username'
-                  placeholder={t('Filter by username')}
-                  value={filters.username}
-                  onChange={(e) => handleChange('username', e.target.value)}
-                />
-              </div>
-            </>
-          )}
+              {t(range.label)}
+            </Button>
+          ))}
         </div>
-      </ScrollArea>
+      </FieldSet>
+
+      <FieldSeparator>{t('Custom Time Range')}</FieldSeparator>
+
+      <div className='grid gap-3'>
+        <FieldSet className='min-w-0'>
+          <FieldLegend variant='label'>{t('Start Time')}</FieldLegend>
+          <DateTimePicker
+            className='max-[24rem]:grid max-[24rem]:grid-cols-[1fr_auto] max-[24rem]:[&>button:first-child]:col-span-2 max-[24rem]:[&>input]:w-full'
+            value={filters.start_timestamp}
+            onChange={(date) =>
+              handleChange('start_timestamp', date || undefined)
+            }
+            placeholder={t('Select start time')}
+          />
+        </FieldSet>
+
+        <FieldSet className='min-w-0'>
+          <FieldLegend variant='label'>{t('End Time')}</FieldLegend>
+          <DateTimePicker
+            className='max-[24rem]:grid max-[24rem]:grid-cols-[1fr_auto] max-[24rem]:[&>button:first-child]:col-span-2 max-[24rem]:[&>input]:w-full'
+            value={filters.end_timestamp}
+            onChange={(date) =>
+              handleChange('end_timestamp', date || undefined)
+            }
+            placeholder={t('Select end time')}
+          />
+        </FieldSet>
+      </div>
+
+      <FieldSeparator>{t('Chart Settings')}</FieldSeparator>
+
+      <div className='grid gap-2'>
+        <Label htmlFor='time_granularity'>{t('Time Granularity')}</Label>
+        <Select
+          items={TIME_GRANULARITY_OPTIONS.map((option) => ({
+            value: option.value,
+            label: t(option.label),
+          }))}
+          value={filters.time_granularity}
+          onValueChange={(value) =>
+            handleChange('time_granularity', value as TimeGranularity)
+          }
+        >
+          <SelectTrigger
+            id='time_granularity'
+            className='min-h-10 w-full rounded-xl'
+          >
+            <SelectValue placeholder={t('Select time granularity')} />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            <SelectGroup>
+              {TIME_GRANULARITY_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {t(option.label)}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Admin-only fields */}
+      {isAdmin && (
+        <>
+          <FieldSeparator>{t('Admin Only')}</FieldSeparator>
+
+          <div className='grid gap-2'>
+            <Label htmlFor='username'>{t('Username')}</Label>
+            <Input
+              id='username'
+              className='min-h-10 rounded-xl'
+              placeholder={t('Filter by username')}
+              value={filters.username}
+              onChange={(e) => handleChange('username', e.target.value)}
+            />
+          </div>
+        </>
+      )}
     </Dialog>
   )
 }

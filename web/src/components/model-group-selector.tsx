@@ -68,6 +68,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import type { ModelCategory } from '@/features/pricing/lib/model-category'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import {
@@ -77,7 +78,6 @@ import {
   MODEL_MODALITY_ORDER,
 } from '@/lib/model-classification'
 import { cn } from '@/lib/utils'
-import type { ModelCategory } from '@/features/pricing/lib/model-category'
 
 import { formatGroupDetail } from './model-group-selector/group-detail'
 import {
@@ -130,6 +130,7 @@ const ModelTriggerButton = React.forwardRef<
     ref={ref}
     variant='outline'
     role='combobox'
+    aria-label={currentLabel}
     size='sm'
     disabled={isDisabled}
     className={cn(

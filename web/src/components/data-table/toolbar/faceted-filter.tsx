@@ -16,9 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { type Column } from '@tanstack/react-table'
+import type { Column } from '@tanstack/react-table'
 import { Check as CheckIcon, PlusCircle as PlusCircledIcon } from 'lucide-react'
-import * as React from 'react'
+import type * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -38,6 +38,8 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 type DataTableFacetedFilterProps<TData, TValue> = {
@@ -54,13 +56,14 @@ type DataTableFacetedFilterProps<TData, TValue> = {
   singleSelect?: boolean
 }
 
-function DataTableFacetedFilterInner<TData, TValue>({
+export function DataTableFacetedFilter<TData, TValue>({
   column,
   title,
   options,
   singleSelect = false,
 }: DataTableFacetedFilterProps<TData, TValue>) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.language)
   const facets = column?.getFacetedUniqueValues()
   const filterValue = column?.getFilterValue() as string[] | undefined
   const selectedValues = new Set(filterValue)
@@ -81,27 +84,44 @@ function DataTableFacetedFilterInner<TData, TValue>({
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant='outline' size='sm' className='h-8 border-dashed' />
+          <Button
+            variant='outline'
+            className={cn(
+              'h-10 max-w-full rounded-xl sm:h-9',
+              selectedValues.size > 0 &&
+                'border-brand-accent/35 bg-brand-accent-wash text-brand-accent-ink hover:border-brand-accent/60 hover:bg-brand-accent-wash hover:text-brand-accent-ink aria-expanded:bg-brand-accent-wash aria-expanded:text-brand-accent-ink dark:hover:bg-brand-accent-wash'
+            )}
+          />
         }
       >
-        <PlusCircledIcon className='size-4' />
-        {title}
-        {selectedValues?.size > 0 && (
+        {selectedValues.size > 0 ? (
+          <CheckIcon aria-hidden='true' className='size-4' />
+        ) : (
+          <PlusCircledIcon
+            aria-hidden='true'
+            className='text-muted-foreground size-4'
+          />
+        )}
+        <span className='truncate'>{title}</span>
+        {selectedValues.size > 0 && (
           <>
-            <Separator orientation='vertical' className='mx-2 h-4' />
+            <Separator
+              orientation='vertical'
+              className='bg-brand-accent/30 mx-0.5 h-4'
+            />
             <Badge
               variant='secondary'
-              className='rounded-sm px-1 font-normal lg:hidden'
+              className='bg-card text-brand-accent-ink rounded-md px-1.5 font-medium lg:hidden'
             >
-              {selectedValues.size}
+              {formatNumber(selectedValues.size, locale)}
             </Badge>
-            <div className='hidden space-x-1 lg:flex'>
+            <div className='hidden min-w-0 gap-1 lg:flex'>
               {selectedValues.size > 2 ? (
                 <Badge
                   variant='secondary'
-                  className='rounded-sm px-1 font-normal'
+                  className='bg-card text-brand-accent-ink rounded-md px-1.5 font-medium'
                 >
-                  {selectedValues.size} {t('selected')}
+                  {formatNumber(selectedValues.size, locale)} {t('selected')}
                 </Badge>
               ) : (
                 options
@@ -110,9 +130,11 @@ function DataTableFacetedFilterInner<TData, TValue>({
                     <Badge
                       variant='secondary'
                       key={option.value}
-                      className='rounded-sm px-1 font-normal'
+                      className='bg-card text-brand-accent-ink max-w-36 min-w-0 shrink rounded-md px-1.5 font-medium'
                     >
-                      {t(option.label)}
+                      <span className='truncate' title={t(option.label)}>
+                        {t(option.label)}
+                      </span>
                     </Badge>
                   ))
               )}
@@ -120,51 +142,57 @@ function DataTableFacetedFilterInner<TData, TValue>({
           </>
         )}
       </PopoverTrigger>
-      <PopoverContent className='max-w-[360px] min-w-[200px] p-0' align='start'>
+      <PopoverContent
+        className='w-72 max-w-[calc(100vw-2rem)] rounded-2xl p-0'
+        align='start'
+      >
         <Command>
-          <CommandInput placeholder={title} />
+          <CommandInput placeholder={title} aria-label={title} />
           <CommandList>
             <CommandEmpty>{t('No results found.')}</CommandEmpty>
             <CommandGroup>
               {options.map((option) => {
                 const isSelected = selectedValues.has(option.value)
+                const count =
+                  option.count ?? (facets?.get(option.value) || undefined)
+                const icon =
+                  option.iconNode ??
+                  (option.icon && <option.icon className='size-4' />)
                 return (
                   <CommandItem
                     key={option.value}
+                    className='min-h-10 rounded-lg sm:min-h-9'
                     onSelect={() => handleOptionSelect(option.value)}
                   >
                     <div
                       className={cn(
-                        'border-primary flex size-4 items-center justify-center rounded-sm border',
+                        'flex size-4 shrink-0 items-center justify-center rounded-[5px] border motion-safe:transition-colors',
                         isSelected
-                          ? 'bg-primary text-primary-foreground'
-                          : 'opacity-50 [&_svg]:invisible'
+                          ? 'border-brand-accent-ink bg-brand-accent-ink text-card'
+                          : 'border-foreground/30 [&_svg]:invisible'
                       )}
                     >
-                      <CheckIcon className={cn('text-background h-4 w-4')} />
+                      <CheckIcon
+                        aria-hidden='true'
+                        className='size-3.5 text-current'
+                      />
                     </div>
-                    {option.iconNode ? (
+                    {icon && (
                       <span className='text-muted-foreground flex size-4 items-center justify-center'>
-                        {option.iconNode}
+                        {icon}
                       </span>
-                    ) : option.icon ? (
-                      <option.icon className='text-muted-foreground size-4' />
-                    ) : null}
+                    )}
                     <span
                       className='min-w-0 flex-1 truncate'
                       title={t(option.label)}
                     >
                       {t(option.label)}
                     </span>
-                    {typeof option.count === 'number' ? (
-                      <span className='text-muted-foreground ms-auto flex h-4 min-w-4 items-center justify-center font-mono text-xs'>
-                        {option.count}
+                    {count !== undefined && (
+                      <span className='text-muted-foreground ms-auto flex h-4 min-w-4 items-center justify-center text-xs tabular-nums'>
+                        {formatNumber(count, locale)}
                       </span>
-                    ) : facets?.get(option.value) ? (
-                      <span className='ms-auto flex h-4 w-4 items-center justify-center font-mono text-xs'>
-                        {facets.get(option.value)}
-                      </span>
-                    ) : null}
+                    )}
                   </CommandItem>
                 )
               })}
@@ -175,7 +203,7 @@ function DataTableFacetedFilterInner<TData, TValue>({
                 <CommandGroup>
                   <CommandItem
                     onSelect={() => column?.setFilterValue(undefined)}
-                    className='justify-center text-center'
+                    className='text-brand-accent-ink min-h-10 justify-center rounded-lg text-center sm:min-h-9'
                   >
                     {t('Clear filters')}
                   </CommandItem>
@@ -188,10 +216,6 @@ function DataTableFacetedFilterInner<TData, TValue>({
     </Popover>
   )
 }
-
-export const DataTableFacetedFilter = React.memo(
-  DataTableFacetedFilterInner
-) as typeof DataTableFacetedFilterInner
 
 function getNextSelectedValues(
   selectedValues: Set<string>,
@@ -209,5 +233,5 @@ function getNextSelectedValues(
     nextSelectedValues.add(optionValue)
   }
 
-  return Array.from(nextSelectedValues)
+  return [...nextSelectedValues]
 }

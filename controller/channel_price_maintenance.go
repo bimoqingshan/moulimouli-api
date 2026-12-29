@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
@@ -341,6 +342,9 @@ func doChannelMaintenanceHTTP(ctx context.Context, channel *model.Channel, metho
 		for _, v := range vals {
 			req.Header.Add(k, v)
 		}
+		if strings.EqualFold(k, "Host") {
+			req.Host = headers.Get(k)
+		}
 	}
 	setting := channel.GetSetting()
 	client, err := service.GetHttpClientWithProxySettings(setting.Proxy, setting)
@@ -365,11 +369,13 @@ func doChannelMaintenanceHTTP(ctx context.Context, channel *model.Channel, metho
 }
 
 type probePricesResult struct {
-	Source         string                                `json:"source"`
-	ProbedCount    int                                   `json:"probed_count"`
-	DiscountFactor float64                               `json:"discount_factor,omitempty"`
-	ProbedPrices   map[string]dto.ChannelProbedCostPrice `json:"probed_prices"`
-	Errors         []string                              `json:"errors,omitempty"`
+	listedPluginModels []string
+	balanceUSD         *float64
+	Source             string                                `json:"source"`
+	ProbedCount        int                                   `json:"probed_count"`
+	DiscountFactor     float64                               `json:"discount_factor,omitempty"`
+	ProbedPrices       map[string]dto.ChannelProbedCostPrice `json:"probed_prices"`
+	Errors             []string                              `json:"errors,omitempty"`
 }
 
 type newAPIStructuredPriceTier struct {
@@ -712,9 +718,9 @@ func convertMarketplaceItemToTaskExpr(item newAPIPricingItem, schema map[string]
 	return normalizeTaskUsageExprForSchema(expr, schema)
 }
 
-func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
+func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, []string, error) {
 	if channel == nil || channel.Type != constant.ChannelTypeTaskPlugin {
-		return nil, false, nil
+		return nil, nil, nil
 	}
 	endpoint := pricingAPIRootURL(baseURL) + "/api/marketplace"
 	headers := http.Header{}
@@ -723,18 +729,19 @@ func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, bas
 	}
 	status, body, err := doChannelMaintenanceHTTP(ctx, channel, http.MethodGet, endpoint, headers, nil)
 	if err != nil || status != http.StatusOK {
-		return nil, false, err
+		return nil, nil, err
 	}
 	var payload struct {
+		upstreamCatalogStatus
 		Data       []newAPIPricingItem `json:"data"`
 		GroupRatio map[string]float64  `json:"group_ratio"`
 	}
-	if err := common.Unmarshal(body, &payload); err != nil || len(payload.Data) == 0 {
-		return nil, false, nil
+	if err := common.Unmarshal(body, &payload); err != nil || !payload.complete() || len(payload.Data) == 0 {
+		return nil, nil, nil
 	}
 	plugin, ok := service.PluginOfChannel(channel)
 	if !ok || plugin == nil {
-		return nil, false, errors.New("task plugin is not loaded for this channel")
+		return nil, nil, errors.New("task plugin is not loaded for this channel")
 	}
 	defaultGroupRatio := 1.0
 	if r, ok := payload.GroupRatio["default"]; ok && r > 0 && !math.IsNaN(r) && !math.IsInf(r, 0) {
@@ -754,6 +761,7 @@ func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, bas
 		itemsByModel[name] = item
 		itemsByLower[strings.ToLower(name)] = item
 	}
+	var listed []string
 	now := common.GetTimestamp()
 	matched := map[string]dto.ChannelProbedCostPrice{}
 	for _, modelName := range channel.GetModels() {
@@ -771,6 +779,7 @@ func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, bas
 		if !found {
 			continue
 		}
+		listed = append(listed, modelName)
 		schema, _ := plugin.Meta.UsageForModel(modelName)
 		if len(schema) == 0 && target != modelName {
 			schema, _ = plugin.Meta.UsageForModel(target)
@@ -791,9 +800,9 @@ func tryProbeMarketplacePricing(ctx context.Context, channel *model.Channel, bas
 		}
 	}
 	if len(matched) == 0 {
-		return nil, false, nil
+		return nil, nil, nil
 	}
-	return matched, true, nil
+	return matched, listed, nil
 }
 
 type tkeAPIMarketplaceItem struct {
@@ -1321,9 +1330,9 @@ func convertTkeAPIItemToOrdinaryCost(item tkeAPIMarketplaceItem, mult float64, n
 	return dto.ChannelProbedCostPrice{}, false
 }
 
-func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
+func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, []string, error) {
 	if channel == nil {
-		return nil, false, nil
+		return nil, nil, nil
 	}
 	endpoint := pricingAPIRootURL(baseURL) + "/api/v1/marketplace/public"
 	headers := http.Header{}
@@ -1333,13 +1342,14 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 	}
 	status, body, err := doChannelMaintenanceHTTP(ctx, channel, http.MethodGet, endpoint, headers, nil)
 	if err != nil || status != http.StatusOK {
-		return nil, false, err
+		return nil, nil, err
 	}
 	var payload struct {
+		upstreamCatalogStatus
 		Models []tkeAPIMarketplaceItem `json:"models"`
 	}
-	if err := common.Unmarshal(body, &payload); err != nil || len(payload.Models) == 0 {
-		return nil, false, nil
+	if err := common.Unmarshal(body, &payload); err != nil || !payload.complete() || len(payload.Models) == 0 {
+		return nil, nil, nil
 	}
 	cnyToUSD := tkeAPICNYToUSDFactor(channel.GetOtherSettings())
 	itemsByModel := make(map[string]tkeAPIMarketplaceItem, len(payload.Models)*2)
@@ -1363,13 +1373,14 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 	if channel.ModelMapping != nil {
 		modelMapping = *channel.ModelMapping
 	}
+	var listed []string
 	now := common.GetTimestamp()
 	matched := map[string]dto.ChannelProbedCostPrice{}
 
 	if channel.Type == constant.ChannelTypeTaskPlugin {
 		plugin, ok := service.PluginOfChannel(channel)
 		if !ok || plugin == nil {
-			return nil, false, errors.New("task plugin is not loaded for this channel")
+			return nil, nil, errors.New("task plugin is not loaded for this channel")
 		}
 		for _, modelName := range channel.GetModels() {
 			target := resolveMappedModelName(modelName, modelMapping)
@@ -1390,6 +1401,7 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 			if item.GlobalDiscountEnabled == 1 && item.GlobalDiscount > 0 && !math.IsNaN(item.GlobalDiscount) && !math.IsInf(item.GlobalDiscount, 0) {
 				disc = item.GlobalDiscount
 			}
+			listed = append(listed, modelName)
 			schema, _ := plugin.Meta.UsageForModel(modelName)
 			if len(schema) == 0 && target != modelName {
 				schema, _ = plugin.Meta.UsageForModel(target)
@@ -1432,9 +1444,9 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 		}
 	}
 	if len(matched) == 0 {
-		return nil, false, nil
+		return nil, nil, nil
 	}
-	return matched, true, nil
+	return matched, listed, nil
 }
 
 func imageResolutionExpr(res string) (string, bool) {
@@ -1615,7 +1627,7 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 	}
 }
 
-func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
+func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, []string, error) {
 	endpoint := pricingAPIRootURL(baseURL) + "/api/pricing"
 	headers := http.Header{}
 	if strings.TrimSpace(channel.Key) != "" {
@@ -1623,14 +1635,15 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 	}
 	status, body, err := doChannelMaintenanceHTTP(ctx, channel, http.MethodGet, endpoint, headers, nil)
 	if err != nil || status != http.StatusOK {
-		return nil, false, err
+		return nil, nil, err
 	}
 	var payload struct {
+		upstreamCatalogStatus
 		Data       []newAPIPricingItem `json:"data"`
 		GroupRatio map[string]float64  `json:"group_ratio"`
 	}
-	if err := common.Unmarshal(body, &payload); err != nil || len(payload.Data) == 0 {
-		return nil, false, nil
+	if err := common.Unmarshal(body, &payload); err != nil || !payload.complete() || len(payload.Data) == 0 {
+		return nil, nil, nil
 	}
 
 	defaultGroupRatio := 1.0
@@ -1642,6 +1655,7 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 	if channel.ModelMapping != nil {
 		modelMapping = *channel.ModelMapping
 	}
+	var listed []string
 	now := common.GetTimestamp()
 
 	itemsByModel := make(map[string]newAPIPricingItem, len(payload.Data))
@@ -1656,7 +1670,7 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 	if channel.Type == constant.ChannelTypeTaskPlugin {
 		plugin, ok := service.PluginOfChannel(channel)
 		if !ok || plugin == nil {
-			return nil, false, errors.New("task plugin is not loaded for this channel")
+			return nil, nil, errors.New("task plugin is not loaded for this channel")
 		}
 		matched := map[string]dto.ChannelProbedCostPrice{}
 		for _, modelName := range channel.GetModels() {
@@ -1668,6 +1682,7 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 			if !found {
 				continue
 			}
+			listed = append(listed, modelName)
 			schema, _ := plugin.Meta.UsageForModel(modelName)
 			if len(schema) == 0 && target != modelName {
 				schema, _ = plugin.Meta.UsageForModel(target)
@@ -1701,9 +1716,9 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 			}
 		}
 		if len(matched) == 0 {
-			return nil, false, nil
+			return nil, nil, nil
 		}
-		return matched, true, nil
+		return matched, listed, nil
 	}
 
 	upstreamByModel := make(map[string]dto.ChannelProbedCostPrice, len(itemsByModel))
@@ -1779,9 +1794,9 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 		}
 	}
 	if len(matched) == 0 {
-		return nil, false, nil
+		return nil, nil, nil
 	}
-	return matched, true, nil
+	return matched, listed, nil
 }
 
 func parseFlexibleFloat(raw any) (float64, bool) {
@@ -1806,40 +1821,47 @@ func parseFlexibleFloat(raw any) (float64, bool) {
 	}
 }
 
-func tryProbeModelsPricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
-	root := pricingAPIRootURL(baseURL)
-	candidates := []string{root + "/v1/models", root + "/api/v1/models"}
-	headers := http.Header{}
-	if strings.TrimSpace(channel.Key) != "" {
-		headers.Set("Authorization", "Bearer "+strings.TrimSpace(channel.Key))
-	}
-	var payload struct {
-		Data []struct {
-			ID      string `json:"id"`
-			Pricing *struct {
-				Prompt         any `json:"prompt"`
-				Completion     any `json:"completion"`
-				InputCacheRead any `json:"input_cache_read"`
-			} `json:"pricing"`
-		} `json:"data"`
-	}
-	parsedAny := false
-	for _, endpoint := range candidates {
-		status, body, err := doChannelMaintenanceHTTP(ctx, channel, http.MethodGet, endpoint, headers, nil)
-		if err != nil || status != http.StatusOK {
-			continue
-		}
-		payload.Data = nil
-		if err := common.Unmarshal(body, &payload); err != nil || len(payload.Data) == 0 {
-			continue
-		}
-		parsedAny = true
-		break
-	}
-	if !parsedAny {
-		return nil, false, nil
-	}
+type upstreamPricedModels struct {
+	upstreamCatalogStatus
+	Data []struct {
+		ID      string `json:"id"`
+		Pricing *struct {
+			Prompt         any `json:"prompt"`
+			Completion     any `json:"completion"`
+			InputCacheRead any `json:"input_cache_read"`
+		} `json:"pricing"`
+	} `json:"data"`
+}
 
+// OpenAI-compatible channels may return both the authorized models and
+// their prices. Use one response for both decisions, including on OpenRouter.
+func fetchPricedModels(ctx context.Context, channel *model.Channel, baseURL string) (upstreamPricedModels, error) {
+	root := pricingAPIRootURL(baseURL)
+	headers, err := buildFetchModelsHeaders(channel, channel.Key)
+	if err != nil {
+		return upstreamPricedModels{}, sanitizeFetchModelsError(err, channel.Key)
+	}
+	for _, endpoint := range []string{root + "/v1/models", root + "/api/v1/models"} {
+		status, body, err := doChannelMaintenanceHTTP(ctx, channel, http.MethodGet, endpoint, headers, nil)
+		if err != nil {
+			return upstreamPricedModels{}, sanitizeAdvancedCustomRequestError(err, channel.Key, endpoint)
+		}
+		if status == http.StatusNotFound {
+			continue
+		}
+		if status != http.StatusOK {
+			return upstreamPricedModels{}, fmt.Errorf("upstream model list returned HTTP %d", status)
+		}
+		var payload upstreamPricedModels
+		if err := common.Unmarshal(body, &payload); err != nil || !payload.complete() || len(payload.Data) == 0 {
+			return upstreamPricedModels{}, errors.New("upstream did not return a complete model list")
+		}
+		return payload, nil
+	}
+	return upstreamPricedModels{}, errors.New("upstream model list returned HTTP 404")
+}
+
+func (payload upstreamPricedModels) costs(channel *model.Channel) map[string]dto.ChannelProbedCostPrice {
 	now := common.GetTimestamp()
 	upstreamByModel := map[string]dto.ChannelProbedCostPrice{}
 	for _, item := range payload.Data {
@@ -1867,7 +1889,7 @@ func tryProbeModelsPricing(ctx context.Context, channel *model.Channel, baseURL 
 		upstreamByModel[name] = cost
 	}
 	if len(upstreamByModel) == 0 {
-		return nil, false, nil
+		return nil
 	}
 
 	modelMapping := ""
@@ -1883,10 +1905,7 @@ func tryProbeModelsPricing(ctx context.Context, channel *model.Channel, baseURL 
 			matched[modelName] = price
 		}
 	}
-	if len(matched) == 0 {
-		return nil, false, nil
-	}
-	return matched, true, nil
+	return matched
 }
 
 func tryProbeRatioConfig(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, bool, error) {
@@ -2115,136 +2134,109 @@ func runSub2APIChatProbe(ctx context.Context, channel *model.Channel, baseURL st
 }
 
 func probeChannelCostPrices(ctx context.Context, channel *model.Channel, activeProbe bool) (probePricesResult, error) {
-	result := probePricesResult{
-		ProbedPrices: map[string]dto.ChannelProbedCostPrice{},
-	}
 	if channel == nil {
-		return result, errors.New("channel is nil")
+		return probePricesResult{}, errors.New("channel is nil")
 	}
+	result, err := fetchChannelCostPrices(ctx, channel, activeProbe, nil)
+	settings := channel.GetOtherSettings()
+	result.apply(&settings, err, channel.Key)
+	persistChannelOtherSettings(channel.Id, settings)
+	if result.balanceUSD != nil {
+		channel.SetOtherSettings(settings)
+		channel.UpdateBalance(*result.balanceUSD)
+		checkChannelLowBalanceAlert(channel, *result.balanceUSD)
+	}
+	return result, err
+}
+
+func (result *probePricesResult) apply(settings *dto.ChannelOtherSettings, probeErr error, key string) {
+	if result.Source == "tkeapi_marketplace" {
+		settings.UpstreamCurrency = "CNY"
+	}
+	if settings.ProbedCostPrices == nil {
+		settings.ProbedCostPrices = make(map[string]dto.ChannelProbedCostPrice)
+	}
+	maps.Copy(settings.ProbedCostPrices, result.ProbedPrices)
+	result.ProbedPrices = settings.ProbedCostPrices
+	settings.PriceLastSyncTime = common.GetTimestamp()
+	settings.PriceLastError = strings.Join(result.Errors, "; ")
+	if probeErr != nil {
+		settings.PriceLastError = balanceErrorText(probeErr, key)
+	}
+	if len(settings.PriceLastError) > 512 {
+		settings.PriceLastError = settings.PriceLastError[:512]
+	}
+}
+
+// Only fresh costs are returned here. Previously saved costs must never be
+// taken as evidence that an upstream still offers a model.
+func fetchChannelCostPrices(ctx context.Context, channel *model.Channel, activeProbe bool, catalog *upstreamPricedModels) (probePricesResult, error) {
+	var result probePricesResult
 	baseURL := strings.TrimRight(strings.TrimSpace(channel.GetBaseURL()), "/")
 	if baseURL == "" {
 		return result, errors.New("channel base_url is empty")
 	}
 	settings := channel.GetOtherSettings()
-	if settings.ProbedCostPrices != nil {
-		maps.Copy(result.ProbedPrices, settings.ProbedCostPrices)
-	}
-
-	// Strategy 1: /api/pricing (New API / One API / compatible, ordinary & Type-61)
 	factor := upstreamToInternalUSDFactor(settings)
-	if matched, ok, probeErr := tryProbeNewAPIPricing(ctx, channel, baseURL); ok {
-		for k, v := range matched {
-			result.ProbedPrices[k] = scaleProbedCostPrice(v, factor)
+	prices, listed, probeErr := tryProbeNewAPIPricing(ctx, channel, baseURL)
+	source := "api_pricing"
+	if len(prices) == 0 && channel.Type == constant.ChannelTypeTaskPlugin {
+		var err error
+		prices, listed, err = tryProbeMarketplacePricing(ctx, channel, baseURL)
+		source = "api_marketplace"
+		if probeErr == nil {
+			probeErr = err
 		}
-		result.Source = "api_pricing"
-		result.ProbedCount = len(matched)
-		settings.ProbedCostPrices = result.ProbedPrices
-		settings.PriceLastSyncTime = common.GetTimestamp()
-		settings.PriceLastError = ""
-		persistChannelOtherSettings(channel.Id, settings)
-		return result, nil
-	} else if channel.Type == constant.ChannelTypeTaskPlugin {
-		if matched, ok, mktErr := tryProbeMarketplacePricing(ctx, channel, baseURL); ok {
-			for k, v := range matched {
-				result.ProbedPrices[k] = scaleProbedCostPrice(v, factor)
+	}
+	if len(prices) == 0 {
+		var err error
+		prices, listed, err = tryProbeTkeAPIMarketplacePricing(ctx, channel, baseURL)
+		source = "tkeapi_marketplace"
+		if probeErr == nil {
+			probeErr = err
+		}
+	}
+	if len(prices) == 0 && channel.Type == constant.ChannelTypeTaskPlugin {
+		if probeErr == nil {
+			probeErr = errors.New("upstream /api/pricing did not return compatible task-plugin pricing")
+		}
+		return result, probeErr
+	}
+	if len(prices) == 0 {
+		if catalog == nil {
+			payload, _ := fetchPricedModels(ctx, channel, baseURL)
+			catalog = &payload
+		}
+		prices = catalog.costs(channel)
+		source = "models_pricing"
+	}
+	if len(prices) == 0 {
+		prices, _, _ = tryProbeRatioConfig(ctx, channel, baseURL)
+		source = "ratio_config"
+	}
+	if len(prices) > 0 {
+		if source != "tkeapi_marketplace" {
+			for name, cost := range prices {
+				prices[name] = scaleProbedCostPrice(cost, factor)
 			}
-			result.Source = "api_marketplace"
-			result.ProbedCount = len(matched)
-			settings.ProbedCostPrices = result.ProbedPrices
-			settings.PriceLastSyncTime = common.GetTimestamp()
-			settings.PriceLastError = ""
-			persistChannelOtherSettings(channel.Id, settings)
-			return result, nil
-		} else if tkeMatched, tkeOK, tkeErr := tryProbeTkeAPIMarketplacePricing(ctx, channel, baseURL); tkeOK {
-			maps.Copy(result.ProbedPrices, tkeMatched)
-			result.Source = "tkeapi_marketplace"
-			result.ProbedCount = len(tkeMatched)
-			settings.UpstreamCurrency = "CNY"
-			settings.ProbedCostPrices = result.ProbedPrices
-			settings.PriceLastSyncTime = common.GetTimestamp()
-			settings.PriceLastError = ""
-			persistChannelOtherSettings(channel.Id, settings)
-			return result, nil
-		} else {
-			if mktErr != nil && probeErr == nil {
-				probeErr = mktErr
-			}
-			if tkeErr != nil && probeErr == nil {
-				probeErr = tkeErr
-			}
 		}
-		err := probeErr
-		if err == nil {
-			err = errors.New("upstream /api/pricing did not return compatible task-plugin pricing")
-		}
-		msg := balanceErrorText(err, channel.Key)
-		settings.PriceLastSyncTime = common.GetTimestamp()
-		settings.PriceLastError = msg
-		persistChannelOtherSettings(channel.Id, settings)
-		return result, err
+		return probePricesResult{Source: source, ProbedCount: len(prices), ProbedPrices: prices, listedPluginModels: listed}, nil
 	}
 
-	// Strategy 1b: tkeapi /api/v1/marketplace/public (ordinary / Type-60 channels)
-	if matched, ok, _ := tryProbeTkeAPIMarketplacePricing(ctx, channel, baseURL); ok {
-		maps.Copy(result.ProbedPrices, matched)
-		result.Source = "tkeapi_marketplace"
-		result.ProbedCount = len(matched)
-		settings.UpstreamCurrency = "CNY"
-		settings.ProbedCostPrices = result.ProbedPrices
-		settings.PriceLastSyncTime = common.GetTimestamp()
-		settings.PriceLastError = ""
-		persistChannelOtherSettings(channel.Id, settings)
-		return result, nil
-	}
-
-	// Strategy 2: OpenRouter / OpenAI-compatible /v1/models embedded pricing
-	if matched, ok, _ := tryProbeModelsPricing(ctx, channel, baseURL); ok {
-		for k, v := range matched {
-			result.ProbedPrices[k] = scaleProbedCostPrice(v, factor)
-		}
-		result.Source = "models_pricing"
-		result.ProbedCount = len(matched)
-		settings.ProbedCostPrices = result.ProbedPrices
-		settings.PriceLastSyncTime = common.GetTimestamp()
-		settings.PriceLastError = ""
-		persistChannelOtherSettings(channel.Id, settings)
-		return result, nil
-	}
-
-	// Strategy 3: legacy One API /api/ratio_config
-	if matched, ok, _ := tryProbeRatioConfig(ctx, channel, baseURL); ok {
-		for k, v := range matched {
-			result.ProbedPrices[k] = scaleProbedCostPrice(v, factor)
-		}
-		result.Source = "ratio_config"
-		result.ProbedCount = len(matched)
-		settings.ProbedCostPrices = result.ProbedPrices
-		settings.PriceLastSyncTime = common.GetTimestamp()
-		settings.PriceLastError = ""
-		persistChannelOtherSettings(channel.Id, settings)
-		return result, nil
-	}
-
-	// Strategy 4: Sub2API /v1/usage (passive read + optional bounded 2-point probe)
+	// Sub2API /v1/usage (passive read + optional bounded 2-point probe)
 	snap, err := fetchSub2APIUsageSnapshot(ctx, channel, baseURL)
 	if err != nil {
-		msg := balanceErrorText(err, channel.Key)
-		settings.PriceLastSyncTime = common.GetTimestamp()
-		settings.PriceLastError = msg
-		persistChannelOtherSettings(channel.Id, settings)
 		return result, err
 	}
-
+	result.ProbedPrices = make(map[string]dto.ChannelProbedCostPrice)
 	result.Source = "sub2api_usage"
 	result.DiscountFactor = estimateSub2APIDiscountFactor(snap)
 	if snap.Remaining != nil && !math.IsNaN(*snap.Remaining) && !math.IsInf(*snap.Remaining, 0) {
 		internalBalance := *snap.Remaining * factor
-		channel.UpdateBalance(internalBalance)
-		checkChannelLowBalanceAlert(channel, internalBalance)
+		result.balanceUSD = &internalBalance
 	} else if snap.Balance != nil && !math.IsNaN(*snap.Balance) && !math.IsInf(*snap.Balance, 0) {
 		internalBalance := *snap.Balance * factor
-		channel.UpdateBalance(internalBalance)
-		checkChannelLowBalanceAlert(channel, internalBalance)
+		result.balanceUSD = &internalBalance
 	}
 
 	if activeProbe {
@@ -2307,20 +2299,8 @@ func probeChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 		}
 		result.ProbedCount = probed
 	} else {
-		result.ProbedCount = len(result.ProbedPrices)
+		result.ProbedCount = len(settings.ProbedCostPrices)
 	}
-
-	settings.ProbedCostPrices = result.ProbedPrices
-	settings.PriceLastSyncTime = common.GetTimestamp()
-	if len(result.Errors) > 0 {
-		settings.PriceLastError = strings.Join(result.Errors, "; ")
-		if len(settings.PriceLastError) > 512 {
-			settings.PriceLastError = settings.PriceLastError[:512]
-		}
-	} else {
-		settings.PriceLastError = ""
-	}
-	persistChannelOtherSettings(channel.Id, settings)
 	return result, nil
 }
 
@@ -2365,47 +2345,58 @@ func solveSub2APITwoPointCost(before, mid, after *sub2APIUsageSnapshot, modelNam
 	}, true
 }
 
-type channelSellingPriceSyncSummary struct {
-	UpdatedModels []string `json:"updated_models"`
-	SkippedLocked []string `json:"skipped_locked"`
-	SkippedNoCost []string `json:"skipped_no_cost"`
-	ProbedCount   int      `json:"probed_count,omitempty"`
-	Errors        []string `json:"errors,omitempty"`
+type channelModelChange struct {
+	ChannelID int      `json:"channel_id"`
+	Added     []string `json:"added_models"`
+	Removed   []string `json:"removed_models"`
 }
 
-func loadGlobalLockedModels() map[string]bool {
+type channelSellingPriceSyncSummary struct {
+	ModelChanges  []channelModelChange `json:"model_changes,omitempty"`
+	UpdatedModels []string             `json:"updated_models"`
+	SkippedLocked []string             `json:"skipped_locked"`
+	SkippedNoCost []string             `json:"skipped_no_cost"`
+	ProbedCount   int                  `json:"probed_count,omitempty"`
+	Errors        []string             `json:"errors,omitempty"`
+}
+
+func loadGlobalLockedModels() (map[string]bool, error) {
 	locked := map[string]bool{}
 	var opt model.Option
-	if err := model.DB.Where("key = ?", "billing_setting.locked_models").First(&opt).Error; err != nil || strings.TrimSpace(opt.Value) == "" {
-		return locked
+	if err := model.DB.Where(&model.Option{Key: "billing_setting.locked_models"}).Limit(1).Find(&opt).Error; err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(opt.Value) == "" {
+		return locked, nil
 	}
 	var list []string
 	if err := common.UnmarshalJsonStr(opt.Value, &list); err != nil {
-		return locked
+		return nil, fmt.Errorf("invalid locked model list: %w", err)
 	}
 	for _, m := range list {
 		if trimmed := strings.TrimSpace(m); trimmed != "" {
 			locked[trimmed] = true
 		}
 	}
-	return locked
+	return locked, nil
 }
 
-// syncChannelSellingPrices computes winning selling prices for models across
-// all enabled channels using highest priority (tie-break: lowest channel ID),
-// skipping locked models, and commits changes atomically via model.UpdateModelPricing.
-// Type-61 task plugin channels write to billing_setting.plugin_billing_expr
-// while preserving ordinary pricing and other plugins' overrides on the same model.
-func syncChannelSellingPrices(_ context.Context, onlyChannelID int) (channelSellingPriceSyncSummary, error) {
+func syncChannelSellingPrices(ctx context.Context, onlyChannelID int) (channelSellingPriceSyncSummary, error) {
+	channels, err := model.GetAllChannels(0, 0, true, false)
+	if err != nil {
+		return channelSellingPriceSyncSummary{}, err
+	}
+	return applyChannelSellingPrices(ctx, channels, onlyChannelID, nil)
+}
+
+// Compute winners against the proposed model lists so new models receive a
+// price in this run and a removed high-priority route cannot win.
+func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, onlyChannelID int, updates []model.ChannelPriceUpdate) (channelSellingPriceSyncSummary, error) {
 	summary := channelSellingPriceSyncSummary{
 		UpdatedModels: []string{},
 		SkippedLocked: []string{},
 		SkippedNoCost: []string{},
 		Errors:        []string{},
-	}
-	channels, err := model.GetAllChannels(0, 0, true, false)
-	if err != nil {
-		return summary, err
 	}
 	enabled := make([]*model.Channel, 0, len(channels))
 	for _, ch := range channels {
@@ -2421,13 +2412,13 @@ func syncChannelSellingPrices(_ context.Context, onlyChannelID int) (channelSell
 		return enabled[i].Id < enabled[j].Id
 	})
 
-	locked := loadGlobalLockedModels()
-	for _, ch := range enabled {
-		for _, m := range ch.GetOtherSettings().PriceLockedModels {
-			if trimmed := strings.TrimSpace(m); trimmed != "" {
-				locked[trimmed] = true
-			}
-		}
+	locked, err := loadGlobalLockedModels()
+	if err != nil {
+		return summary, err
+	}
+	prepared := make(map[int]*model.ChannelPriceUpdate, len(updates))
+	for i := range updates {
+		prepared[updates[i].Before.Id] = &updates[i]
 	}
 
 	type winnerCandidate struct {
@@ -2440,13 +2431,24 @@ func syncChannelSellingPrices(_ context.Context, onlyChannelID int) (channelSell
 	ordinaryWinners := map[string]winnerCandidate{}
 	pluginWinners := map[string]map[string]winnerCandidate{} // modelName -> pluginKey -> winner
 	for _, ch := range enabled {
-		settings := ch.GetOtherSettings()
+		var settings dto.ChannelOtherSettings
+		var models []string
+		if update := prepared[ch.Id]; update != nil {
+			settings, models = update.Settings, update.Models
+		} else {
+			settings, models = ch.GetOtherSettings(), ch.GetModels()
+		}
+		for _, name := range settings.PriceLockedModels {
+			if trimmed := strings.TrimSpace(name); trimmed != "" {
+				locked[trimmed] = true
+			}
+		}
 		eligible := settings.PriceAutoSyncEnabled || (onlyChannelID > 0 && ch.Id == onlyChannelID)
 		if !eligible || len(settings.ProbedCostPrices) == 0 {
 			continue
 		}
 		isPlugin := ch.Type == constant.ChannelTypeTaskPlugin
-		for _, modelName := range ch.GetModels() {
+		for _, modelName := range models {
 			cost, hasCost := settings.ProbedCostPrices[modelName]
 			if !hasCost {
 				continue
@@ -2507,23 +2509,21 @@ func syncChannelSellingPrices(_ context.Context, onlyChannelID int) (channelSell
 	for m := range pluginWinners {
 		modelSet[m] = true
 	}
-	if len(modelSet) == 0 {
-		return summary, nil
-	}
-
 	modelNames := make([]string, 0, len(modelSet))
 	for m := range modelSet {
 		modelNames = append(modelNames, m)
 	}
 	slices.Sort(modelNames)
 
-	snapshot, err := model.GetModelPricingSnapshot(modelNames)
-	if err != nil {
-		return summary, err
-	}
-	entries := make(map[string]model.ModelPricingEntry, len(snapshot.Entries))
-	for _, entry := range snapshot.Entries {
-		entries[entry.ModelName] = entry
+	entries := make(map[string]model.ModelPricingEntry, len(modelNames))
+	if len(modelNames) > 0 {
+		snapshot, err := model.GetModelPricingSnapshot(modelNames)
+		if err != nil {
+			return summary, err
+		}
+		for _, entry := range snapshot.Entries {
+			entries[entry.ModelName] = entry
+		}
 	}
 
 	changes := make([]model.ModelPricingChange, 0, len(modelNames))
@@ -2596,11 +2596,27 @@ func syncChannelSellingPrices(_ context.Context, onlyChannelID int) (channelSell
 		})
 	}
 
-	if len(changes) == 0 {
+	if len(changes) == 0 && len(updates) == 0 {
 		return summary, nil
 	}
-	if err := model.UpdateModelPricing(changes); err != nil {
+	if err := ctx.Err(); err != nil {
 		return summary, err
+	}
+	modelChanges := finalizeChannelListings(updates, changes, &summary)
+	if err := model.UpdateModelPricingAndChannels(changes, updates); err != nil {
+		return summary, err
+	}
+	summary.ModelChanges = modelChanges
+	for _, update := range updates {
+		if update.BalanceUSD != nil {
+			ch := *update.Before
+			ch.SetOtherSettings(update.Settings)
+			checkChannelLowBalanceAlert(&ch, *update.BalanceUSD)
+		}
+	}
+	if len(modelChanges) > 0 {
+		model.BumpSyncTopic(model.SyncTopicChannels)
+		model.InitChannelCache()
 	}
 	for _, chg := range changes {
 		summary.UpdatedModels = append(summary.UpdatedModels, chg.ModelName)
@@ -2608,12 +2624,144 @@ func syncChannelSellingPrices(_ context.Context, onlyChannelID int) (channelSell
 	return summary, nil
 }
 
+// A price lock only protects the selling price. A new route can still use
+// an existing price, including a price supplied by another eligible channel.
+func finalizeChannelListings(updates []model.ChannelPriceUpdate, changes []model.ModelPricingChange, summary *channelSellingPriceSyncSummary) []channelModelChange {
+	pricing := make(map[string]model.PricingValues, len(changes))
+	for _, change := range changes {
+		pricing[change.ModelName] = change.Pricing
+	}
+	var listings []channelModelChange
+	for i := range updates {
+		update := &updates[i]
+		ch := update.Before
+		original := ch.GetModels()
+		projected := update.Models
+		added := subtractModelNames(projected, original)
+		removed := subtractModelNames(original, projected)
+		var pending []string
+		for _, name := range added {
+			if !hasListingPrice(ch, name, pricing[name]) {
+				pending = append(pending, name)
+			}
+		}
+		if len(pending) > 0 {
+			update.Models = subtractModelNames(projected, pending)
+			update.Settings.UpstreamModelUpdateLastDetectedModels = pending
+			summary.SkippedNoCost = mergeModelNames(summary.SkippedNoCost, pending)
+			added = subtractModelNames(added, pending)
+		}
+		if len(added)+len(removed) > 0 {
+			listings = append(listings, channelModelChange{ChannelID: ch.Id, Added: added, Removed: removed})
+		}
+	}
+	return listings
+}
+
+func hasListingPrice(ch *model.Channel, name string, draft model.PricingValues) bool {
+	if ch.Type != constant.ChannelTypeTaskPlugin {
+		return draft["billing_setting.billing_mode"] == billing_setting.BillingModeTieredExpr || helper.HasPriceOrRatioEntry(name)
+	}
+	plugin, ok := service.PluginOfChannel(ch)
+	if !ok {
+		return false
+	}
+	variants, _ := draft[billing_setting.PluginBillingExprOption].(map[string]any)
+	expr, overridden := variants[plugin.Meta.Key].(string)
+	if !overridden {
+		expr, overridden, _ = billing_setting.ResolveTaskBillingExpr(plugin.Meta.Key, name, "")
+	}
+	schema, _ := plugin.Meta.UsageForModel(name)
+	return billing_setting.TaskExprCompatible(expr, schema) && billing_setting.TaskPriceExpr(expr, overridden, plugin.Meta.RelaysModel(name))
+}
+
+func validateUpstreamModelList(names []string) error {
+	if len(names) == 0 {
+		return errors.New("upstream returned an empty model list")
+	}
+	for _, name := range names {
+		if name == "" || len(name) > 255 || strings.Contains(name, ",") {
+			return errors.New("upstream returned an invalid model name")
+		}
+	}
+	return nil
+}
+
+func prepareChannelPriceSync(ctx context.Context, ch *model.Channel) (model.ChannelPriceUpdate, int, error) {
+	settings := ch.GetOtherSettings()
+	original := ch.GetModels()
+	probe := *ch
+	var upstream []string
+	var catalog *upstreamPricedModels
+	var listErr error
+	switch ch.Type {
+	case constant.ChannelTypeOpenAI, constant.ChannelTypeNewAPI, constant.ChannelTypeOpenRouter, constant.ChannelTypeSub2API:
+		key, _, apiErr := probe.GetNextEnabledKey()
+		if apiErr != nil {
+			settings.PriceLastError = balanceErrorText(apiErr, ch.Key)
+			settings.PriceLastSyncTime = common.GetTimestamp()
+			return model.ChannelPriceUpdate{Before: ch, Models: original, Settings: settings}, 0, apiErr
+		}
+		probe.Key = strings.TrimSpace(key)
+		payload, err := fetchPricedModels(ctx, &probe, probe.GetBaseURL())
+		catalog, listErr = &payload, err
+		for _, item := range payload.Data {
+			upstream = append(upstream, strings.TrimSpace(item.ID))
+		}
+	default:
+		upstream, listErr = fetchChannelUpstreamModelIDs(&probe)
+	}
+	if listErr == nil {
+		listErr = validateUpstreamModelList(upstream)
+	}
+	var added, removed []string
+	mapping := normalizeChannelModelMapping(ch)
+	plugin, isPlugin := service.PluginOfChannel(ch)
+	next := original
+	if listErr == nil {
+		added, removed = collectPendingUpstreamModelChangesFromModels(original, upstream, settings.UpstreamModelUpdateIgnoredModels, mapping)
+		if isPlugin {
+			added = intersectModelNames(added, plugin.Meta.Models)
+		}
+		next = applySelectedModelChanges(original, added, removed)
+		probe.Models = strings.Join(next, ",")
+	}
+	result, priceErr := fetchChannelCostPrices(ctx, &probe, false, catalog)
+	if isPlugin && listErr == nil {
+		// Without a live list route, plugin declarations are a capability
+		// limit. Only models actually listed in the provider catalogue exist.
+		if _, live := plugin.Meta.ModelListRoute(); !live {
+			if len(result.listedPluginModels) == 0 {
+				listErr = errors.New("upstream did not return a plugin model catalogue")
+				next = original
+			} else {
+				added, removed = collectPendingUpstreamModelChangesFromModels(original, result.listedPluginModels, settings.UpstreamModelUpdateIgnoredModels, mapping)
+				next = applySelectedModelChanges(original, added, removed)
+			}
+		}
+	}
+	if listErr == nil {
+		for _, name := range added {
+			delete(settings.ProbedCostPrices, name)
+		}
+		for _, name := range removed {
+			delete(settings.ProbedCostPrices, name)
+		}
+		settings.UpstreamModelUpdateLastCheckTime = common.GetTimestamp()
+		settings.UpstreamModelUpdateLastDetectedModels = nil
+		settings.UpstreamModelUpdateLastRemovedModels = nil
+	}
+	err := errors.Join(listErr, priceErr)
+	result.apply(&settings, err, probe.Key)
+	return model.ChannelPriceUpdate{Before: ch, Models: next, Settings: settings, BalanceUSD: result.balanceUSD}, result.ProbedCount, err
+}
+
 func runScheduledChannelPriceSync(ctx context.Context, report func(processed, total int)) (channelSellingPriceSyncSummary, error) {
 	channels, err := model.GetAllChannels(0, 0, true, false)
 	if err != nil {
 		return channelSellingPriceSyncSummary{}, err
 	}
-	targets := make([]*model.Channel, 0)
+	var targets []*model.Channel
 	for _, ch := range channels {
 		if ch != nil && ch.Status == common.ChannelStatusEnabled && ch.GetOtherSettings().PriceAutoSyncEnabled {
 			targets = append(targets, ch)
@@ -2624,20 +2772,22 @@ func runScheduledChannelPriceSync(ctx context.Context, report func(processed, to
 	}
 	totalProbed := 0
 	var errs []string
+	updates := make([]model.ChannelPriceUpdate, 0, len(targets))
 	for i, ch := range targets {
-		if ctx != nil && ctx.Err() != nil {
-			break
+		if err := ctx.Err(); err != nil {
+			return channelSellingPriceSyncSummary{}, err
 		}
-		res, err := probeChannelCostPrices(ctx, ch, false)
-		totalProbed += res.ProbedCount
+		update, count, err := prepareChannelPriceSync(ctx, ch)
+		totalProbed += count
 		if err != nil {
-			errs = append(errs, fmt.Sprintf("#%d(%s): %s", ch.Id, ch.Name, balanceErrorText(err, ch.Key)))
+			errs = append(errs, fmt.Sprintf("#%d(%s): %s", ch.Id, ch.Name, update.Settings.PriceLastError))
 		}
+		updates = append(updates, update)
 		if report != nil {
 			report(i+1, len(targets))
 		}
 	}
-	summary, err := syncChannelSellingPrices(ctx, 0)
+	summary, err := applyChannelSellingPrices(ctx, channels, 0, updates)
 	summary.ProbedCount = totalProbed
 	summary.Errors = append(errs, summary.Errors...)
 	return summary, err

@@ -24,6 +24,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -340,10 +341,12 @@ func ClientV1CloudAssetCreate(c *gin.Context) {
 		name           string
 		mimeType       string
 		data           []byte
+		extractText    bool
 	)
 
 	contentType := strings.ToLower(c.GetHeader("Content-Type"))
 	if strings.HasPrefix(contentType, "multipart/form-data") {
+		extractText = c.PostForm("extract_text") == "true"
 		conversationID = c.PostForm("conversation_id")
 		kind = c.PostForm("kind")
 		name = c.PostForm("name")
@@ -388,11 +391,13 @@ func ClientV1CloudAssetCreate(c *gin.Context) {
 			DataBase64     string `json:"data_base64"`
 			DataURL        string `json:"data_url"`
 			TextContent    string `json:"text_content"`
+			ExtractText    bool   `json:"extract_text"`
 		}
 		if err := common.DecodeJson(c.Request.Body, &req); err != nil {
 			clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "invalid request body")
 			return
 		}
+		extractText = req.ExtractText
 		conversationID = req.ConversationID
 		kind = req.Kind
 		name = req.Name
@@ -425,7 +430,7 @@ func ClientV1CloudAssetCreate(c *gin.Context) {
 		return
 	}
 	origin := resolveClientV1Origin(c)
-	clientV1OK(c, gin.H{
+	response := gin.H{
 		"id":         asset.Id,
 		"kind":       asset.Kind,
 		"name":       asset.Name,
@@ -433,7 +438,15 @@ func ClientV1CloudAssetCreate(c *gin.Context) {
 		"size_bytes": asset.SizeBytes,
 		"asset_url":  BuildClientV1CloudAssetURL(origin, userID, asset.Id),
 		"expires_in": cloudAssetTicketExpiresIn,
-	})
+	}
+	if extractText && asset.Kind == "file" {
+		text, status := requestplugin.ClientV1DocumentText(c.Request.Context(), asset.Name, asset.MimeType, data)
+		response["text_status"] = status
+		if text != "" {
+			response["text_content"] = text
+		}
+	}
+	clientV1OK(c, response)
 }
 
 // ClientV1CloudAssetTicket handles POST /api/v1/cloud-assets/:id/ticket.

@@ -25,13 +25,6 @@ import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -41,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { TitledCard } from '@/components/ui/titled-card'
 import { isChineseLanguage } from '@/features/products/api'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { api } from '@/lib/api'
@@ -219,180 +213,184 @@ export function ProductQuotaTransferCard(props: {
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle className='flex items-center gap-2 text-base'>
-            <ArrowRightLeft className='size-4' aria-hidden='true' />
-            <span>{t('Transfer Quota to MouliMouli Products')}</span>
-          </CardTitle>
-          <CardDescription>
-            {t(
-              'One-way transfer from your main gateway wallet to bound product accounts. Credits recharged directly on other platforms remain managed by those platforms.'
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className='space-y-4'>
-          <div className='grid gap-4 sm:grid-cols-3'>
-            <div className='space-y-1.5'>
-              <Label>{t('Target product')}</Label>
-              <Select
-                value={activeTarget.id}
-                onValueChange={(value) => {
-                  if (value) setSelectedTargetId(value)
-                }}
+      <TitledCard
+        title={<h3>{t('Transfer Quota to MouliMouli Products')}</h3>}
+        icon={<ArrowRightLeft />}
+        iconTone='info'
+        iconClassName='rounded-xl'
+        className='rounded-3xl'
+        titleClassName='console-page-title text-lg sm:text-xl'
+        description={t(
+          'One-way transfer from your main gateway wallet to bound product accounts. Credits recharged directly on other platforms remain managed by those platforms.'
+        )}
+        descriptionClassName='mt-1 leading-5 text-pretty'
+        contentClassName='space-y-4 p-4 sm:p-6'
+        disableHoverEffect
+      >
+        <div className='grid items-end gap-4 @min-[40rem]/wallet:grid-cols-[1fr_1fr_auto]'>
+          <div className='min-w-0 space-y-2.5'>
+            <Label htmlFor='transfer-product'>{t('Target product')}</Label>
+            <Select
+              value={activeTarget.id}
+              onValueChange={(value) => {
+                if (value) setSelectedTargetId(value)
+              }}
+            >
+              <SelectTrigger
+                id='transfer-product'
+                aria-label={t('Target product')}
+                className='w-full rounded-xl data-[size=default]:h-11'
               >
-                <SelectTrigger className='w-full'>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {targets.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {isZh ? item.nameZh : item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className='space-y-1.5'>
-              <Label htmlFor='product-transfer-usd'>
-                {isCNY ? t('Amount (CNY)') : t('Amount (USD)')}
-              </Label>
-              <div className='relative'>
-                {isCNY && (
-                  <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm'>
-                    ¥
-                  </span>
-                )}
-                <Input
-                  id='product-transfer-usd'
-                  type='number'
-                  min={activeTarget.minUsd}
-                  max={activeTarget.maxUsd}
-                  step='0.5'
-                  className={isCNY ? 'pl-7' : undefined}
-                  value={usdInput}
-                  onChange={(e) => setUsdInput(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className='flex flex-col justify-end'>
-              <Button
-                type='button'
-                disabled={!validAmount || createMutation.isPending}
-                onClick={() => setConfirmOpen(true)}
-              >
-                {t('Transfer now')}
-              </Button>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {targets.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {isZh ? item.nameZh : item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className='min-w-0 space-y-2.5'>
+            <Label htmlFor='product-transfer-usd'>
+              {isCNY ? t('Amount (CNY)') : t('Amount (USD)')}
+            </Label>
+            <div className='relative'>
+              {isCNY && (
+                <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm'>
+                  ¥
+                </span>
+              )}
+              <Input
+                id='product-transfer-usd'
+                type='number'
+                min={activeTarget.minUsd}
+                max={activeTarget.maxUsd}
+                step='0.5'
+                className={
+                  isCNY
+                    ? 'h-11 rounded-xl pl-7 tabular-nums'
+                    : 'h-11 rounded-xl tabular-nums'
+                }
+                value={usdInput}
+                onChange={(e) => setUsdInput(e.target.value)}
+              />
             </div>
           </div>
+          <div className='flex flex-col justify-end'>
+            <Button
+              type='button'
+              className='h-auto min-h-11 rounded-xl px-5 py-2 whitespace-normal'
+              disabled={!validAmount || createMutation.isPending}
+              onClick={() => setConfirmOpen(true)}
+            >
+              {t('Transfer now')}
+            </Button>
+          </div>
+        </div>
 
-          <p className='text-muted-foreground text-xs'>
-            {isCNY
-              ? t(
-                  'Estimated credit: {{credits}} {{unit}} (rate: 1 CNY = {{rate}} {{unit}})',
-                  {
-                    credits: previewCredits,
-                    unit: unitLabel,
-                    rate: activeTarget.creditsPerUsd,
-                  }
-                )
-              : t(
-                  'Estimated credit: {{credits}} {{unit}} (rate: 1 USD = {{rate}} {{unit}})',
-                  {
-                    credits: previewCredits,
-                    unit: unitLabel,
-                    rate: activeTarget.creditsPerUsd,
-                  }
-                )}
-          </p>
+        <p className='bg-muted/40 text-muted-foreground rounded-xl px-4 py-3 text-sm leading-5 wrap-anywhere tabular-nums'>
+          {isCNY
+            ? t(
+                'Estimated credit: {{credits}} {{unit}} (rate: 1 CNY = {{rate}} {{unit}})',
+                {
+                  credits: previewCredits,
+                  unit: unitLabel,
+                  rate: activeTarget.creditsPerUsd,
+                }
+              )
+            : t(
+                'Estimated credit: {{credits}} {{unit}} (rate: 1 USD = {{rate}} {{unit}})',
+                {
+                  credits: previewCredits,
+                  unit: unitLabel,
+                  rate: activeTarget.creditsPerUsd,
+                }
+              )}
+        </p>
 
-          {history.length > 0 && (
-            <div className='border-border space-y-2 border-t pt-3'>
-              <div className='flex items-center justify-between gap-2'>
-                <p className='text-xs font-medium'>
-                  {t('Recent product transfers')}
-                </p>
-                {hasMoreHistory && (
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    className='h-7 px-2 text-xs'
-                    onClick={() => setHistoryExpanded((prev) => !prev)}
-                  >
-                    {historyExpanded ? (
-                      <>
-                        <ChevronUp
-                          className='mr-1 size-3.5'
-                          aria-hidden='true'
-                        />
-                        {t('Collapse')}
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown
-                          className='mr-1 size-3.5'
-                          aria-hidden='true'
-                        />
-                        {t('Show all ({{count}})', { count: history.length })}
-                      </>
-                    )}
-                  </Button>
-                )}
-              </div>
-              <div className='space-y-1.5'>
-                {visibleHistory.map((item) => (
-                  <div
-                    key={item.transfer_id}
-                    className='bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs'
-                  >
-                    <div className='min-w-0'>
-                      <span className='font-medium'>{item.target_product}</span>
-                      <span className='text-muted-foreground ml-2'>
-                        {item.quota_amount && item.quota_amount > 0
-                          ? formatBillingCurrencyFromUSD(
-                              item.quota_amount / quotaPerUnit,
-                              {
-                                digitsLarge: 2,
-                                digitsSmall: 2,
-                                abbreviate: false,
-                              }
-                            )
-                          : `$${item.usd_amount.toFixed(2)}`}{' '}
-                        → {item.target_credits} {unitLabel}
-                      </span>
-                    </div>
-                    <div className='flex items-center gap-2'>
-                      <Badge
-                        variant={
-                          item.status === 'completed' ? 'default' : 'outline'
-                        }
-                      >
-                        {item.status}
-                      </Badge>
-                      {item.status === 'pending' && (
-                        <Button
-                          type='button'
-                          size='sm'
-                          variant='ghost'
-                          disabled={retryMutation.isPending}
-                          onClick={() => retryMutation.mutate(item.transfer_id)}
-                        >
-                          <RefreshCw
-                            className='mr-1 size-3'
-                            aria-hidden='true'
-                          />
-                          {t('Retry')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+        {history.length > 0 && (
+          <div className='border-border space-y-3 border-t pt-4'>
+            <div className='flex items-center justify-between gap-2'>
+              <p className='text-sm font-semibold'>
+                {t('Recent product transfers')}
+              </p>
+              {hasMoreHistory && (
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='sm'
+                  aria-expanded={historyExpanded}
+                  className='h-9 rounded-xl px-3 text-xs'
+                  onClick={() => setHistoryExpanded((prev) => !prev)}
+                >
+                  {historyExpanded ? (
+                    <>
+                      <ChevronUp className='mr-1 size-3.5' aria-hidden='true' />
+                      {t('Collapse')}
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown
+                        className='mr-1 size-3.5'
+                        aria-hidden='true'
+                      />
+                      {t('Show all ({{count}})', { count: history.length })}
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
-          )}
-        </CardContent>
-      </Card>
+            <div className='min-w-0 space-y-2.5'>
+              {visibleHistory.map((item) => (
+                <div
+                  key={item.transfer_id}
+                  className='bg-muted/30 motion-safe:animate-in motion-safe:fade-in flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 text-sm wrap-anywhere tabular-nums'
+                >
+                  <div className='min-w-0'>
+                    <span className='font-medium'>{item.target_product}</span>
+                    <span className='text-muted-foreground ml-2'>
+                      {item.quota_amount && item.quota_amount > 0
+                        ? formatBillingCurrencyFromUSD(
+                            item.quota_amount / quotaPerUnit,
+                            {
+                              digitsLarge: 2,
+                              digitsSmall: 2,
+                              abbreviate: false,
+                            }
+                          )
+                        : `$${item.usd_amount.toFixed(2)}`}{' '}
+                      → {item.target_credits} {unitLabel}
+                    </span>
+                  </div>
+                  <div className='flex items-center gap-2'>
+                    <Badge
+                      variant={
+                        item.status === 'completed' ? 'default' : 'outline'
+                      }
+                    >
+                      {item.status}
+                    </Badge>
+                    {item.status === 'pending' && (
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        disabled={retryMutation.isPending}
+                        onClick={() => retryMutation.mutate(item.transfer_id)}
+                      >
+                        <RefreshCw className='mr-1 size-3' aria-hidden='true' />
+                        {t('Retry')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </TitledCard>
 
       <ConfirmDialog
         open={confirmOpen}

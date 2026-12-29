@@ -99,23 +99,19 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
 
   return (
     <TitledCard
-      title={t('Language Preferences')}
-      description={t('Set the language used across the interface')}
+      title={<h2>{t('Language Preferences')}</h2>}
       icon={<Languages className='h-4 w-4' />}
-      iconTone='chart-4'
+      className='rounded-3xl'
+      iconClassName='rounded-xl bg-violet-500/10 text-violet-700 dark:text-violet-300'
+      titleClassName='console-page-title text-lg sm:text-xl'
+      contentClassName='p-4 sm:p-6'
       disableHoverEffect
     >
-      <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4'>
-        <div className='space-y-1'>
-          <div className='text-sm font-medium'>{t('Interface Language')}</div>
-          <p className='text-muted-foreground line-clamp-2 text-xs sm:text-sm'>
-            {t(
-              'Language preferences sync across your signed-in devices and affect API error messages.'
-            )}
-          </p>
-        </div>
-        <div className='flex items-center gap-2 sm:min-w-48'>
+      <div className='space-y-3'>
+        <div className='text-sm font-semibold'>{t('Interface Language')}</div>
+        <div className='flex min-w-0 items-center gap-2' aria-busy={saving}>
           <Combobox
+            aria-label={t('Interface Language')}
             options={INTERFACE_LANGUAGE_OPTIONS.map((language) => ({
               value: language.code,
               label: language.label,
@@ -123,13 +119,21 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
             value={currentLanguage}
             onValueChange={handleLanguageChange}
             disabled={saving}
-            className='w-full sm:w-48'
+            className='h-11 min-w-0 flex-1 rounded-xl'
             placeholder={t('Select language')}
           />
           {saving && (
-            <Loader2 className='text-muted-foreground size-4 animate-spin' />
+            <Loader2
+              aria-hidden='true'
+              className='text-muted-foreground size-4 shrink-0 motion-safe:animate-spin'
+            />
           )}
         </div>
+        <p className='text-muted-foreground text-sm leading-relaxed text-pretty'>
+          {t(
+            'Language preferences sync across your signed-in devices and affect API error messages.'
+          )}
+        </p>
       </div>
     </TitledCard>
   )

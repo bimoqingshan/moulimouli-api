@@ -150,6 +150,11 @@ export interface ChannelPriceMaintenanceModelRow {
 }
 
 export interface ChannelPriceMaintenanceSyncSummary {
+  model_changes?: {
+    channel_id: number
+    added_models: string[]
+    removed_models: string[]
+  }[]
   updated_models: string[]
   skipped_locked: string[]
   skipped_no_cost: string[]

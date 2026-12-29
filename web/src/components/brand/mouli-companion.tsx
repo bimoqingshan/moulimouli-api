@@ -18,17 +18,27 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
 import {
+  ArrowUpRight,
   BookOpen,
   Cpu,
+  House,
   KeyRound,
   MessageSquareText,
   Tags,
   Wallet,
   X,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import { promptForSignIn } from '@/features/auth/lib/auth-modal-link'
 import { useStatus } from '@/hooks/use-status'
 import {
   getModuleAccessFromStatus,
@@ -39,34 +49,44 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { MouliOrb, type MouliOrbState } from './mouli-orb'
 
-export function MouliCompanion() {
+export function MouliCompanion({
+  inline = false,
+  children,
+}: {
+  inline?: boolean
+  children?: ReactNode
+}) {
   const { t } = useTranslation()
   const { status } = useStatus()
   const isAuthenticated = useAuthStore((s) => !!s.auth.user)
   const [open, setOpen] = useState(false)
   const [hovered, setHovered] = useState(false)
   const [celebrating, setCelebrating] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const celebrateTimerRef = useRef<number | null>(null)
-  const panelId = useId()
-
   const canPlayground = isSidebarModuleEnabled('chat', 'playground', status)
-  const canPricing = getModuleAccessFromStatus(status, 'pricing').enabled
+  const pricing = getModuleAccessFromStatus(status, 'pricing')
   const canKeys = isSidebarModuleEnabled('console', 'token', status)
   const canWallet = isSidebarModuleEnabled('personal', 'topup', status)
 
   const links = [
     {
+      to: '/',
+      label: t('Go to home'),
+      icon: House,
+      show: inline,
+    },
+    {
       to: '/playground',
       label: t('Playground'),
       icon: MessageSquareText,
       show: canPlayground,
+      requiresAuth: true,
     },
     {
       to: '/pricing',
       label: t('Model Square'),
       icon: Tags,
-      show: canPricing,
+      show: pricing.enabled,
+      requiresAuth: pricing.requireAuth,
     },
     {
       to: '/docs',
@@ -95,120 +115,83 @@ export function MouliCompanion() {
   ].filter((item) => item.show)
 
   useEffect(() => {
-    return () => {
-      if (celebrateTimerRef.current !== null) {
-        window.clearTimeout(celebrateTimerRef.current)
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
-        setOpen(false)
-      }
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [open])
-
-  const handleToggle = () => {
-    setOpen((prev) => {
-      const next = !prev
-      if (next) {
-        setCelebrating(true)
-        if (celebrateTimerRef.current !== null) {
-          window.clearTimeout(celebrateTimerRef.current)
-        }
-        celebrateTimerRef.current = window.setTimeout(() => {
-          setCelebrating(false)
-        }, 1200)
-      }
-      return next
-    })
-  }
+    if (!celebrating) return
+    const timer = window.setTimeout(() => setCelebrating(false), 1200)
+    return () => window.clearTimeout(timer)
+  }, [celebrating])
 
   let orbState: MouliOrbState = 'idle'
   if (celebrating) orbState = 'done'
   else if (hovered || open) orbState = 'work'
 
   return (
-    <div
-      ref={containerRef}
-      className='fixed right-5 bottom-5 z-40 flex flex-col items-end gap-3 print:hidden'
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        setCelebrating(next)
+      }}
     >
-      {open && (
-        <div
-          id={panelId}
-          role='dialog'
-          aria-label={t('Quick Toolbox')}
-          className='border-border/80 bg-popover/95 w-60 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl'
-        >
-          <div className='border-border/60 mb-1 flex items-center justify-between border-b px-2.5 pt-1 pb-2'>
-            <div className='flex items-center gap-2'>
-              <MouliOrb size={22} state={orbState} />
-              <span className='text-foreground text-xs font-semibold tracking-tight'>
-                {t('Quick Toolbox')}
-              </span>
-            </div>
-            <button
-              type='button'
-              aria-label={t('Close')}
-              onClick={() => setOpen(false)}
-              className='text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-6 items-center justify-center rounded-full transition-colors'
-            >
-              <X className='size-3.5' aria-hidden='true' />
-            </button>
-          </div>
-          <nav className='flex flex-col gap-0.5' aria-label={t('Quick Toolbox')}>
-            {links.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to as '/'}
-                onClick={() => setOpen(false)}
-                className='text-muted-foreground hover:bg-secondary hover:text-foreground flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors'
-              >
-                <item.icon className='size-4 shrink-0' aria-hidden='true' />
-                <span className='truncate'>{item.label}</span>
-              </Link>
-            ))}
-          </nav>
-        </div>
-      )}
-
-      <button
-        type='button'
+      <PopoverTrigger
         aria-label={t('Quick Toolbox')}
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        onClick={handleToggle}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
         className={cn(
-          'border-border/80 bg-card/85 focus-visible:ring-ring inline-flex size-13 items-center justify-center rounded-full border shadow-lg backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl focus-visible:ring-2 focus-visible:outline-none',
-          open && 'ring-2 ring-[var(--brand-accent)]/50'
+          'mouli-companion focus-visible:ring-ring inline-flex shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none aria-expanded:ring-2 aria-expanded:ring-[var(--brand-accent)]/50 motion-safe:transition-[box-shadow,translate] motion-safe:duration-200 motion-safe:hover:-translate-y-0.5 print:hidden',
+          inline
+            ? 'size-9'
+            : 'border-border/80 bg-card/90 fixed right-5 bottom-5 z-40 size-13 border shadow-lg backdrop-blur-xl hover:shadow-xl'
         )}
       >
-        <MouliOrb size={44} state={orbState} />
-      </button>
-    </div>
+        {children ?? <MouliOrb size={inline ? 36 : 44} state={orbState} />}
+      </PopoverTrigger>
+      <PopoverContent
+        side={inline ? 'bottom' : 'top'}
+        align={inline ? 'start' : 'end'}
+        sideOffset={12}
+        collisionPadding={12}
+        className='max-h-[var(--available-height)] w-64 max-w-[calc(100vw-1.5rem)] gap-1 overflow-y-auto overscroll-contain rounded-3xl p-2 shadow-xl motion-reduce:animate-none'
+      >
+        <div className='border-border/70 flex items-center justify-between gap-2 border-b px-2 pb-2'>
+          <PopoverTitle className='flex items-center gap-2 text-sm font-semibold'>
+            <MouliOrb size={26} state={orbState} />
+            {t('Quick Toolbox')}
+          </PopoverTitle>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            className='rounded-full'
+            aria-label={t('Close')}
+            onClick={() => setOpen(false)}
+          >
+            <X aria-hidden />
+          </Button>
+        </div>
+        <nav className='flex flex-col gap-0.5' aria-label={t('Quick Toolbox')}>
+          {links.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to as '/'}
+              preload={item.requiresAuth ? false : undefined}
+              onClick={(event) => {
+                if (item.requiresAuth) promptForSignIn(event)
+                setOpen(false)
+              }}
+              className='group/tool text-muted-foreground hover:bg-secondary hover:text-foreground flex min-h-11 items-center gap-3 rounded-2xl px-3 text-sm font-medium aria-[current=page]:bg-[var(--brand-accent-wash)] aria-[current=page]:text-[var(--brand-accent-ink)] motion-safe:transition-colors'
+            >
+              <item.icon className='size-4 shrink-0' aria-hidden />
+              <span className='min-w-0 flex-1 wrap-anywhere'>{item.label}</span>
+              <ArrowUpRight
+                className='size-4 opacity-0 group-hover/tool:opacity-100 group-focus-visible/tool:opacity-100 motion-safe:transition-opacity'
+                aria-hidden
+              />
+            </Link>
+          ))}
+        </nav>
+      </PopoverContent>
+    </Popover>
   )
 }

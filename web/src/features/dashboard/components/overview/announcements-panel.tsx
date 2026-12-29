@@ -20,8 +20,8 @@ import { ChevronRight, Megaphone } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import inboxArtwork from '@/assets/scenes/mailbox.webp'
 import { Button } from '@/components/ui/button'
-import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
 import { getPreviewText } from '@/features/dashboard/lib'
@@ -47,18 +47,14 @@ export function AnnouncementsPanel() {
 
   return (
     <PanelWrapper
-      title={
-        <span className='flex items-center gap-2'>
-          <IconBadge tone='warning' size='sm'>
-            <Megaphone />
-          </IconBadge>
-          {t('Announcements')}
-        </span>
-      }
+      title={t('Announcements')}
+      icon={Megaphone}
+      tone='warning'
       description={t('Latest platform updates and notices')}
       loading={loading}
       empty={!list.length}
       emptyMessage={t('No announcements at this time')}
+      emptyIllustration={inboxArtwork}
     >
       <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-80'>
         <ul className='divide-y'>
@@ -74,7 +70,7 @@ export function AnnouncementsPanel() {
                 >
                   <span
                     className={cn(
-                      'mt-1.5 size-2 shrink-0 self-start rounded-full',
+                      'ring-muted mt-1.5 size-2 shrink-0 self-start rounded-full ring-4',
                       getAnnouncementColorClass(item.type)
                     )}
                     aria-hidden='true'
@@ -95,7 +91,7 @@ export function AnnouncementsPanel() {
                   </span>
                   <ChevronRight
                     aria-hidden='true'
-                    className='text-muted-foreground group-hover:text-[var(--brand-accent-ink)] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5'
+                    className='text-muted-foreground group-hover:text-brand-accent-ink group-focus-visible:text-brand-accent-ink motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5'
                   />
                 </Button>
               </li>

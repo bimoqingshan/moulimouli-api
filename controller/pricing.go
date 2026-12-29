@@ -65,10 +65,32 @@ func pricingRatios(userGroup string, usableGroup map[string]string) map[string]f
 	return groupRatio
 }
 
+func modelSquareCounts(pricing []model.Pricing) (families, routes int) {
+	visible := make(map[string]bool, len(pricing))
+	for i := range pricing {
+		visible[pricing[i].ModelName] = true
+	}
+	for i := range pricing {
+		item := &pricing[i]
+		// The model square only folds an alias into a root the viewer can see.
+		if item.RouteRoot == "" || item.RouteRoot == item.ModelName || !visible[item.RouteRoot] {
+			families++
+		}
+		// GetPricing already deduplicates channels by model ID and group.
+		for _, group := range item.EnableGroup {
+			if group != "auto" {
+				routes++
+			}
+		}
+	}
+	return families, routes
+}
+
 func GetCatalogUpdates(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	groups := service.GetUserUsableGroups(userGroup)
 	current := filterPricingByUsableGroups(model.GetPricing(), groups)
+	online, routes := modelSquareCounts(current)
 	changes := make([]model.CatalogChange, 0)
 	for _, item := range model.CatalogChanges() {
 		change, visible := item.ForGroups(groups)
@@ -76,7 +98,12 @@ func GetCatalogUpdates(c *gin.Context) {
 			changes = append(changes, change)
 		}
 	}
-	common.ApiSuccess(c, gin.H{"online": len(current), "changes": changes, "group_ratio": pricingRatios(userGroup, groups)})
+	common.ApiSuccess(c, gin.H{
+		"online":      online,
+		"routes":      routes,
+		"changes":     changes,
+		"group_ratio": pricingRatios(userGroup, groups),
+	})
 }
 
 func GetPricing(c *gin.Context) {

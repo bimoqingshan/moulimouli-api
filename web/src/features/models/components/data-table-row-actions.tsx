@@ -63,10 +63,11 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
     : t('Show in model square')
 
   return (
-    <div className='-ml-1.5 flex min-w-0 items-center gap-1 [&>button]:min-w-0 [&>button]:shrink'>
+    <div className='-ms-1.5 flex min-w-0 items-center gap-1 [&>button]:min-w-0 [&>button]:shrink [&>button]:rounded-lg max-sm:[&>button]:h-10'>
       <Button
         variant='ghost'
         size='sm'
+        className='text-brand-accent-ink hover:bg-brand-accent-wash hover:text-brand-accent-ink dark:hover:bg-brand-accent-wash'
         onClick={handleEdit}
         title={model.id > 0 ? t('Edit') : t('Add metadata')}
       >

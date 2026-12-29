@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { MouliCompanion } from '@/components/brand'
+import { useIsMobile } from '@/hooks/use-mobile'
 
 import type { TopNavLink } from '../types'
 import { PublicHeader, type PublicHeaderProps } from './public-header'
@@ -36,6 +37,7 @@ type PublicLayoutProps = {
 }
 
 export function PublicLayout(props: PublicLayoutProps) {
+  const isMobile = useIsMobile()
   return (
     <div className='gateway-public bg-background text-foreground relative min-h-svh overflow-x-clip'>
       <PublicHeader
@@ -48,6 +50,7 @@ export function PublicLayout(props: PublicLayoutProps) {
         logo={props.logo}
         siteName={props.siteName}
         {...props.headerProps}
+        inlineToolbox={isMobile}
       />
 
       {props.showMainContainer !== false ? (
@@ -57,7 +60,7 @@ export function PublicLayout(props: PublicLayoutProps) {
       ) : (
         props.children
       )}
-      <MouliCompanion />
+      {!isMobile && <MouliCompanion />}
     </div>
   )
 }

@@ -135,14 +135,15 @@ export function LogStatCards(props: LogStatCardsProps) {
   })
 
   return (
-    <div className='@container min-w-0 overflow-hidden rounded-2xl border shadow-xs'>
-      <div className='bg-border grid grid-cols-2 gap-px @2xl:grid-cols-4 @6xl:grid-cols-7'>
+    <div className='@container min-w-0 overflow-hidden rounded-2xl border shadow-xs sm:rounded-3xl'>
+      <div className='bg-border grid grid-cols-2 gap-px @2xl:grid-cols-4 @min-[68rem]:grid-cols-7'>
         {items.map((it) => (
           <div
             key={it.key}
-            className='bg-card min-w-0 p-3 last:col-span-2 @xl:p-4 @6xl:last:col-span-1'
+            className='bg-card hover:bg-muted/95 min-w-0 p-3 last:col-span-2 motion-safe:transition-colors @xl:p-4 @min-[68rem]:last:col-span-1 @7xl:p-5'
           >
             <StatCard
+              compact
               title={it.title}
               value={it.value}
               fullValue={it.fullValue}

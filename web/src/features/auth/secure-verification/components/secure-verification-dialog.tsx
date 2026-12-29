@@ -103,7 +103,10 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
       }}
       title={
         <>
-          <ShieldCheck className='size-5' />
+          <ShieldCheck
+            aria-hidden
+            className='size-10 shrink-0 rounded-xl bg-[var(--brand-accent-wash)] p-2 text-[var(--brand-accent-ink)]'
+          />
           {state.request.title ??
             (login ? t('Complete sign-in') : t('Security verification'))}
         </>
@@ -114,9 +117,9 @@ export function SecureVerificationDialog(props: SecureVerificationDialogProps) {
           ? t('Verify your identity to finish signing in.')
           : t('Confirm your identity before accessing this sensitive action.'))
       }
-      contentClassName='sm:max-w-md'
+      contentClassName='gateway-public rounded-3xl sm:max-w-md'
       contentHeight='auto'
-      titleClassName='flex items-center gap-2'
+      titleClassName='display-heading flex items-center gap-3 pr-6 text-xl'
       footer={
         <>
           <Button type='button' variant='outline' onClick={props.onCancel}>

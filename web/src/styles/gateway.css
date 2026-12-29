@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 @layer components {
   :where(body:not([data-theme-preset]), body[data-theme-preset='default'])
     .gateway-public {
-    --background: #fafaf8;
     --foreground: #181817;
     --muted-foreground: #61615e;
     --border: rgb(28 26 20 / 12%);

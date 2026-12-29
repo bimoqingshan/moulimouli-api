@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { CircleHelp, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -28,6 +29,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { IconBadge } from '@/components/ui/icon-badge'
+import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 
 type ConfirmDialogProps = {
@@ -42,6 +45,9 @@ type ConfirmDialogProps = {
   handleConfirm: () => void
   isLoading?: boolean
   className?: string
+  headerClassName?: string
+  footerClassName?: string
+  confirmClassName?: string
   children?: React.ReactNode
   finalFocus?: React.ComponentProps<typeof AlertDialogContent>['finalFocus']
 }
@@ -53,6 +59,9 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     desc,
     children,
     className,
+    headerClassName,
+    footerClassName,
+    confirmClassName,
     confirmText,
     cancelBtnText,
     destructive,
@@ -62,25 +71,42 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     finalFocus,
     ...actions
   } = props
+  const StatusIcon = destructive ? TriangleAlert : CircleHelp
   return (
     <AlertDialog {...actions}>
       <AlertDialogContent className={cn(className)} finalFocus={finalFocus}>
-        <AlertDialogHeader className='text-start'>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogHeader className={cn('text-start', headerClassName)}>
+          <AlertDialogTitle className='flex max-w-full items-center gap-2.5 text-start'>
+            <IconBadge
+              tone={destructive ? 'destructive' : 'neutral'}
+              size='title'
+              className={
+                destructive
+                  ? undefined
+                  : 'bg-brand-accent-wash text-brand-accent-ink'
+              }
+            >
+              <StatusIcon />
+            </IconBadge>
+            <span className='min-w-0 wrap-anywhere'>{title}</span>
+          </AlertDialogTitle>
           <AlertDialogDescription render={<div />}>
             {desc}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {children}
-        <AlertDialogFooter>
+        <AlertDialogFooter className={footerClassName}>
           <AlertDialogCancel disabled={isLoading}>
             {cancelBtnText ?? t('Cancel')}
           </AlertDialogCancel>
           <Button
+            className={confirmClassName}
             variant={destructive ? 'destructive' : 'default'}
             onClick={handleConfirm}
             disabled={disabled || isLoading}
+            aria-busy={isLoading}
           >
+            {isLoading && <Spinner aria-hidden />}
             {confirmText ?? t('Continue')}
           </Button>
         </AlertDialogFooter>

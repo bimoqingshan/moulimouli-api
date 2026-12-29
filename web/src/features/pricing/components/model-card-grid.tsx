@@ -110,23 +110,23 @@ export const ModelCardGrid = memo(function ModelCardGrid(
       </div>
 
       {totalPages > 1 && (
-        <div className='text-muted-foreground flex flex-col items-center justify-between gap-3 border-t px-4 py-3 text-sm sm:flex-row'>
-          <p className='text-muted-foreground'>
+        <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm tabular-nums'>
+          <p aria-live='polite' className='text-muted-foreground'>
             {t('Page {{current}} of {{total}}', {
               current: currentPage,
               total: totalPages,
             })}
           </p>
-          <div className='flex items-center gap-2'>
+          <div className='ms-auto flex max-w-full flex-wrap items-center justify-end gap-2'>
             <Button
               type='button'
               variant='outline'
               size='sm'
               onClick={() => setPage((current) => Math.max(1, current - 1))}
               disabled={currentPage <= 1}
-              className='gap-1.5'
+              className='h-10 max-w-full gap-1.5 rounded-xl px-3 whitespace-normal sm:h-9'
             >
-              <ChevronLeft className='size-4' />
+              <ChevronLeft aria-hidden='true' className='size-4' />
               {t('Previous page')}
             </Button>
             <Button
@@ -137,10 +137,10 @@ export const ModelCardGrid = memo(function ModelCardGrid(
                 setPage((current) => Math.min(totalPages, current + 1))
               }
               disabled={currentPage >= totalPages}
-              className='gap-1.5'
+              className='h-10 max-w-full gap-1.5 rounded-xl px-3 whitespace-normal sm:h-9'
             >
               {t('Next page')}
-              <ChevronRight className='size-4' />
+              <ChevronRight aria-hidden='true' className='size-4' />
             </Button>
           </div>
         </div>

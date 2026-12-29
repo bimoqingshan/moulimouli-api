@@ -49,11 +49,12 @@ const originalGet = apiClient.get
 const originalPost = apiClient.post
 let renderedDrawer: RenderedDrawer | null = null
 
-function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
+function installApiFixtures(
+  createdPayloads: Array<Record<string, unknown>>,
+  auto = true
+) {
   apiClient.get = async (url) => {
     switch (url) {
-      case '/api/status':
-        return { data: { data: { default_use_auto_group: true } } }
       case '/api/user/models':
         return { data: { success: true, data: [] } }
       case '/api/user/self/groups':
@@ -61,17 +62,12 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
           data: {
             success: true,
             data: {
-              auto: { desc: 'Automatic routing', ratio: 'auto' },
+              ...(auto
+                ? { auto: { desc: 'Automatic routing', ratio: 'auto' } }
+                : {}),
               default: { desc: 'Standard access', ratio: 1 },
               vip: { desc: 'Priority access', ratio: 2 },
             },
-          },
-        }
-      case '/api/token/auto-groups':
-        return {
-          data: {
-            success: true,
-            data: { groups: ['vip', 'default'], max_count: 3 },
           },
         }
       default:
@@ -86,41 +82,10 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
   }
 }
 
-async function renderCreateDrawer(): Promise<void> {
+async function renderCreateDrawer(expectReady = true): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  const freshAt = Date.now() + 60_000
-  queryClient.setQueryData(
-    ['status'],
-    { default_use_auto_group: true },
-    { updatedAt: freshAt }
-  )
-  queryClient.setQueryData(
-    ['user-models'],
-    { success: true, data: [] },
-    { updatedAt: freshAt }
-  )
-  queryClient.setQueryData(
-    ['user-groups'],
-    {
-      success: true,
-      data: {
-        auto: { desc: 'Automatic routing', ratio: 'auto' },
-        default: { desc: 'Standard access', ratio: 1 },
-        vip: { desc: 'Priority access', ratio: 2 },
-      },
-    },
-    { updatedAt: freshAt }
-  )
-  queryClient.setQueryData(
-    ['token-auto-groups'],
-    {
-      success: true,
-      data: { groups: ['vip', 'default'], max_count: 3 },
-    },
-    { updatedAt: freshAt }
-  )
   renderedDrawer = { queryClient }
 
   render(
@@ -132,6 +97,7 @@ async function renderCreateDrawer(): Promise<void> {
       </I18nextProvider>
     </QueryClientProvider>
   )
+  if (!expectReady) return
   await waitFor(
     () => {
       const saveButton = findButton('Save changes', false)
@@ -153,49 +119,12 @@ function findButton(text: string, required = true): HTMLButtonElement | null {
   return button ?? null
 }
 
-function getControlByLabel(labelText: 'Name' | 'Quantity'): HTMLInputElement
-function getControlByLabel(labelText: 'Group'): HTMLButtonElement
-function getControlByLabel(labelText: 'Auto group order'): HTMLElement
-function getControlByLabel(labelText: string): HTMLElement {
-  const label = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
-    (candidate) => candidate.textContent?.trim() === labelText
-  )
-  if (!label) {
-    throw new Error(`Expected label "${labelText}"`)
-  }
-
-  const control =
-    label.control ??
-    label
-      .closest('[data-slot="form-item"]')
-      ?.querySelector<HTMLElement>(
-        '[data-slot="form-control"], input, textarea, button[role="combobox"], [role="group"]'
-      )
-  if (!control) {
-    throw new Error(`Expected control for label "${labelText}"`)
-  }
-  return control
-}
-
-function changeInput(input: HTMLInputElement, value: string): void {
-  fireEvent.input(input, { target: { value } })
-}
-
-function selectComboboxOption(
-  trigger: HTMLButtonElement,
-  optionDescription: string
-): void {
-  fireEvent.click(trigger)
-  const option = [
-    ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
-  ].find((candidate) => candidate.textContent?.includes(optionDescription))
-  if (!option) {
-    throw new Error(`Expected option containing "${optionDescription}"`)
-  }
-  fireEvent.click(option)
+function changeInput(label: string, value: string): void {
+  fireEvent.input(screen.getByLabelText(label), { target: { value } })
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   apiClient.get = originalGet
   apiClient.post = originalPost
   localStorage.clear()
@@ -205,108 +134,142 @@ afterEach(() => {
   }
 })
 
-describe('API keys mutate drawer Auto group integration', () => {
-  test('creates an Auto key across all authorized groups by default', async () => {
-    const createdPayloads: Array<Record<string, unknown>> = []
-    installApiFixtures(createdPayloads)
+describe('API key routing', () => {
+  test('creates every key with balanced routing without exposing group or retry controls', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
     await renderCreateDrawer()
-    expect(
-      screen
-        .getByRole('switch', { name: 'All authorized groups' })
-        .getAttribute('aria-checked')
-    ).toBe('true')
-    fireEvent.change(getControlByLabel('Name'), {
-      target: { value: 'universal' },
-    })
+    expect(screen.getByText(/Smart Routing · Use one key/)).toBeVisible()
+    expect(screen.queryByText('Group')).not.toBeInTheDocument()
+    expect(screen.queryByText('All authorized groups')).not.toBeInTheDocument()
+    expect(screen.queryByText('Auto group order')).not.toBeInTheDocument()
+    expect(screen.queryByText('Cross-group retry')).not.toBeInTheDocument()
+    changeInput('Name', 'batch')
+    changeInput('Quantity', '2')
     fireEvent.click(findButton('Save changes', true))
-    await waitFor(() => expect(createdPayloads).toHaveLength(1))
-    expect(createdPayloads[0]).toMatchObject({
-      group: 'auto',
-      routing: { strategy: 'all' },
-      auto_groups: [],
-      cross_group_retry: true,
-    })
-  })
-
-  test('inherits the root Auto order and sends an empty override for every batch-created key', async () => {
-    const createdPayloads: Array<Record<string, unknown>> = []
-    installApiFixtures(createdPayloads)
-    await renderCreateDrawer()
-    fireEvent.click(
-      screen.getByRole('switch', { name: 'All authorized groups' })
-    )
-
-    const groupTrigger = getControlByLabel('Group')
-    expect(groupTrigger.textContent?.includes('Smart Routing')).toBe(true)
-    expect(
-      document.body.textContent?.includes(
-        'Using the complete global Auto order (2 groups)'
-      )
-    ).toBe(true)
-    expect(
-      [
-        ...document.querySelectorAll('[data-slot="global-auto-order-name"]'),
-      ].map((item) => item.textContent)
-    ).toEqual(['vip', 'Default group'])
-    expect(findButton('Restore global Auto', true).disabled).toBe(true)
-
-    changeInput(getControlByLabel('Name'), 'batch')
-    changeInput(getControlByLabel('Quantity'), '2')
-    fireEvent.click(findButton('Save changes', true))
-    await waitFor(() => expect(createdPayloads).toHaveLength(2))
-
-    expect(createdPayloads.length).toBe(2)
-    expect(createdPayloads[0]?.name).toBe('batch')
-    for (const payload of createdPayloads) {
+    await waitFor(() => expect(payloads).toHaveLength(2))
+    expect(payloads[0]?.name).toBe('batch')
+    for (const payload of payloads) {
       expect(payload.group).toBe('auto')
-      expect(payload.auto_groups).toEqual([])
+      expect(payload.routing).toEqual({ strategy: 'balanced' })
+      expect(payload).not.toHaveProperty('auto_groups')
       expect(payload.cross_group_retry).toBe(true)
     }
   })
 
-  test('preserves an unsaved custom order and mode after Auto to ordinary to Auto changes', async () => {
-    const createdPayloads: Array<Record<string, unknown>> = []
-    installApiFixtures(createdPayloads)
+  test('inherits the user group when smart routing is unavailable', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads, false)
     await renderCreateDrawer()
-    fireEvent.click(
-      screen.getByRole('switch', { name: 'All authorized groups' })
-    )
-
-    const autoOrderControl = getControlByLabel('Auto group order')
-    const addGroupTrigger = autoOrderControl.querySelector<HTMLButtonElement>(
-      'button[role="combobox"]'
-    )
-    if (!addGroupTrigger) {
-      throw new Error('Expected Auto group order combobox')
-    }
-    selectComboboxOption(addGroupTrigger, 'Priority access')
-
-    expect(
-      document.querySelector('button[aria-label="Remove vip"]')
-    ).toBeTruthy()
-    expect(document.body.textContent?.includes('1 / 3 groups selected')).toBe(
-      true
-    )
-    expect(findButton('Restore global Auto', true).disabled).toBe(false)
-
-    const groupTrigger = getControlByLabel('Group')
-    selectComboboxOption(groupTrigger, 'Standard access')
-    expect(document.querySelector('button[aria-label="Remove vip"]')).toBe(null)
-    selectComboboxOption(groupTrigger, 'Automatic routing')
-
-    expect(
-      document.querySelector('button[aria-label="Remove vip"]')
-    ).toBeTruthy()
-    expect(document.body.textContent?.includes('1 / 3 groups selected')).toBe(
-      true
-    )
-    expect(findButton('Restore global Auto', true).disabled).toBe(false)
-
-    changeInput(getControlByLabel('Name'), 'custom')
+    expect(screen.queryByText(/Smart Routing/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Group')).not.toBeInTheDocument()
+    changeInput('Name', 'restricted')
     fireEvent.click(findButton('Save changes', true))
-    await waitFor(() => expect(createdPayloads).toHaveLength(1))
-    expect(createdPayloads[0]?.auto_groups).toEqual(['vip'])
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({ group: '', cross_group_retry: false })
+    expect(payloads[0]).not.toHaveProperty('routing')
   })
+
+  test('blocks creation when routing permissions could not be loaded', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    const getFixture = apiClient.get
+    apiClient.get = async (url) =>
+      url === '/api/user/self/groups'
+        ? { data: { success: false, message: 'Unavailable' } }
+        : getFixture(url)
+    await renderCreateDrawer(false)
+    await waitFor(() =>
+      expect(renderedDrawer?.queryClient.isFetching()).toBe(0)
+    )
+    const save = findButton('Save changes', true)
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
+    expect(payloads).toEqual([])
+  })
+
+  test.each([
+    { group: 'auto', auto_groups: ['original'], cross_group_retry: false },
+    { group: 'custom', auto_groups: [], cross_group_retry: false },
+    {
+      group: 'auto',
+      auto_groups: [],
+      cross_group_retry: true,
+      routing: {
+        strategy: 'speed' as const,
+        models: { 'some-model': ['original'] },
+      },
+    },
+  ])(
+    'preserves hidden routing fields while editing $group keys with retry=$cross_group_retry',
+    async (settings) => {
+      const key: ApiKey = {
+        id: 5,
+        name: 'before',
+        key: '',
+        status: 1,
+        remain_quota: 0,
+        used_quota: 0,
+        unlimited_quota: true,
+        expired_time: -1,
+        created_time: 1,
+        accessed_time: 0,
+        model_limits_enabled: true,
+        model_limits: 'some-model',
+        allow_ips: '192.0.2.1',
+        allow_user_quota_query: false,
+        ...settings,
+      }
+      installApiFixtures([])
+      const getFixture = apiClient.get
+      apiClient.get = async (url) =>
+        url === '/api/token/5'
+          ? { data: { success: true, data: key } }
+          : getFixture(url)
+      const put = vi
+        .spyOn(api, 'put')
+        .mockResolvedValue({ data: { success: true } })
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      renderedDrawer = { queryClient }
+      render(
+        <QueryClientProvider client={queryClient}>
+          <I18nextProvider i18n={i18n}>
+            <ApiKeysProvider>
+              <ApiKeysMutateDrawer
+                open
+                currentRow={{ ...key, group: 'stale' }}
+                onOpenChange={() => undefined}
+              />
+            </ApiKeysProvider>
+          </I18nextProvider>
+        </QueryClientProvider>
+      )
+      await waitFor(() =>
+        expect(findButton('Save changes', true)).toBeEnabled()
+      )
+      expect(screen.queryByText('Group')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Smart Routing/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Cross-group retry')).not.toBeInTheDocument()
+      changeInput('Name', 'after')
+      fireEvent.click(findButton('Save changes', true))
+      await waitFor(() => expect(put).toHaveBeenCalledOnce())
+      const payload = put.mock.calls[0][1]
+      expect(payload).toMatchObject({
+        id: key.id,
+        name: 'after',
+        group: key.group,
+        cross_group_retry: key.cross_group_retry,
+        model_limits_enabled: true,
+        model_limits: 'some-model',
+        allow_ips: '192.0.2.1',
+        allow_user_quota_query: false,
+      })
+      expect(payload).not.toHaveProperty('auto_groups')
+      expect(payload).not.toHaveProperty('routing')
+    }
+  )
 })
 
 describe('API key expiry across editing sessions', () => {
@@ -417,7 +380,7 @@ describe('API key expiry across editing sessions', () => {
       const payloads: Array<Record<string, unknown>> = []
       installApiFixtures(payloads)
       await renderCreateDrawer()
-      changeInput(getControlByLabel('Name'), 'no-expiry')
+      changeInput('Name', 'no-expiry')
       fireEvent.click(screen.getByRole('button', { name: '1 Month' }))
       expect(screen.getByLabelText('Time')).toBeEnabled()
       fireEvent.click(screen.getByRole('button', { name: action }))
@@ -446,7 +409,7 @@ describe('API keys mutate drawer user quota query switch', () => {
     fireEvent.click(quotaQuerySwitch)
     expect(quotaQuerySwitch).not.toBeChecked()
 
-    changeInput(getControlByLabel('Name'), 'no-user-quota')
+    changeInput('Name', 'no-user-quota')
     fireEvent.click(findButton('Save changes', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.allow_user_quota_query).toBe(false)

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUpRight, ScrollText, Zap } from 'lucide-react'
+import { ArrowUpRight, ScrollText, TriangleAlert, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BundledLanguage } from 'shiki/bundle/web'
@@ -27,6 +27,7 @@ import {
 } from '@/components/ai-elements/code-block'
 import { CopyButton } from '@/components/copy-button'
 import { DocumentationLink } from '@/components/documentation-link'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { buttonVariants } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useStatus } from '@/hooks/use-status'
@@ -433,13 +434,16 @@ export function ModelDetailsApi(props: {
       { method: 'GET', path: `${media.base}/{id}/content` },
     ]
     return (
-      <section className='bg-card flex flex-col items-start gap-4 rounded-xl border p-4'>
+      <section className='bg-card flex min-w-0 flex-col items-start gap-4 rounded-2xl border p-4 shadow-xs'>
         <p className='text-muted-foreground text-sm'>
           {t('Create a task, poll its status, then download the result.')}
         </p>
         <ul className='w-full divide-y'>
           {routes.map(({ method, path }) => (
-            <li className='flex w-full items-center gap-2 py-1.5' key={path}>
+            <li
+              className='flex w-full min-w-0 items-center gap-3 py-2'
+              key={path}
+            >
               <span
                 className={cn(
                   'w-10 shrink-0 font-mono text-xs font-semibold',
@@ -455,6 +459,7 @@ export function ModelDetailsApi(props: {
               </code>
               <CopyButton
                 value={baseUrl + path}
+                className='text-muted-foreground hover:text-brand-accent-ink size-10 rounded-xl sm:size-9'
                 aria-label={`${t('Copy')} ${path}`}
               />
             </li>
@@ -467,13 +472,19 @@ export function ModelDetailsApi(props: {
   if (!activeEndpoint) return docs
 
   const apiKeyEnv = 'NEW_API_KEY'
-  const code = buildSample(lang, {
-    baseUrl,
-    apiKeyEnv,
-    modelName: props.model.model_name,
-    endpointType: activeEndpoint.type,
-    endpointPath: activeEndpoint.path,
-  })
+  const mediaPath = Object.values(mediaReferences).some(
+    ({ base }) =>
+      activeEndpoint.path === base || activeEndpoint.path.startsWith(`${base}/`)
+  )
+  const code = mediaPath
+    ? null
+    : buildSample(lang, {
+        baseUrl,
+        apiKeyEnv,
+        modelName: props.model.model_name,
+        endpointType: activeEndpoint.type,
+        endpointPath: activeEndpoint.path,
+      })
 
   return (
     <section className='flex min-w-0 flex-col gap-3'>
@@ -496,13 +507,13 @@ export function ModelDetailsApi(props: {
           >
             <TabsList
               aria-label={t('Endpoints')}
-              className='bg-muted/40 h-8 p-0.5'
+              className='bg-muted/50 gap-1 p-1 group-data-horizontal/tabs:h-auto'
             >
               {endpoints.map((ep) => (
                 <TabsTrigger
                   key={ep.type}
                   value={ep.type}
-                  className='h-7 px-2.5 text-xs'
+                  className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-10 rounded-lg px-3 text-[13px] sm:h-9'
                 >
                   {ep.type}
                 </TabsTrigger>
@@ -510,37 +521,58 @@ export function ModelDetailsApi(props: {
             </TabsList>
           </Tabs>
         )}
-        <Tabs
-          value={lang}
-          onValueChange={(v) => setLang(v as Lang)}
-          className='ml-auto max-w-full overflow-x-auto'
-        >
-          <TabsList
-            aria-label={t('Select Language')}
-            className='bg-muted/40 h-8 p-0.5'
+        {code && (
+          <Tabs
+            value={lang}
+            onValueChange={(v) => setLang(v as Lang)}
+            className='ms-auto max-w-full overflow-x-auto'
           >
-            {(Object.keys(LANG_LABELS) as Lang[]).map((l) => (
-              <TabsTrigger key={l} value={l} className='h-7 px-2.5 text-xs'>
-                {LANG_LABELS[l]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+            <TabsList
+              aria-label={t('Select Language')}
+              className='bg-muted/50 gap-1 p-1 group-data-horizontal/tabs:h-auto'
+            >
+              {(Object.keys(LANG_LABELS) as Lang[]).map((l) => (
+                <TabsTrigger
+                  key={l}
+                  value={l}
+                  className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-10 rounded-lg px-3 text-[13px] sm:h-9'
+                >
+                  {LANG_LABELS[l]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
       </div>
-      <CodeBlock
-        key={code}
-        showToolbar
-        title={activeEndpoint.path}
-        code={code}
-        language={LANG_HIGHLIGHT[lang]}
-      >
-        <CodeBlockCopyButton />
-      </CodeBlock>
-      <p className='text-muted-foreground text-xs'>
-        {t('Set {{variable}} to your gateway API key.', {
-          variable: apiKeyEnv,
-        })}
-      </p>
+      {code ? (
+        <>
+          <CodeBlock
+            key={code}
+            className='my-0 rounded-2xl'
+            showToolbar
+            title={activeEndpoint.path}
+            code={code}
+            language={LANG_HIGHLIGHT[lang]}
+          >
+            <CodeBlockCopyButton />
+          </CodeBlock>
+          <p className='text-muted-foreground text-xs'>
+            {t('Set {{variable}} to your gateway API key.', {
+              variable: apiKeyEnv,
+            })}
+          </p>
+        </>
+      ) : (
+        <Alert>
+          <TriangleAlert aria-hidden />
+          <AlertDescription>
+            {t(
+              'The configured path {{path}} is for media tasks. A text example cannot be generated for this protocol.',
+              { path: activeEndpoint.path }
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
     </section>
   )
 }

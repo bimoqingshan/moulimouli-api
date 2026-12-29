@@ -573,19 +573,47 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   generic: '{{method}} {{route}}',
 }
 
-/**
- * Render a log's `other.content_parts`, which the backend stores as English
- * source keys plus params so the text follows the viewer's language. Returns
- * null for logs written before structured content, letting callers fall back
- * to the raw `content` field.
- */
+// Mixed billing messages also carry prices, action IDs and usage. Keep those
+// facts in personal logs without interpolating the route's multiplier.
+const PERSONAL_BILLING_FIELDS = {
+  model_price: 'Model Price',
+  action: 'Action',
+  id: 'ID',
+  tokens: 'Tokens',
+  model_ratio: 'Model ratio',
+  completion_ratio: 'Completion ratio',
+  audio_ratio: 'Audio ratio',
+  audio_completion_ratio: 'Audio completion ratio',
+  other_multiplier: 'Multiplier',
+}
+
 export function renderLogContent(
   other: LogOtherData | null | undefined,
-  t: (key: string, opts?: Record<string, unknown>) => string
-): string | null {
+  t: (key: string, opts?: Record<string, unknown>) => string,
+  isAdmin: boolean,
+  content = ''
+): string {
   const parts = other?.content_parts
-  if (!Array.isArray(parts) || parts.length === 0) return null
-  return parts.map((part) => t(part.key, part.params)).join(', ')
+  if (!Array.isArray(parts) || parts.length === 0) {
+    if (isAdmin) return content
+    // Before content_parts, the gateway stored the expanded message only.
+    return content
+      .replaceAll(/(?:^|, )group ratio [\d.]+(?=,|$)/gi, '')
+      .replaceAll(
+        /(?:^|, )User group will be (?:upgraded|reverted) to [^,]+/g,
+        ''
+      )
+  }
+  return parts
+    .flatMap(({ key, params }) => {
+      if (isAdmin) return t(key, params)
+      if (key.includes('{{group}}')) return []
+      if (!key.includes('{{group_ratio}}')) return t(key, params)
+      return Object.entries(PERSONAL_BILLING_FIELDS)
+        .filter(([field]) => params?.[field] != null)
+        .map(([field, label]) => `${t(label)} ${params?.[field]}`)
+    })
+    .join(', ')
 }
 
 /**

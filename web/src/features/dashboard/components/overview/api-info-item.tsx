@@ -45,16 +45,16 @@ export function ApiInfoItemComponent(props: ApiInfoItemProps) {
   const status = props.status
 
   return (
-    <div className='hover:bg-muted/30 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3.5 transition-colors sm:px-5'>
+    <div className='hover:bg-muted/30 focus-within:bg-muted/30 flex flex-wrap items-center justify-between gap-3 px-4 py-4 motion-safe:transition-colors sm:px-5'>
       <div className='flex min-w-0 flex-[1_1_15rem] items-center gap-2 sm:gap-3'>
         <span
           className={cn(
-            'inline-block size-2 shrink-0 rounded-full',
+            'ring-muted inline-block size-2 shrink-0 rounded-full ring-4',
             getBgColorClass(item.color)
           )}
         />
 
-        <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+        <div className='flex min-w-0 flex-1 flex-col gap-1'>
           <div className='flex flex-wrap items-baseline gap-x-2 gap-y-0.5 wrap-anywhere'>
             <span className='font-mono text-sm font-semibold'>
               {item.route}
@@ -95,7 +95,7 @@ export function ApiInfoItemComponent(props: ApiInfoItemProps) {
           )}
         </div>
 
-        <div className='flex items-center gap-0.5'>
+        <div className='bg-muted/60 text-muted-foreground [&_button:hover]:bg-card [&_a:hover]:bg-card flex items-center gap-0.5 rounded-xl p-0.5'>
           <Button
             variant='ghost'
             size='icon-lg'

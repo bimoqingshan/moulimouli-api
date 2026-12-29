@@ -28,6 +28,7 @@ import {
 } from '@/components/data-table'
 import type { RouteMetricsState } from '@/features/performance-metrics/lib/route-metrics'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
+import { cn } from '@/lib/utils'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
 import type { PricingModel, TokenUnit } from '../types'
@@ -41,7 +42,6 @@ export interface PricingTableProps {
   tokenUnit?: TokenUnit
   showRechargePrice?: boolean
   selectedGroup?: string
-  showRouting?: boolean
   perfByModel?: ReadonlyMap<string, PerfModelSummary>
   metricState?: RouteMetricsState
   onModelClick?: (modelName: string) => void
@@ -72,7 +72,6 @@ export function PricingTable(props: PricingTableProps) {
     showRechargePrice,
     selectedGroup,
     onModelClick,
-    showRouting: props.showRouting,
     perfByModel: props.perfByModel,
     metricState: props.metricState,
   })
@@ -97,23 +96,29 @@ export function PricingTable(props: PricingTableProps) {
   )
 
   return (
-    <div className='space-y-4'>
+    <div className='min-w-0 space-y-4'>
       <DataTableView
         table={table}
         isLoading={isLoading}
         emptyTitle={t('No Models Found')}
         emptyDescription={t('No models match your current filters.')}
         skeletonKeyPrefix='pricing-skeleton'
+        tableHeaderClassName='bg-muted/50'
         applyHeaderSize
         getColumnClassName={(_columnId, kind) =>
-          kind === 'header' ? 'text-muted-foreground font-medium' : undefined
+          kind === 'header'
+            ? 'text-muted-foreground h-12 font-semibold'
+            : undefined
         }
         renderRow={(row: Row<PricingModel>) => (
           <DataTableRow
             key={row.id}
             row={row}
             cellRenderColumns={columns}
-            className='hover:bg-muted/30 cursor-pointer transition-colors'
+            className={cn(
+              'focus-within:bg-brand-accent-wash/50 motion-safe:transition-colors motion-reduce:transition-none',
+              onModelClick && 'cursor-pointer hover:bg-brand-accent-wash/40'
+            )}
             onClick={() => handleRowClick(row.original)}
           />
         )}

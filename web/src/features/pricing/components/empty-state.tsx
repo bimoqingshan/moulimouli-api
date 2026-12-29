@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Search } from 'lucide-react'
+import { RotateCcw, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState as EmptyResults } from '@/components/empty-state'
@@ -34,7 +34,7 @@ export function EmptyState(props: EmptyStateProps) {
 
   return (
     <EmptyResults
-      icon={Search}
+      icon={hasSearch ? Search : undefined}
       title={t('No models found')}
       description={
         hasSearch
@@ -47,14 +47,15 @@ export function EmptyState(props: EmptyStateProps) {
           : t('No models match your current filters.')
       }
       bordered
-      className='min-h-56 wrap-anywhere'
+      className='min-h-60 rounded-2xl px-5 py-8 text-pretty wrap-anywhere sm:min-h-72 sm:rounded-3xl'
       action={
         (props.hasActiveFilters || hasSearch) && (
           <Button
             variant='outline'
-            className='h-10 px-4'
+            className='h-auto min-h-10 max-w-full rounded-xl px-4 py-2 whitespace-normal'
             onClick={props.onClearFilters}
           >
+            <RotateCcw aria-hidden className='size-4' />
             {t('Clear all filters')}
           </Button>
         )

@@ -46,6 +46,7 @@ const plan = {
   total_amount: 4500000,
   quota_reset_period: 'never',
   allow_balance_pay: true,
+  upgrade_group: 'Route-C',
 }
 
 function renderPlans(
@@ -86,10 +87,12 @@ describe('SubscriptionPlansPage', () => {
 
     expect(screen.getByRole('heading', { name: 'Subscriptions' })).toBeVisible()
     expect(await screen.findByText('MouliMouli Starter')).toBeVisible()
+    expect(screen.queryByText(/Route-C/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Subscribe Now' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('MouliMouli Starter')).toBeVisible()
+    expect(within(dialog).queryByText(/Route-C/)).not.toBeInTheDocument()
   })
 
   it('shows complete plan names and the correct checkout when comparing plans', async () => {

@@ -28,6 +28,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import { useAuthModalStore } from '@/stores/auth-modal-store'
+
 import { ForbiddenError } from '../forbidden'
 import { MaintenanceError } from '../maintenance-error'
 import { NotFoundError } from '../not-found-error'
@@ -37,6 +39,7 @@ beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn())
 })
 afterEach(() => {
+  useAuthModalStore.getState().closeAuthModal()
   vi.unstubAllGlobals()
 })
 
@@ -96,7 +99,13 @@ test('401 provides a keyboard-accessible sign-in route without an error-page red
   expect(signIn).toHaveAttribute('href', '/sign-in')
   signIn.focus()
   await user.keyboard('{Enter}')
-  expect(await screen.findByText('Account login')).toBeVisible()
+  expect(useAuthModalStore.getState()).toMatchObject({
+    open: true,
+    mode: 'sign-in',
+    redirectTo: undefined,
+  })
+  expect(screen.getByRole('region', { name: 'Sign in required' })).toBeVisible()
+  expect(screen.queryByText('Account login')).toBeNull()
 })
 
 test.each(['403', '404', '503'])(

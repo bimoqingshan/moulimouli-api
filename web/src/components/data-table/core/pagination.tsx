@@ -79,21 +79,24 @@ export function DataTablePagination<TData>({
           <Button
             variant='outline'
             size='icon'
-            className='size-11'
+            className='hover:border-brand-accent/40 hover:text-brand-accent-ink size-11 rounded-xl'
             aria-label={t('Go to previous page')}
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
           >
             <ChevronLeftIcon />
           </Button>
-          <span className='tabular-nums' aria-live='polite'>
+          <span
+            className='text-foreground font-medium tabular-nums'
+            aria-live='polite'
+          >
             {formatNumber(currentPage, locale)} /{' '}
             {formatNumber(Math.max(1, totalPages), locale)}
           </span>
           <Button
             variant='outline'
             size='icon'
-            className='size-11'
+            className='hover:border-brand-accent/40 hover:text-brand-accent-ink size-11 rounded-xl'
             aria-label={t('Go to next page')}
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
@@ -109,14 +112,14 @@ export function DataTablePagination<TData>({
     <nav aria-label={t('Page')} className='@container/pagination min-w-0'>
       <div className='flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1.5 @xl/pagination:gap-x-4'>
         <div className='me-auto flex flex-wrap items-baseline gap-1.5 text-xs font-medium tabular-nums sm:text-sm'>
-          <span className='text-muted-foreground/80'>{t('Total:')}</span>
+          <span className='text-muted-foreground'>{t('Total:')}</span>
           <span className='text-foreground tabular-nums'>
             {formatNumber(totalRows, locale)}
           </span>
         </div>
 
         <div className='flex shrink-0 items-center gap-1.5 @lg/pagination:gap-2'>
-          <p className='text-muted-foreground/80 hidden text-sm font-medium whitespace-nowrap @2xl/pagination:block'>
+          <p className='text-muted-foreground hidden text-sm font-medium whitespace-nowrap @2xl/pagination:block'>
             {t('Rows per page')}
           </p>
           <Select
@@ -128,7 +131,7 @@ export function DataTablePagination<TData>({
           >
             <SelectTrigger
               aria-label={t('Rows per page')}
-              className='text-foreground h-8 w-[68px] rounded-lg font-medium tabular-nums sm:w-[74px]'
+              className='text-foreground bg-card w-[70px] rounded-xl font-medium tabular-nums data-[size=default]:h-11 sm:w-[74px] @lg/pagination:data-[size=default]:h-9'
             >
               <SelectValue placeholder={pageSize} />
             </SelectTrigger>
@@ -147,7 +150,7 @@ export function DataTablePagination<TData>({
         <div className='flex min-w-0 shrink-0 items-center gap-1 @lg/pagination:gap-1.5 @xl/pagination:gap-2'>
           <Button
             variant='outline'
-            className='text-muted-foreground hover:text-foreground disabled:text-muted-foreground/50 size-8 rounded-lg p-0 @max-lg/pagination:hidden'
+            className='text-muted-foreground hover:border-brand-accent/40 hover:text-brand-accent-ink size-11 rounded-xl p-0 @max-lg/pagination:hidden @lg/pagination:size-9'
             onClick={() => table.setPageIndex(0)}
             disabled={!table.getCanPreviousPage()}
           >
@@ -156,7 +159,7 @@ export function DataTablePagination<TData>({
           </Button>
           <Button
             variant='outline'
-            className='text-muted-foreground hover:text-foreground disabled:text-muted-foreground/50 size-8 rounded-lg p-0'
+            className='text-muted-foreground hover:border-brand-accent/40 hover:text-brand-accent-ink size-11 rounded-xl p-0 @lg/pagination:size-9'
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
           >
@@ -166,7 +169,7 @@ export function DataTablePagination<TData>({
 
           <span
             aria-live='polite'
-            className='px-1.5 text-sm tabular-nums @lg/pagination:hidden'
+            className='px-1.5 text-sm font-medium tabular-nums @lg/pagination:hidden'
           >
             {formatNumber(currentPage, locale)} /{' '}
             {formatNumber(Math.max(1, totalPages), locale)}
@@ -183,10 +186,10 @@ export function DataTablePagination<TData>({
                   aria-label={t('Go to page {{page}}', { page: pageNumber })}
                   variant={currentPage === pageNumber ? 'default' : 'outline'}
                   className={cn(
-                    'h-8 min-w-8 rounded-lg px-2.5 tabular-nums',
+                    'h-9 min-w-9 rounded-xl px-2.5 tabular-nums',
                     currentPage === pageNumber
-                      ? 'font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
+                      ? 'gateway-action font-semibold'
+                      : 'text-muted-foreground hover:border-brand-accent/40 hover:text-brand-accent-ink'
                   )}
                   onClick={() => table.setPageIndex((pageNumber as number) - 1)}
                 >
@@ -198,7 +201,7 @@ export function DataTablePagination<TData>({
 
           <Button
             variant='outline'
-            className='text-muted-foreground hover:text-foreground disabled:text-muted-foreground/50 size-8 rounded-lg p-0'
+            className='text-muted-foreground hover:border-brand-accent/40 hover:text-brand-accent-ink size-11 rounded-xl p-0 @lg/pagination:size-9'
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
           >
@@ -207,7 +210,7 @@ export function DataTablePagination<TData>({
           </Button>
           <Button
             variant='outline'
-            className='text-muted-foreground hover:text-foreground disabled:text-muted-foreground/50 size-8 rounded-lg p-0 @max-lg/pagination:hidden'
+            className='text-muted-foreground hover:border-brand-accent/40 hover:text-brand-accent-ink size-11 rounded-xl p-0 @max-lg/pagination:hidden @lg/pagination:size-9'
             onClick={() => table.setPageIndex(table.getPageCount() - 1)}
             disabled={!table.getCanNextPage()}
           >

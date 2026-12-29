@@ -20,7 +20,6 @@ import { Route } from 'lucide-react'
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useApiInfo } from '@/features/dashboard/hooks/use-status-data'
 import {
@@ -49,36 +48,26 @@ export function ApiInfoPanel() {
 
   return (
     <PanelWrapper
-      title={
-        <span className='flex items-center gap-2'>
-          <IconBadge tone='info' size='sm'>
-            <Route />
-          </IconBadge>
-          {t('API Info')}
-        </span>
-      }
+      title={t('API Info')}
+      icon={Route}
+      tone='info'
       description={t('Configured routes and latency checks')}
       loading={loading}
       empty={!list.length}
       emptyMessage={t('No API routes configured')}
     >
       <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-80'>
-        <div>
-          {list.map((item: ApiInfoItem, idx: number) => (
-            <div
-              key={item.url}
-              className={
-                idx < list.length - 1 ? 'border-border/60 border-b' : ''
-              }
-            >
+        <ul className='divide-border/60 divide-y'>
+          {list.map((item: ApiInfoItem) => (
+            <li key={item.url}>
               <ApiInfoItemComponent
                 item={item}
                 status={pingStatus[item.url] || getDefaultPingStatus()}
                 onTest={handleTest}
               />
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       </ScrollArea>
     </PanelWrapper>
   )

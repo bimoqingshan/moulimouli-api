@@ -56,16 +56,16 @@ export function SystemTasksPanel() {
   const hasActiveTasks = activeTasks.length > 0
 
   return (
-    <section className='bg-card overflow-hidden rounded-lg border shadow-xs'>
-      <div className='flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5'>
+    <section className='bg-card @container/system-panel overflow-hidden rounded-2xl border shadow-xs'>
+      <div className='flex flex-col gap-3 border-b px-4 py-4 sm:px-5 @3xl/system-panel:flex-row @3xl/system-panel:items-center @3xl/system-panel:justify-between'>
         <div className='min-w-0'>
           <div className='flex items-center gap-2'>
-            <span className='bg-muted text-muted-foreground inline-flex size-7 items-center justify-center rounded-md'>
-              <ListChecks className='size-4' aria-hidden='true' />
+            <span className='bg-brand-accent-wash text-brand-accent-ink inline-flex size-10 shrink-0 items-center justify-center rounded-xl'>
+              <ListChecks className='size-5' aria-hidden='true' />
             </span>
             <div className='min-w-0'>
-              <h3 className='text-sm font-semibold'>{t('System Tasks')}</h3>
-              <p className='text-muted-foreground mt-0.5 text-xs'>
+              <h3 className='text-base font-semibold'>{t('System Tasks')}</h3>
+              <p className='text-muted-foreground mt-0.5 text-xs leading-relaxed'>
                 {t(
                   'Recent maintenance tasks running across instances and their execution status.'
                 )}
@@ -73,7 +73,7 @@ export function SystemTasksPanel() {
             </div>
           </div>
         </div>
-        <div className='flex shrink-0 items-center gap-3'>
+        <div className='flex max-w-full flex-row-reverse items-center justify-end gap-3 @3xl/system-panel:flex-row'>
           <span
             className='text-muted-foreground inline-flex items-center gap-1.5 text-xs'
             aria-live='polite'
@@ -98,10 +98,12 @@ export function SystemTasksPanel() {
             onClick={() => void tasksQuery.refetch()}
             disabled={tasksQuery.isFetching}
             aria-label={t('Refresh')}
+            aria-busy={refreshing}
+            className='hover:border-brand-accent/40 hover:text-brand-accent-ink h-10 rounded-xl px-3 sm:h-9'
           >
             <RefreshCw
               data-icon='inline-start'
-              className={cn('size-3.5', refreshing && 'animate-spin')}
+              className={cn('size-4', refreshing && 'motion-safe:animate-spin')}
               aria-hidden='true'
             />
             {refreshing ? t('Refreshing...') : t('Refresh')}
@@ -138,7 +140,7 @@ export function SystemTasksPanel() {
               <div className='mb-2 flex items-center justify-between gap-3'>
                 <div>
                   <h4 className='text-sm font-medium'>{t('Active Tasks')}</h4>
-                  <p className='text-muted-foreground mt-0.5 text-xs'>
+                  <p className='text-muted-foreground mt-0.5 text-xs leading-relaxed'>
                     {t('Tasks currently pending or running.')}
                   </p>
                 </div>
@@ -147,7 +149,7 @@ export function SystemTasksPanel() {
               {activeTasks.length > 0 ? (
                 <SystemTasksTable tasks={activeTasks} />
               ) : (
-                <div className='text-muted-foreground rounded-md border border-dashed px-4 py-6 text-center text-sm'>
+                <div className='text-muted-foreground bg-muted/30 rounded-xl border border-dashed px-4 py-6 text-center text-sm'>
                   {t('No active system tasks.')}
                 </div>
               )}

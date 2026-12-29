@@ -36,18 +36,13 @@ export const MESSAGE_STATUS = {
 export const API_ENDPOINTS = {
   CHAT_COMPLETIONS: '/pg/chat/completions',
   USER_MODELS: '/api/user/models',
-  USER_GROUPS: '/api/user/self/groups',
 } as const
 
-// Default group — prefers 'auto' (Smart Routing) when available;
-// falls back to 'default' when the backend does not expose 'auto'.
 export const DEFAULT_GROUP = 'auto' as const
 
 // Default configuration
 export const DEFAULT_CONFIG: PlaygroundConfig = {
   model: 'gpt-4o',
-  group: DEFAULT_GROUP,
-  routingStrategy: '',
   temperature: 0.7,
   top_p: 1,
   max_tokens: 4096,

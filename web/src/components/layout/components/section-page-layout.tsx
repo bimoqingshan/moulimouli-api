@@ -81,7 +81,7 @@ export function SectionPageLayout(props: SectionPageLayoutProps) {
   return (
     <PageFooterProvider container={footerContainer}>
       <Main>
-        <div className='shrink-0 px-4 pt-5 pb-3 sm:px-7 sm:pt-6 sm:pb-4'>
+        <div className='shrink-0 px-4 pt-5 pb-3 sm:px-7 sm:pt-7 sm:pb-4'>
           {breadcrumb != null && (
             <div className='mb-2 sm:mb-3'>{breadcrumb}</div>
           )}
@@ -93,12 +93,17 @@ export function SectionPageLayout(props: SectionPageLayoutProps) {
                   : 'min-w-[min(100%,8rem)] flex-1'
               }
             >
-              <h2 className='console-page-title display-heading text-2xl leading-tight font-semibold tracking-tight wrap-anywhere sm:text-[1.75rem]'>
-                {title}
-              </h2>
+              {title != null && (
+                <h1 className='console-page-title text-2xl leading-tight wrap-anywhere sm:text-3xl'>
+                  {title}
+                  {typeof title === 'string' && (
+                    <span className='gateway-stop' aria-hidden='true' />
+                  )}
+                </h1>
+              )}
             </div>
             {actions != null && (
-              <div className='flex max-w-full flex-wrap items-center justify-start gap-2 sm:justify-end sm:gap-x-3'>
+              <div className='flex max-w-full min-w-0 flex-wrap items-center justify-start gap-2 sm:justify-end sm:gap-x-2.5 max-sm:[&_[data-slot=button]]:min-h-9'>
                 {actions}
               </div>
             )}
@@ -116,8 +121,9 @@ export function SectionPageLayout(props: SectionPageLayoutProps) {
         </div>
 
         <div
+          data-slot='page-footer'
           ref={setFooterContainer}
-          className='bg-background shrink-0 border-t px-4 pt-2.5 pb-[max(.625rem,env(safe-area-inset-bottom))] empty:hidden sm:px-7 sm:py-3'
+          className='bg-card border-border/75 shrink-0 border-t px-4 pt-2.5 pb-[max(.625rem,env(safe-area-inset-bottom))] empty:hidden sm:px-7 sm:py-3'
         />
       </Main>
     </PageFooterProvider>

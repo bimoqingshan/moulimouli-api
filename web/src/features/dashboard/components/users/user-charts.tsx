@@ -166,22 +166,22 @@ export function UserCharts(props: UserChartsProps) {
   )
 
   return (
-    <div className='space-y-3'>
-      <div className='flex min-w-0 flex-wrap items-center gap-2.5'>
+    <div className='min-w-0 space-y-4'>
+      <div className='bg-card flex min-w-0 flex-wrap items-center gap-3 rounded-2xl border p-3 shadow-xs sm:rounded-3xl sm:p-4'>
         <Tabs
           value={String(selectedRange)}
           onValueChange={(value) => handleRangeChange(Number(value))}
-          className='max-w-full min-w-0'
+          className='w-full max-w-full min-w-0 @xl:w-auto'
         >
           <TabsList
             aria-label={t('Time range')}
-            className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+            className='w-full max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto @xl:w-fit'
           >
             {TIME_RANGE_PRESETS.map((preset) => (
               <TabsTrigger
                 key={preset.days}
                 value={String(preset.days)}
-                className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
+                className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 min-w-0 flex-auto rounded-lg px-2.5 text-xs wrap-anywhere whitespace-normal'
               >
                 {t(preset.label)}
               </TabsTrigger>
@@ -194,17 +194,17 @@ export function UserCharts(props: UserChartsProps) {
           onValueChange={(value) =>
             handleGranularityChange(value as TimeGranularity)
           }
-          className='max-w-full min-w-0'
+          className='w-full max-w-full min-w-0 @xl:w-auto'
         >
           <TabsList
             aria-label={t('Time Granularity')}
-            className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+            className='w-full max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto @xl:w-fit'
           >
             {TIME_GRANULARITY_OPTIONS.map((opt) => (
               <TabsTrigger
                 key={opt.value}
                 value={opt.value}
-                className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
+                className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 min-w-0 flex-auto rounded-lg px-2.5 text-xs wrap-anywhere whitespace-normal'
               >
                 {t(opt.label)}
               </TabsTrigger>
@@ -215,11 +215,11 @@ export function UserCharts(props: UserChartsProps) {
         <Tabs
           value={String(topUserLimit)}
           onValueChange={(value) => handleTopUserLimitChange(Number(value))}
-          className='max-w-full min-w-0'
+          className='w-full max-w-full min-w-0 @xl:w-auto'
         >
           <TabsList
             aria-label={t('Top Users')}
-            className='max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto'
+            className='w-full max-w-full flex-wrap rounded-xl group-data-horizontal/tabs:h-auto @xl:w-fit'
           >
             <span className='text-muted-foreground px-2 text-xs font-medium whitespace-nowrap'>
               {t('Top Users')}
@@ -228,7 +228,7 @@ export function UserCharts(props: UserChartsProps) {
               <TabsTrigger
                 key={limit}
                 value={String(limit)}
-                className='h-auto min-h-9 flex-auto rounded-lg px-2.5 text-xs whitespace-normal'
+                className='data-active:text-brand-accent-ink dark:data-active:text-brand-accent-ink h-auto min-h-9 min-w-0 flex-auto rounded-lg px-2.5 text-xs wrap-anywhere whitespace-normal'
               >
                 {t('Top {{count}}', { count: limit })}
               </TabsTrigger>
@@ -266,18 +266,21 @@ export function UserCharts(props: UserChartsProps) {
             return (
               <div
                 key={chart.value}
-                className='bg-card min-w-0 overflow-hidden rounded-2xl border shadow-xs'
+                className='bg-card min-w-0 overflow-hidden rounded-2xl border shadow-xs sm:rounded-3xl'
               >
-                <div className='flex w-full items-center gap-2 border-b p-4 sm:px-5'>
-                  <IconBadge tone='info' size='sm'>
+                <div className='border-border/65 flex w-full items-center gap-3 border-b p-4 sm:px-5'>
+                  <IconBadge tone='info' size='title' className='rounded-xl'>
                     <Users />
                   </IconBadge>
-                  <h3 className='text-base font-semibold tracking-tight'>
+                  <h2 className='text-base font-semibold tracking-tight wrap-anywhere'>
                     {t(chart.labelKey)}
-                  </h3>
+                  </h2>
                 </div>
 
-                <div className='h-[300px] p-1.5 sm:h-96 sm:p-2'>
+                <div
+                  aria-busy={isLoading || !themeReady}
+                  className='h-[300px] min-w-0 p-1.5 sm:h-96 sm:p-2'
+                >
                   {isLoading || !themeReady ? (
                     <Skeleton className='h-full w-full' />
                   ) : (

@@ -63,13 +63,13 @@ export function ProfileDropdown() {
           render={
             <Button
               variant='ghost'
-              className='relative size-9 p-0'
+              className='group/profile relative size-9 rounded-full p-0'
               aria-label={t('Profile')}
               title={displayName}
             />
           }
         >
-          <Avatar className='size-7'>
+          <Avatar className='ring-border/80 ring-offset-card group-hover/profile:ring-brand-accent/55 size-[1.875rem] ring-1 ring-offset-2 motion-safe:transition-shadow'>
             <AvatarFallback
               className={`${avatarFallbackClassName} text-[11px]`}
               style={avatarFallbackStyle}
@@ -78,9 +78,13 @@ export function ProfileDropdown() {
             </AvatarFallback>
           </Avatar>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align='end' sideOffset={8} className='w-56'>
-          <div className='flex items-center gap-2 px-1.5 py-1.5'>
-            <Avatar className='size-8'>
+        <DropdownMenuContent
+          align='end'
+          sideOffset={8}
+          className='w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl p-2 [&_[role=menuitem]]:min-h-10 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-3'
+        >
+          <div className='bg-muted/65 flex items-center gap-3 rounded-xl p-3'>
+            <Avatar className='size-10'>
               <AvatarFallback
                 className={`${avatarFallbackClassName} text-xs`}
                 style={avatarFallbackStyle}
@@ -92,19 +96,7 @@ export function ProfileDropdown() {
               <p className='text-foreground truncate text-sm font-medium'>
                 {displayName}
               </p>
-              <div className='flex items-center gap-1.5'>
-                <span className='text-muted-foreground text-xs'>
-                  {roleLabel}
-                </span>
-                {user?.group && (
-                  <>
-                    <span className='text-muted-foreground text-xs'>·</span>
-                    <span className='text-muted-foreground truncate text-xs'>
-                      {String(user.group)}
-                    </span>
-                  </>
-                )}
-              </div>
+              <span className='text-muted-foreground text-xs'>{roleLabel}</span>
             </div>
           </div>
 

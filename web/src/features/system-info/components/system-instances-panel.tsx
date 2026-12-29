@@ -334,9 +334,9 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
   const { t, i18n } = useTranslation()
 
   return (
-    <div className='overflow-x-auto rounded-md border'>
-      <Table className='min-w-[1340px]'>
-        <TableHeader>
+    <div className='@container/instances overflow-hidden rounded-xl border'>
+      <Table className='@max-7xl/instances:block'>
+        <TableHeader className='@max-7xl/instances:sr-only'>
           <TableRow className='bg-muted/40 hover:bg-muted/40'>
             <TableHead className='h-9 min-w-[240px] px-4 text-xs'>
               {t('Instances')}
@@ -372,7 +372,7 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className='@max-7xl/instances:[&_td]:before:text-muted-foreground @max-7xl/instances:block @max-7xl/instances:[&_td]:min-w-0 @max-7xl/instances:[&_td]:p-0 @max-7xl/instances:[&_td]:wrap-anywhere @max-7xl/instances:[&_td]:whitespace-normal @max-7xl/instances:[&_td]:before:mb-1 @max-7xl/instances:[&_td]:before:block @max-7xl/instances:[&_td]:before:text-xs @max-7xl/instances:[&_td]:before:content-[attr(data-label)] @max-7xl/instances:[&>tr]:h-auto'>
           {props.instances.map((instance) => {
             const shouldConfigure =
               instance.info?.node?.should_configure_manually === true
@@ -382,8 +382,14 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
               props.isDeletingInstance &&
               props.deletingNodeName === instance.node_name
             return (
-              <TableRow key={instance.node_name} className='hover:bg-muted/30'>
-                <TableCell className='px-4 py-2.5 align-middle'>
+              <TableRow
+                key={instance.node_name}
+                className='@max-7xl/instances:grid @max-7xl/instances:grid-cols-2 @max-7xl/instances:gap-4 @max-7xl/instances:p-4 @lg/instances:grid-cols-3 @4xl/instances:grid-cols-6'
+              >
+                <TableCell
+                  data-label={t('Instances')}
+                  className='px-4 py-2.5 align-middle @max-4xl/instances:col-span-full'
+                >
                   <div className='flex min-w-0 items-center gap-2'>
                     <span
                       className={cn(
@@ -394,7 +400,10 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                     />
                     <div className='min-w-0'>
                       <div className='flex min-w-0 items-center gap-1.5'>
-                        <span className='truncate text-sm font-medium'>
+                        <span
+                          className='text-sm font-medium wrap-anywhere @7xl/instances:truncate'
+                          title={getNodeName(instance)}
+                        >
                           {getNodeName(instance)}
                         </span>
                         {shouldConfigure && (
@@ -413,7 +422,10 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                                 />
                               </Badge>
                             </PopoverTrigger>
-                            <PopoverContent align='start' className='w-80'>
+                            <PopoverContent
+                              align='start'
+                              className='w-80 max-w-[calc(100vw-2rem)]'
+                            >
                               <PopoverHeader>
                                 <PopoverTitle>
                                   {t('Configure NODE_NAME')}
@@ -443,13 +455,19 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                           </Popover>
                         )}
                       </div>
-                      <div className='text-muted-foreground truncate font-mono text-[11px]'>
+                      <div
+                        className='text-muted-foreground font-mono text-[11px] wrap-anywhere @7xl/instances:truncate'
+                        title={instance.info?.host?.hostname}
+                      >
                         {instance.info?.host?.hostname || '-'}
                       </div>
                     </div>
                   </div>
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('Status')}
+                  className='py-2.5 align-middle'
+                >
                   <Badge
                     variant='secondary'
                     className={cn(
@@ -467,7 +485,10 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                     {t(instance.status)}
                   </Badge>
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('Role')}
+                  className='py-2.5 align-middle'
+                >
                   <TooltipProvider delay={100}>
                     <Tooltip>
                       <TooltipTrigger
@@ -482,16 +503,28 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                     </Tooltip>
                   </TooltipProvider>
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('Sync status')}
+                  className='py-2.5 align-middle'
+                >
                   <SyncCell instance={instance} sync={props.sync} />
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('CPU')}
+                  className='py-2.5 align-middle'
+                >
                   <ResourceCell value={resources?.cpu?.usage_percent} />
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('Memory')}
+                  className='py-2.5 align-middle'
+                >
                   <ResourceCell value={resources?.memory?.usage_percent} />
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('Storage')}
+                  className='py-2.5 align-middle'
+                >
                   <ResourceCell
                     value={storage?.used_percent}
                     tooltip={
@@ -522,20 +555,30 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                     }
                   />
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('Version')}
+                  className='py-2.5 align-middle'
+                >
                   <div className='truncate font-mono text-xs'>
                     {instance.info?.runtime?.version || '-'}
                   </div>
                 </TableCell>
-                <TableCell className='py-2.5 align-middle'>
+                <TableCell
+                  data-label={t('Runtime')}
+                  className='py-2.5 align-middle'
+                >
                   <div className='truncate font-mono text-xs'>
                     {runtimeLabel(instance)}
                   </div>
                 </TableCell>
-                <TableCell className='text-muted-foreground py-2.5 align-middle text-xs whitespace-nowrap'>
+                <TableCell
+                  data-label={t('Started')}
+                  className='text-muted-foreground py-2.5 align-middle text-xs whitespace-nowrap'
+                >
                   {formatTimestampToDate(instance.started_at)}
                 </TableCell>
                 <TableCell
+                  data-label={t('Last Seen')}
                   className='text-muted-foreground py-2.5 align-middle text-xs whitespace-nowrap'
                   title={formatTimestampToDate(instance.last_seen_at)}
                 >
@@ -545,7 +588,10 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                     toIntlLocale(i18n.language)
                   )}
                 </TableCell>
-                <TableCell className='py-2.5 pr-4 text-right align-middle'>
+                <TableCell
+                  data-label={t('Actions')}
+                  className='py-2.5 pr-4 align-middle @7xl/instances:text-right'
+                >
                   {instance.status === 'stale' ? (
                     <TooltipProvider delay={100}>
                       <Tooltip>
@@ -554,7 +600,8 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                             <Button
                               type='button'
                               variant='destructive'
-                              size='icon-xs'
+                              size='icon'
+                              className='rounded-lg max-sm:size-10'
                               onClick={() =>
                                 props.onDeleteStaleInstance(instance)
                               }
@@ -566,11 +613,11 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                             >
                               {isDeletingThisInstance ? (
                                 <Loader2
-                                  className='size-3 animate-spin'
+                                  className='size-4 motion-safe:animate-spin'
                                   aria-hidden='true'
                                 />
                               ) : (
-                                <Trash2 className='size-3' aria-hidden='true' />
+                                <Trash2 className='size-4' aria-hidden='true' />
                               )}
                             </Button>
                           }
@@ -705,9 +752,9 @@ export function SystemInstancesPanel() {
   } else if (instances.length === 0) {
     instancesContent = (
       <div className='px-4 py-10 text-center sm:px-5'>
-        <div className='bg-muted mx-auto mb-3 flex size-10 items-center justify-center rounded-lg'>
+        <div className='bg-brand-accent-wash mx-auto mb-3 flex size-11 items-center justify-center rounded-xl'>
           <ServerCog
-            className='text-muted-foreground size-5'
+            className='text-brand-accent-ink size-5'
             aria-hidden='true'
           />
         </div>
@@ -734,16 +781,16 @@ export function SystemInstancesPanel() {
 
   return (
     <>
-      <section className='bg-card overflow-hidden rounded-lg border shadow-xs'>
-        <div className='flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5'>
+      <section className='bg-card @container/system-panel overflow-hidden rounded-2xl border shadow-xs'>
+        <div className='flex flex-col gap-3 border-b px-4 py-4 sm:px-5 @3xl/system-panel:flex-row @3xl/system-panel:items-center @3xl/system-panel:justify-between'>
           <div className='min-w-0'>
             <div className='flex items-center gap-2'>
-              <span className='bg-muted text-muted-foreground inline-flex size-7 items-center justify-center rounded-md'>
-                <ServerCog className='size-4' aria-hidden='true' />
+              <span className='bg-brand-accent-wash text-brand-accent-ink inline-flex size-10 shrink-0 items-center justify-center rounded-xl'>
+                <ServerCog className='size-5' aria-hidden='true' />
               </span>
               <div className='min-w-0'>
-                <h3 className='text-sm font-semibold'>{t('Instances')}</h3>
-                <p className='text-muted-foreground mt-0.5 text-xs'>
+                <h3 className='text-base font-semibold'>{t('Instances')}</h3>
+                <p className='text-muted-foreground mt-0.5 text-xs leading-relaxed'>
                   {t(
                     'Nodes reporting from this deployment and their latest heartbeat.'
                   )}
@@ -751,7 +798,7 @@ export function SystemInstancesPanel() {
               </div>
             </div>
           </div>
-          <div className='flex shrink-0 flex-wrap items-center gap-2 sm:justify-end'>
+          <div className='flex max-w-full flex-wrap items-center justify-between gap-2 @3xl/system-panel:justify-end'>
             <span className='text-muted-foreground text-xs' aria-live='polite'>
               {t('Auto-refreshing every {{seconds}}s', {
                 seconds: INSTANCE_POLL_INTERVAL_MS / 1000,
@@ -762,6 +809,7 @@ export function SystemInstancesPanel() {
                 type='button'
                 variant='destructive'
                 size='sm'
+                className='h-10 rounded-xl px-3 sm:h-9'
                 onClick={() => setDeleteAllConfirmOpen(true)}
                 disabled={
                   isMutatingInstance || deleteStaleInstancesMutation.isPending
@@ -770,7 +818,7 @@ export function SystemInstancesPanel() {
                 {deleteStaleInstancesMutation.isPending ? (
                   <Loader2
                     data-icon='inline-start'
-                    className='size-3.5 animate-spin'
+                    className='size-3.5 motion-safe:animate-spin'
                     aria-hidden='true'
                   />
                 ) : (
@@ -793,10 +841,15 @@ export function SystemInstancesPanel() {
               }}
               disabled={instancesQuery.isFetching}
               aria-label={t('Refresh')}
+              aria-busy={refreshing}
+              className='hover:border-brand-accent/40 hover:text-brand-accent-ink h-10 rounded-xl px-3 sm:h-9'
             >
               <RefreshCw
                 data-icon='inline-start'
-                className={cn('size-3.5', refreshing && 'animate-spin')}
+                className={cn(
+                  'size-4',
+                  refreshing && 'motion-safe:animate-spin'
+                )}
                 aria-hidden='true'
               />
               {refreshing ? t('Refreshing...') : t('Refresh')}

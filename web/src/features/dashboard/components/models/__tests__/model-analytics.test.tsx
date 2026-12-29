@@ -23,13 +23,18 @@ import { AreaChart } from 'lucide-react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CONSUMPTION_DISTRIBUTION_CHART_OPTIONS } from '@/features/dashboard/constants'
+import {
+  CONSUMPTION_DISTRIBUTION_CHART_OPTIONS,
+  DEFAULT_DASHBOARD_CHART_PREFERENCES,
+} from '@/features/dashboard/constants'
+import { buildDefaultDashboardFilters } from '@/features/dashboard/lib'
 import type { ConsumptionDistributionChartType } from '@/features/dashboard/types'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { AnalyticsChartPanel } from '../analytics-chart-panel'
 import { LogStatCards } from '../log-stat-cards'
+import { ModelsFilter } from '../models-filter-dialog'
 
 let client: QueryClient
 beforeEach(() => {
@@ -62,6 +67,37 @@ function TestChart(props: { loading: boolean; empty: boolean }) {
 }
 
 describe('model analytics', () => {
+  it('labels both date controls and applies a selected quick range only on confirmation', async () => {
+    const user = userEvent.setup()
+    const apply = vi.fn()
+    const preferences = DEFAULT_DASHBOARD_CHART_PREFERENCES
+    render(
+      <ModelsFilter
+        preferences={preferences}
+        currentFilters={buildDefaultDashboardFilters(preferences)}
+        onFilterChange={apply}
+        onReset={vi.fn()}
+      />
+    )
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    const quick = within(dialog.getByRole('group', { name: 'Quick Range' }))
+    const week = quick.getByRole('button', { name: '7 Days' })
+    await user.click(week)
+    expect(week).toHaveAttribute('aria-pressed', 'true')
+    for (const name of ['Start Time', 'End Time']) {
+      expect(
+        within(dialog.getByRole('group', { name })).getByLabelText('Time')
+      ).toBeEnabled()
+    }
+    expect(dialog.getByLabelText('Time Granularity')).toHaveTextContent('Day')
+    expect(apply).not.toHaveBeenCalled()
+    await user.click(dialog.getByRole('button', { name: 'Apply Filters' }))
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({ time_granularity: 'day' })
+    )
+  })
+
   it('labels chart states, hides totals until ready and supports keyboard chart selection', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<TestChart loading empty />)

@@ -25,9 +25,12 @@ import {
 } from '@tanstack/react-router'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18n from 'i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { PricingModel } from '@/features/pricing/types'
+import zhTW from '@/i18n/locales/zh-TW.json'
+import zhCN from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
@@ -172,6 +175,31 @@ describe('homepage model catalog', () => {
     expect(screen.queryByText('example-model')).not.toBeInTheDocument()
   })
 
+  it.each([
+    { language: 'zhCN', resources: zhCN.translation },
+    { language: 'zhTW', resources: zhTW.translation },
+  ])(
+    'labels the embeddings tab 向量 in $language',
+    async ({ language, resources }) => {
+      vi.spyOn(api, 'get').mockResolvedValue({
+        data: { success: true, data: { models: [] } },
+      })
+      i18n.addResourceBundle(language, 'translation', resources)
+      try {
+        await i18n.changeLanguage(language)
+        await renderCatalog([
+          { ...textModel, model_name: 'doubao-embedding-vision-251215' },
+        ])
+        expect(
+          screen.getByRole('tab', { name: '向量', selected: true })
+        ).toBeVisible()
+      } finally {
+        await i18n.changeLanguage('en')
+        i18n.removeResourceBundle(language, 'translation')
+      }
+    }
+  )
+
   it('shows only the measured 24-hour window and shares the pricing page metrics request', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (url === '/api/perf-metrics/summary') {
@@ -198,7 +226,7 @@ describe('homepage model catalog', () => {
         return {
           data: {
             success: true,
-            data: { groups: [{ group: 'default', avg_ttft_ms: 250 }] },
+            data: { groups: [{ group: 'Route-C', avg_ttft_ms: 250 }] },
           },
         }
       }
@@ -220,6 +248,7 @@ describe('homepage model catalog', () => {
     ).toBeVisible()
     expect(card.getByRole('img', { name: 'Success rate' })).toBeVisible()
     expect(await card.findByText(/250ms/)).toBeVisible()
+    expect(card.queryByText(/Route-C/)).not.toBeInTheDocument()
     expect(card.queryByText('Requests:')).not.toBeInTheDocument()
     expect(
       screen.getByText('Requests (24h)').nextElementSibling
@@ -254,7 +283,7 @@ describe('homepage model catalog', () => {
     expect(screen.queryByText('Requests (24h)')).not.toBeInTheDocument()
   })
 
-  it('features a truly lower cost example only once in the responsive model grid', async () => {
+  it('shows five distinct cards in a full desktop row and features the lowest chat cost once', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({
       data: { success: true, data: { models: [] } },
     })
@@ -262,14 +291,19 @@ describe('homepage model catalog', () => {
       textModel,
       { ...textModel, model_name: 'value-model', model_ratio: 0.25 },
       { ...textModel, model_name: 'other-model', model_ratio: 2 },
+      { ...textModel, model_name: 'fourth-model' },
+      { ...textModel, model_name: 'fifth-model' },
+      { ...textModel, model_name: 'sixth-model' },
     ])
     const panel = screen.getByRole('tabpanel')
     expect(within(panel).getByRole('list')).toHaveClass(
       'grid-cols-1',
       'md:grid-cols-2',
-      'lg:grid-cols-3'
+      'lg:grid-cols-3',
+      'xl:grid-cols-5'
     )
-    expect(within(panel).getAllByRole('article')).toHaveLength(3)
+    expect(within(panel).getAllByRole('article')).toHaveLength(5)
+    expect(within(panel).queryByText('sixth-model')).not.toBeInTheDocument()
     const card = within(panel).getByRole('article', { name: 'value-model' })
     expect(within(card).getByText('Lowest chat cost')).toBeVisible()
     expect(

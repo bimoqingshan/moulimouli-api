@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { GroupOption, ModelOption } from '../../types'
+import type { ModelOption } from '../../types'
 
 export function getModelFallback(
   models: ModelOption[],
@@ -24,52 +24,9 @@ export function getModelFallback(
 ): string | null {
   const hasCurrentModel = models.some((model) => model.value === currentModel)
 
-  if (hasCurrentModel || models.length === 0) {
-    return null
-  }
-
-  return models[0].value
-}
-
-export function shouldClearModelForGroup(
-  models: ModelOption[],
-  currentModel: string
-): boolean {
-  if (currentModel === '') {
-    return false
-  }
-
-  return !models.some((model) => model.value === currentModel)
-}
-
-export function getGroupFallback(
-  groups: GroupOption[],
-  currentGroup: string
-): string | null {
-  if (groups.length === 0) {
-    return null
-  }
-
-  const hasAuto = groups.some((group) => group.value === 'auto')
-  const routeGroupCount = groups.filter(
-    (group) => group.value !== 'auto'
-  ).length
-
-  if (hasAuto && routeGroupCount <= 1) {
-    return currentGroup === 'auto' ? null : 'auto'
-  }
-
-  const hasCurrentGroup = groups.some((group) => group.value === currentGroup)
-
-  if (hasCurrentGroup) {
-    return null
-  }
-
-  return (
-    groups.find((group) => group.value === 'auto')?.value ??
-    groups.find((group) => group.value === 'default')?.value ??
-    groups[0].value
-  )
+  if (hasCurrentModel) return null
+  const nextModel = models[0]?.value ?? ''
+  return nextModel === currentModel ? null : nextModel
 }
 
 export function getOptionLoadErrorMessage(

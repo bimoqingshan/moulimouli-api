@@ -35,7 +35,9 @@ import type { SystemStatus } from '../types'
 type OAuthProvidersProps = {
   status: SystemStatus | null
   disabled?: boolean
+  showSeparator?: boolean
   className?: string
+  onRequestLogin: (login: () => void) => void
   onWeChatLogin?: () => void
   isWeChatLoading?: boolean
   redirectTo?: string
@@ -52,7 +54,9 @@ type ProviderButton = {
 export function OAuthProviders({
   status,
   disabled = false,
+  showSeparator = true,
   className,
+  onRequestLogin,
   onWeChatLogin,
   isWeChatLoading = false,
   redirectTo,
@@ -146,11 +150,13 @@ export function OAuthProviders({
 
   return (
     <div className={cn('space-y-3', className)}>
-      <div className='text-muted-foreground flex items-center gap-3 text-xs uppercase'>
-        <span className='bg-border/70 h-px flex-1' />
-        <span className='shrink-0'>{t('Or continue with')}</span>
-        <span className='bg-border/70 h-px flex-1' />
-      </div>
+      {showSeparator && (
+        <div className='text-muted-foreground flex items-center gap-3 text-xs uppercase'>
+          <span className='bg-border/70 h-px flex-1' />
+          <span className='text-center'>{t('Or continue with')}</span>
+          <span className='bg-border/70 h-px flex-1' />
+        </div>
+      )}
 
       <div className='flex flex-col gap-2'>
         {providerButtons.map(
@@ -160,8 +166,8 @@ export function OAuthProviders({
               variant='outline'
               type='button'
               disabled={disabled || isLoading || extraDisabled}
-              onClick={onClick}
-              className='border-border/80 bg-secondary/40 hover:bg-secondary/80 h-10 w-full justify-center gap-2 rounded-full'
+              onClick={() => onRequestLogin(onClick)}
+              className='border-border/80 bg-secondary/40 hover:bg-secondary/80 h-auto min-h-11 w-full justify-center gap-2 rounded-xl py-2 wrap-anywhere whitespace-normal'
             >
               {icon}
               {label}

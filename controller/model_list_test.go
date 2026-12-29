@@ -268,6 +268,43 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 	}
 }
 
+func TestCatalogUpdatesCountVisibleFamiliesAndRoutes(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	originalGroups := setting.UserUsableGroups2JSONString()
+	file := t.TempDir() + "/routes.json"
+	require.NoError(t, os.WriteFile(file, []byte(`{"families":{"root":["alias-a","alias-b"]}}`), 0600))
+	require.NoError(t, model.LoadRouteFamilies(file))
+	t.Cleanup(func() {
+		require.NoError(t, os.WriteFile(file, []byte(`{"families":{}}`), 0600))
+		require.NoError(t, model.LoadRouteFamilies(file))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Public","auto":"Auto"}`))
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Model: "root", Group: "internal", ChannelId: 1, Enabled: true},
+		{Model: "alias-a", Group: "default", ChannelId: 1, Enabled: true},
+		{Model: "alias-a", Group: "default", ChannelId: 2, Enabled: true},
+		{Model: "alias-a", Group: "auto", ChannelId: 1, Enabled: true},
+		{Model: "alias-a", Group: "internal", ChannelId: 1, Enabled: true},
+		{Model: "alias-b", Group: "all", ChannelId: 1, Enabled: true},
+		{Model: "standalone", Group: "default", ChannelId: 1, Enabled: true},
+	}).Error)
+	model.InvalidatePricingCache()
+
+	type counts struct {
+		Online int `json:"online"`
+		Routes int `json:"routes"`
+	}
+	const path = "/api/pricing/updates"
+	// A hidden root leaves its two aliases independent in the model square.
+	assert.Equal(t, counts{Online: 3, Routes: 3}, modelSquareData[counts](t, GetCatalogUpdates, path, ""))
+	assert.Equal(t, counts{Online: 2, Routes: 5}, modelSquareData[counts](t, GetCatalogUpdates, path, "internal"))
+
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{}`))
+	assert.Equal(t, counts{}, modelSquareData[counts](t, GetCatalogUpdates, path, ""))
+}
+
 func TestModelSquareOrderFollowsSavedSetting(t *testing.T) {
 	originalGroups := setting.UserUsableGroups2JSONString()
 	originalOrder := *operation_setting.GetModelSquareSetting()

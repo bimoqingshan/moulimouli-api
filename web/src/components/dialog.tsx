@@ -47,7 +47,7 @@ type DialogProps = React.ComponentProps<typeof DialogRoot> & {
 }
 
 const dialogContentMotionClassName =
-  'data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 duration-100'
+  'data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 duration-200 motion-reduce:animate-none'
 
 export function Dialog({
   title,
@@ -95,6 +95,7 @@ export function Dialog({
         </DialogHeader>
 
         <div
+          data-slot='dialog-scroll'
           className={cn(
             '-mx-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain',
             'h-[var(--dialog-content-height)]'

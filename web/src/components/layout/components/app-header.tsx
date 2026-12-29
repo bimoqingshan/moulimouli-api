@@ -62,6 +62,7 @@ import { TopNav } from './top-nav'
  * />
  */
 type AppHeaderProps = {
+  mobileBrand?: React.ReactNode
   /**
    * Custom navigation links, uses default global navigation or dynamically generated from backend if not provided
    */
@@ -127,6 +128,7 @@ function findActiveBreadcrumb(
 }
 
 export function AppHeader({
+  mobileBrand,
   navLinks = defaultTopNavLinks,
   showTopNav = true,
   leftContent,
@@ -152,16 +154,16 @@ export function AppHeader({
 
   return (
     <Header>
-      <div className='@container/system-brand hidden min-w-0 flex-1 items-center gap-2 min-[375px]:flex'>
-        <div className='hidden min-w-0 min-[375px]:block md:hidden'>
-          <SystemBrand variant='inline' />
+      <div className='flex min-w-0 flex-1 items-center gap-2 @min-[70rem]/content:w-[min(18cqi,18rem)] @min-[70rem]/content:flex-initial'>
+        <div className='flex shrink-0 items-center md:hidden'>
+          {mobileBrand ?? <SystemBrand variant='inline' />}
         </div>
         {breadcrumb ? (
           <nav
             aria-label={t('Breadcrumb')}
             className='hidden min-w-0 items-center gap-1.5 text-sm md:flex'
           >
-            <span className='text-muted-foreground hidden truncate @2xl/content:block'>
+            <span className='text-muted-foreground hidden max-w-[45%] truncate @2xl/content:block'>
               {breadcrumb.group}
             </span>
             <ChevronRight
@@ -187,10 +189,12 @@ export function AppHeader({
         <div className='ms-2 flex items-center'>{leftContent}</div>
       ) : null}
 
+      {!rightContent && showTopNav && links.length > 0 && (
+        <TopNav links={links} activeHref='/dashboard' />
+      )}
       {rightContent ?? (
-        <div className='ms-auto flex min-w-0 shrink-0 items-center gap-0.5 sm:gap-1'>
-          {showTopNav && links.length > 0 && <TopNav links={links} />}
-          {showSearch && <Search className='@3xl/content:me-1' />}
+        <div className='header-tools ms-auto flex shrink-0 items-center gap-0.5 max-[360px]:gap-0 sm:gap-1'>
+          {showSearch && <Search className='@3xl/content:me-2' />}
           {showNotifications && (
             <CatalogNotifications
               open={notifications.popoverOpen}
@@ -207,7 +211,7 @@ export function AppHeader({
           <LanguageSwitcher />
           {showConfigDrawer && <ConfigDrawer />}
           {showProfileDropdown && (
-            <div className='ms-1 flex h-9 items-center sm:ms-2 sm:border-s sm:ps-3'>
+            <div className='border-border/70 ms-1 flex h-7 items-center sm:ms-2 sm:border-s sm:ps-3'>
               <ProfileDropdown />
             </div>
           )}

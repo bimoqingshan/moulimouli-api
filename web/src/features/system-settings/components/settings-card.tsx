@@ -41,11 +41,15 @@ export const SettingsCard = memo(function SettingsCard({
 }: SettingsCardProps) {
   return (
     <Card className={className}>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
+      <CardHeader className='gap-1.5 sm:px-6 sm:pt-1'>
+        <CardTitle className='text-lg wrap-anywhere'>{title}</CardTitle>
+        {description && (
+          <CardDescription className='max-w-prose leading-relaxed wrap-anywhere'>
+            {description}
+          </CardDescription>
+        )}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent className='min-w-0 sm:px-6 sm:pb-1'>{children}</CardContent>
     </Card>
   )
 })

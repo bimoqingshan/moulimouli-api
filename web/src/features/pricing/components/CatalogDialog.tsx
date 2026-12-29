@@ -22,7 +22,10 @@ import {
   Activity,
   ArrowRight,
   ArrowUpRight,
-  Bell,
+  ChevronDown,
+  CircleDollarSign,
+  Layers,
+  Newspaper,
   BellOff,
   Boxes,
   Sparkles,
@@ -30,6 +33,8 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import broadcastArtwork from '@/assets/scenes/megaphone.webp'
+import modelsArtwork from '@/assets/scenes/model-hub.webp'
 import { Dialog } from '@/components/dialog'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -43,7 +48,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
-import { formatUptimePct } from '@/features/performance-metrics/lib/format'
+import {
+  formatUptimePct,
+  getSuccessRateTextClass,
+} from '@/features/performance-metrics/lib/format'
 import { getAnnouncementKey, getNoticeKey } from '@/hooks/use-notifications'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -53,6 +61,19 @@ import { cn } from '@/lib/utils'
 import type { CatalogUpdates } from '../api'
 import { CampaignCards } from './Campaigns'
 import { CatalogChangeCard } from './CatalogChangeCard'
+import { RouteCounts } from './route-group-list'
+
+const pageSize = 6
+const categoryClass =
+  'group/category h-auto min-h-9 flex-auto gap-1.5 px-1.5 text-xs data-active:text-brand-accent-ink sm:px-3 sm:text-sm'
+const totalClass =
+  'h-5 rounded-md border-0 bg-foreground/6 px-1.5 text-muted-foreground tabular-nums group-data-active/category:bg-brand-accent-wash group-data-active/category:text-brand-accent-ink max-sm:sr-only'
+const statClass =
+  'bg-muted/55 flex min-w-0 flex-col justify-between gap-1 rounded-2xl px-3 py-3 sm:px-4 sm:py-3.5'
+const labelClass =
+  'text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs font-medium leading-5 wrap-anywhere [&_svg]:size-4 [&_svg]:shrink-0'
+const valueClass =
+  'text-xl font-semibold leading-tight tracking-tight tabular-nums wrap-anywhere sm:text-2xl'
 
 export default function CatalogDialog(props: {
   account: string
@@ -67,16 +88,19 @@ export default function CatalogDialog(props: {
   const [tab, setTab] = useState('overview')
   const viewedKeys = useRef(new Set<string>())
   const timelineButton = useRef<HTMLButtonElement>(null)
+  const priceButton = useRef<HTMLButtonElement>(null)
+  const addedButton = useRef<HTMLButtonElement>(null)
+  const removedButton = useRef<HTMLButtonElement>(null)
   const tabs = useRef<HTMLDivElement>(null)
-  const [limit, setLimit] = useState(6)
+  const [limit, setLimit] = useState(pageSize)
   const close = () => props.onClose(false, viewedKeys.current)
   function selectTab(value: string) {
     setTab(value)
-    setLimit(6)
+    setLimit(pageSize)
     tabs.current?.scrollIntoView?.({ block: 'start' })
   }
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const { changes = [], online, group_ratio = {} } = props.updates ?? {}
+  const { changes = [], online, routes, group_ratio = {} } = props.updates ?? {}
   const { notice, announcements, loading } = props.notifications
   const campaigns = props.notifications.campaigns ?? []
   const perf = useQuery({
@@ -91,38 +115,27 @@ export default function CatalogDialog(props: {
   const removed = changes.filter((c) => !c.after)
   const prices = changes.filter((c) => c.price_changed)
   const filters = [
-    { id: 'prices', label: t('Price changes'), items: prices },
-    { id: 'added', label: t('Listed'), items: added },
-    { id: 'removed', label: t('Delisted'), items: removed },
+    {
+      id: 'prices',
+      label: t('Price changes'),
+      items: prices,
+      ref: priceButton,
+    },
+    { id: 'added', label: t('Listed'), items: added, ref: addedButton },
+    { id: 'removed', label: t('Delisted'), items: removed, ref: removedButton },
   ]
   const items = filters.find((filter) => filter.id === tab)?.items ?? changes
-  const stats = [
-    {
-      label: t('Online models'),
-      value: online === undefined ? '—' : formatNumber(online, locale),
-      icon: Boxes,
-    },
-    {
-      label: t('24h success rate'),
-      value: formatUptimePct(perf.data?.summary?.success_rate ?? Number.NaN),
-      icon: Activity,
-    },
-    {
-      label: t('Listed / delisted'),
-      value: `+${formatNumber(added.length, locale)} / −${formatNumber(removed.length, locale)}`,
-      icon: Sparkles,
-    },
-    {
-      label: t('Price changes'),
-      value: formatNumber(prices.length, locale),
-      icon: ArrowUpRight,
-    },
-  ]
+  const rate = perf.data?.summary?.success_rate ?? Number.NaN
+  function openCategory(value: string, trigger: HTMLButtonElement | null) {
+    selectTab(value)
+    trigger?.focus()
+  }
   const hasAnnouncements = Boolean(
     notice || announcements.length || campaigns.length
   )
   const announcementCount =
     Number(Boolean(notice)) + announcements.length + campaigns.length
+  const fixedPanel = props.catalogEnabled && changes.length >= pageSize
   const preview = props.catalogEnabled && tab === 'overview'
   useEffect(() => {
     if (loading || (props.catalogEnabled && !preview && tab !== 'timeline')) {
@@ -150,10 +163,7 @@ export default function CatalogDialog(props: {
         <Button
           variant='outline'
           className='h-10 w-full'
-          onClick={() => {
-            selectTab('timeline')
-            timelineButton.current?.focus()
-          }}
+          onClick={() => openCategory('timeline', timelineButton.current)}
         >
           {t('View all announcements')} <ArrowRight aria-hidden />
         </Button>
@@ -165,8 +175,8 @@ export default function CatalogDialog(props: {
     <>
       <div
         className={cn(
-          'grid grid-cols-1 gap-3 sm:grid-cols-2',
-          preview && hasAnnouncements ? 'lg:grid-cols-1' : 'lg:grid-cols-3'
+          'grid grid-cols-1 items-start gap-2.5',
+          !(preview && hasAnnouncements) && 'md:grid-cols-2'
         )}
       >
         {items.slice(0, limit).map((change) => (
@@ -180,11 +190,18 @@ export default function CatalogDialog(props: {
       </div>
       {items.length > limit && (
         <Button
-          variant='outline'
-          className='h-10'
-          onClick={() => setLimit((count) => count + 6)}
+          variant='ghost'
+          className='group/more text-muted-foreground hover:text-foreground h-9 self-center rounded-full px-5'
+          onClick={() => setLimit((count) => count + pageSize)}
         >
           {t('Load more')}
+          <span aria-hidden className='text-xs font-normal tabular-nums'>
+            {formatNumber(limit, locale)} / {formatNumber(items.length, locale)}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className='motion-safe:transition-transform motion-safe:group-hover/more:translate-y-0.5'
+          />
         </Button>
       )}
     </>
@@ -202,7 +219,7 @@ export default function CatalogDialog(props: {
   } else if (!items.length) {
     modelChanges = (
       <EmptyState
-        icon={Boxes}
+        illustration={modelsArtwork}
         className='min-h-36 p-4'
         title={t('No model updates yet')}
       />
@@ -216,12 +233,17 @@ export default function CatalogDialog(props: {
         if (!open) close()
       }}
       title={
-        <span className='flex items-center gap-3'>
-          <span className='bg-brand-accent/10 text-brand-accent-ink flex size-9 shrink-0 items-center justify-center rounded-xl'>
-            <Bell aria-hidden className='size-5' />
-          </span>
+        <>
+          <img
+            src={broadcastArtwork}
+            alt=''
+            width={64}
+            height={64}
+            className='absolute start-4 top-1/2 size-11 -translate-y-1/2 select-none motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover/bulletin:-rotate-6 sm:start-6 sm:size-16'
+          />
           {t('Platform updates')}
-        </span>
+          <span aria-hidden className='gateway-stop' />
+        </>
       }
       description={
         props.catalogEnabled
@@ -229,16 +251,22 @@ export default function CatalogDialog(props: {
           : t('Latest platform updates and notices')
       }
       contentClassName={cn(
-        'gateway-public gap-0 overflow-hidden rounded-2xl p-0 sm:p-0 [&_[data-slot=dialog-close]]:size-9',
+        'catalog-dialog gateway-public bg-background max-w-[calc(100%-1rem)] gap-0 overflow-hidden rounded-3xl p-0 sm:p-0 [&_[data-slot=dialog-close]]:size-9 [&_[data-slot=dialog-scroll]]:mx-0',
         props.catalogEnabled
-          ? 'sm:max-w-[min(62rem,calc(100%-2rem))]'
+          ? 'sm:max-w-[min(60rem,calc(100%-2rem))]'
           : 'sm:max-w-xl'
       )}
-      headerClassName='bg-card gap-0 border-b py-3 ps-4 pe-12 sm:py-4 sm:ps-6'
-      titleClassName='text-lg font-semibold tracking-tight sm:text-xl'
-      descriptionClassName='ps-12 text-xs max-sm:sr-only'
-      bodyClassName='bg-background px-4 py-0 sm:px-7'
-      footerClassName='bg-card m-0 flex-row flex-wrap items-center justify-end px-3 py-3 sm:m-0 sm:px-6 sm:py-3'
+      contentHeight={fixedPanel ? '32rem' : 'auto'}
+      headerClassName='group/bulletin relative min-h-17 justify-center gap-1 py-3 ps-18 pe-12 sm:min-h-24 sm:py-5 sm:ps-26 sm:pe-16'
+      titleClassName='text-xl font-semibold tracking-tight sm:text-2xl'
+      descriptionClassName='text-[13px] leading-relaxed max-sm:sr-only'
+      bodyClassName='bg-background px-3 py-0 sm:px-6'
+      footerClassName={cn(
+        'bg-background m-0 grid items-stretch px-3 py-3 sm:m-0 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:px-6 sm:py-3',
+        props.catalogEnabled
+          ? 'grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
+          : 'grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'
+      )}
       footer={
         <>
           {props.catalogEnabled && (
@@ -248,24 +276,29 @@ export default function CatalogDialog(props: {
               title={t('View Pricing')}
               className={cn(
                 buttonVariants({ variant: 'ghost' }),
-                'me-auto h-10 max-sm:size-10'
+                'text-brand-accent-ink hover:bg-brand-accent-wash hover:text-brand-accent-ink h-auto min-h-10 min-w-0 px-2 py-2 whitespace-normal sm:me-auto sm:px-3'
               )}
               onClick={close}
             >
-              <span className='max-sm:sr-only'>{t('View Pricing')}</span>
+              <span className='wrap-anywhere'>{t('View Pricing')}</span>
               <ArrowUpRight aria-hidden />
             </Link>
           )}
           <Button
             variant='outline'
-            className='h-auto min-h-10 min-w-0 shrink gap-2 py-2 whitespace-normal'
+            className='h-auto min-h-10 min-w-0 shrink gap-1.5 px-2 py-2 wrap-anywhere whitespace-normal sm:px-3'
             onClick={() => props.onClose(true, viewedKeys.current)}
           >
             <BellOff aria-hidden />
             {t('Do not remind me again today')}
           </Button>
           <Button
-            className='gateway-action h-10 px-4 font-semibold'
+            variant='brand'
+            size='lg'
+            className={cn(
+              'h-auto min-h-10 min-w-0 px-6 py-2 wrap-anywhere whitespace-normal sm:min-w-24',
+              props.catalogEnabled && 'col-span-full'
+            )}
             onClick={close}
           >
             {t('Got it')}
@@ -282,26 +315,24 @@ export default function CatalogDialog(props: {
           onValueChange={selectTab}
           className='gap-0'
         >
-          <div className='bg-background sticky top-0 z-10 -mx-1 overflow-x-auto border-b px-1 pt-2'>
+          <div className='bg-background sticky top-0 z-10 -mx-1 [scrollbar-width:thin] overflow-x-auto px-1 py-1'>
             <TabsList
-              variant='line'
               aria-label={t('Platform updates')}
-              className='w-max gap-2 group-data-horizontal/tabs:h-11'
+              className='bg-muted/70 w-max min-w-full gap-0.5 rounded-2xl border-0 group-data-horizontal/tabs:h-auto'
             >
-              <TabsTrigger
-                value='overview'
-                className='after:bg-brand-accent px-2'
-              >
+              <TabsTrigger value='overview' className={categoryClass}>
+                <Layers aria-hidden className='max-sm:hidden' />
                 {t('Overview')}
               </TabsTrigger>
               <TabsTrigger
                 ref={timelineButton}
                 value='timeline'
-                className='after:bg-brand-accent px-2'
+                className={categoryClass}
               >
+                <Newspaper aria-hidden className='max-sm:hidden' />
                 {t('Announcements')}
                 {announcementCount > 0 && (
-                  <Badge variant='secondary' aria-hidden>
+                  <Badge variant='secondary' className={totalClass} aria-hidden>
                     {formatNumber(announcementCount, locale)}
                   </Badge>
                 )}
@@ -309,12 +340,17 @@ export default function CatalogDialog(props: {
               {filters.map((filter) => (
                 <TabsTrigger
                   key={filter.id}
+                  ref={filter.ref}
                   value={filter.id}
-                  className='after:bg-brand-accent px-2'
+                  className={categoryClass}
                 >
                   {filter.label}
                   {filter.items.length > 0 && (
-                    <Badge variant='secondary' aria-hidden>
+                    <Badge
+                      variant='secondary'
+                      className={totalClass}
+                      aria-hidden
+                    >
                       {formatNumber(filter.items.length, locale)}
                     </Badge>
                   )}
@@ -322,28 +358,162 @@ export default function CatalogDialog(props: {
               ))}
             </TabsList>
           </div>
-          <TabsContent value={tab} key={tab} className='py-4 sm:py-5'>
+          <TabsContent
+            value={tab}
+            key={tab}
+            className='motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 py-3 motion-safe:duration-200 sm:py-4'
+          >
             {preview && props.updates && (
-              <dl className='bg-card mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border sm:grid-cols-4'>
-                {stats.map((stat) => (
-                  <div key={stat.label} className='min-w-0 p-3 sm:px-4'>
-                    <dt className='text-muted-foreground flex items-center gap-1.5 text-xs'>
-                      <stat.icon
+              <dl className='mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3'>
+                <div
+                  className={cn(
+                    statClass,
+                    'bg-[#19191d] bg-[repeating-radial-gradient(circle_at_115%_155%,transparent_0_9px,rgba(255,255,255,.055)_9px_10px)] text-white dark:ring-1 dark:ring-white/15'
+                  )}
+                >
+                  <dt className={cn(labelClass, 'text-white/85')}>
+                    <Boxes aria-hidden className='text-orange-300' />
+                    {t('Online models')}
+                  </dt>
+                  <dd
+                    className={cn(
+                      valueClass,
+                      'flex flex-wrap items-baseline gap-x-2'
+                    )}
+                  >
+                    {online === undefined ? '—' : formatNumber(online, locale)}
+                    {routes !== undefined && (
+                      <span className='text-xs font-normal tracking-normal text-white/75'>
+                        <RouteCounts routes={routes} />
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div className={statClass}>
+                  <dt className={labelClass}>
+                    <Activity
+                      aria-hidden
+                      className={getSuccessRateTextClass(rate)}
+                    />
+                    {t('24h success rate')}
+                  </dt>
+                  <dd
+                    className={cn(
+                      valueClass,
+                      'flex flex-wrap items-center gap-2'
+                    )}
+                  >
+                    {formatUptimePct(rate)}
+                    {Number.isFinite(rate) && (
+                      <svg
                         aria-hidden
-                        className='text-brand-accent-ink size-3.5 shrink-0'
+                        viewBox='0 0 32 32'
+                        className={cn(
+                          'ms-auto hidden size-6 -rotate-90 lg:block',
+                          getSuccessRateTextClass(rate)
+                        )}
+                        fill='none'
+                        strokeWidth='4'
+                      >
+                        <circle
+                          cx='16'
+                          cy='16'
+                          r='13'
+                          stroke='currentColor'
+                          opacity='.13'
+                        />
+                        <circle
+                          cx='16'
+                          cy='16'
+                          r='13'
+                          stroke='currentColor'
+                          pathLength='100'
+                          strokeDasharray={`${rate} 100`}
+                        />
+                      </svg>
+                    )}
+                  </dd>
+                </div>
+                <div className={statClass}>
+                  <dt className={labelClass}>
+                    <Sparkles aria-hidden className='text-brand-accent-ink' />
+                    {t('Listed / delisted')}
+                  </dt>
+                  <dd className='-ms-1.5 flex flex-wrap items-center gap-0.5'>
+                    <Button
+                      variant='ghost'
+                      aria-label={t('Listed')}
+                      aria-description={formatNumber(added.length, locale)}
+                      onClick={() => openCategory('added', addedButton.current)}
+                      className={cn(
+                        valueClass,
+                        'h-auto px-1.5 py-0 text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-400'
+                      )}
+                    >
+                      +{formatNumber(added.length, locale)}
+                    </Button>
+                    <span aria-hidden className='text-muted-foreground/50'>
+                      /
+                    </span>
+                    <Button
+                      variant='ghost'
+                      aria-label={t('Delisted')}
+                      aria-description={formatNumber(removed.length, locale)}
+                      onClick={() =>
+                        openCategory('removed', removedButton.current)
+                      }
+                      className={cn(
+                        valueClass,
+                        'h-auto px-1.5 py-0 hover:bg-foreground/8'
+                      )}
+                    >
+                      −{formatNumber(removed.length, locale)}
+                    </Button>
+                  </dd>
+                </div>
+                <div
+                  className={cn(
+                    statClass,
+                    'group/price relative hover:bg-brand-accent-wash motion-safe:transition-colors'
+                  )}
+                >
+                  <dt className={labelClass}>
+                    <CircleDollarSign
+                      aria-hidden
+                      className='text-brand-accent-ink'
+                    />
+                    {t('Price changes')}
+                  </dt>
+                  <dd>
+                    <Button
+                      variant='ghost'
+                      aria-label={t('Price changes')}
+                      aria-description={formatNumber(prices.length, locale)}
+                      className={cn(
+                        valueClass,
+                        'h-auto w-full justify-between border-0 p-0 hover:bg-transparent after:absolute after:inset-0 after:rounded-2xl dark:hover:bg-transparent'
+                      )}
+                      onClick={() =>
+                        openCategory('prices', priceButton.current)
+                      }
+                    >
+                      {formatNumber(prices.length, locale)}
+                      <ArrowUpRight
+                        aria-hidden
+                        className='text-muted-foreground group-hover/price:text-brand-accent-ink motion-safe:transition-transform motion-safe:group-hover/price:translate-x-0.5 motion-safe:group-hover/price:-translate-y-0.5'
                       />
-                      {stat.label}
-                    </dt>
-                    <dd className='mt-1 font-mono text-lg font-semibold wrap-anywhere tabular-nums sm:text-xl'>
-                      {stat.value}
-                    </dd>
-                  </div>
-                ))}
+                    </Button>
+                  </dd>
+                </div>
               </dl>
             )}
             <div
               className={cn(
-                'grid grid-cols-1 gap-5',
+                'grid grid-cols-1 items-start gap-5',
+                fixedPanel &&
+                  ((tab === 'timeline' && !hasAnnouncements) ||
+                    (!preview && !items.length)) &&
+                  'min-h-[min(25rem,calc(100dvh-19rem))] content-center',
                 preview && hasAnnouncements && 'lg:grid-cols-2'
               )}
             >
@@ -351,9 +521,9 @@ export default function CatalogDialog(props: {
                 (preview && (hasAnnouncements || loading))) &&
                 announcementList}
               {tab !== 'timeline' && (
-                <section className='flex min-w-0 flex-col gap-3'>
+                <section className='flex min-w-0 flex-col gap-2'>
                   {preview && (
-                    <h3 className='flex items-center gap-2 text-sm font-semibold'>
+                    <h3 className='mb-1 flex items-center gap-2 text-base font-semibold tracking-tight'>
                       <Sparkles
                         aria-hidden
                         className='text-brand-accent-ink size-4'

@@ -34,6 +34,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { authModalLink } from '@/features/auth/lib/auth-modal-link'
 import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { useAuthStore } from '@/stores/auth-store'
@@ -69,29 +70,40 @@ interface OidcApproveResponse {
   }
 }
 
-export function OidcAuthorizePage(props: { search: OidcAuthorizeSearchParams }) {
+export function OidcAuthorizePage(props: {
+  search: OidcAuthorizeSearchParams
+}) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.auth.user)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const hasRequiredParams = Boolean(
     props.search.client_id &&
-      props.search.redirect_uri &&
-      props.search.code_challenge &&
-      props.search.response_type === 'code'
+    props.search.redirect_uri &&
+    props.search.code_challenge &&
+    props.search.response_type === 'code'
   )
 
   const infoQuery = useQuery({
-    queryKey: ['oidc-authorize-info', props.search.client_id, props.search.redirect_uri],
+    queryKey: [
+      'oidc-authorize-info',
+      props.search.client_id,
+      props.search.redirect_uri,
+    ],
     enabled: hasRequiredParams,
     retry: false,
     queryFn: async () => {
-      const res = await api.get<OidcInfoResponse>('/api/v1/oidc/authorize/info', {
-        params: props.search,
-        skipErrorHandler: true,
-      })
+      const res = await api.get<OidcInfoResponse>(
+        '/api/v1/oidc/authorize/info',
+        {
+          params: props.search,
+          skipErrorHandler: true,
+        }
+      )
       if (res.data.code !== 0 || !res.data.data) {
-        throw new Error(res.data.message || t('Invalid OIDC authorization request'))
+        throw new Error(
+          res.data.message || t('Invalid OIDC authorization request')
+        )
       }
       return res.data.data
     },
@@ -155,8 +167,8 @@ export function OidcAuthorizePage(props: { search: OidcAuthorizeSearchParams }) 
         : '/auth/oidc'
     footerAction = (
       <Button
-        className='w-full'
-        render={<Link to='/sign-in' search={{ redirect: currentHref }} />}
+        className='gateway-action min-h-11 w-full rounded-xl'
+        render={<Link {...authModalLink('sign-in', currentHref)} />}
       >
         {t('Sign In to continue')}
       </Button>
@@ -165,13 +177,13 @@ export function OidcAuthorizePage(props: { search: OidcAuthorizeSearchParams }) 
 
   return (
     <PublicLayout>
-      <div className='mx-auto flex min-h-[70vh] w-full max-w-lg items-center justify-center px-6 py-16'>
-        <Card className='w-full'>
+      <div className='mx-auto flex min-h-[70vh] w-full max-w-lg items-center justify-center py-10 sm:px-6 sm:py-16'>
+        <Card className='motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 w-full min-w-0 rounded-3xl shadow-sm motion-safe:duration-200'>
           <CardHeader className='space-y-3 text-center'>
-            <div className='bg-muted mx-auto flex size-12 items-center justify-center rounded-2xl'>
+            <div className='mx-auto flex size-14 items-center justify-center rounded-2xl bg-[var(--brand-accent-wash)] text-[var(--brand-accent-ink)]'>
               <ShieldCheck className='size-6' aria-hidden='true' />
             </div>
-            <CardTitle className='text-xl'>
+            <CardTitle className='display-heading text-xl text-balance wrap-anywhere'>
               {t('Sign in to {{app}}', { app: clientName })}
             </CardTitle>
             <CardDescription>
@@ -202,17 +214,25 @@ export function OidcAuthorizePage(props: { search: OidcAuthorizeSearchParams }) 
             {infoQuery.data && (
               <div className='border-border bg-muted/40 space-y-2 rounded-xl border p-4 text-sm'>
                 <div className='flex items-center justify-between gap-2'>
-                  <span className='text-muted-foreground'>{t('Application')}</span>
-                  <span className='font-medium'>{infoQuery.data.client_name}</span>
+                  <span className='text-muted-foreground'>
+                    {t('Application')}
+                  </span>
+                  <span className='min-w-0 font-medium wrap-anywhere'>
+                    {infoQuery.data.client_name}
+                  </span>
                 </div>
                 {user && (
                   <div className='flex items-center justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('Account')}</span>
+                    <span className='text-muted-foreground'>
+                      {t('Account')}
+                    </span>
                     <span className='font-medium'>{user.username}</span>
                   </div>
                 )}
                 <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <span className='text-muted-foreground'>{t('Permissions')}</span>
+                  <span className='text-muted-foreground'>
+                    {t('Permissions')}
+                  </span>
                   <div className='flex flex-wrap gap-1'>
                     {infoQuery.data.scopes.map((sc) => (
                       <Badge key={sc} variant='secondary'>

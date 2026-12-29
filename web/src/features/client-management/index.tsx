@@ -16,6 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import {
+  Monitor,
+  Package,
+  KeyRound,
+  ArrowRightLeft,
+  Blocks,
+  Megaphone,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Main } from '@/components/layout'
@@ -38,6 +46,7 @@ export function ClientManagement() {
           <div>
             <h1 className='console-page-title text-2xl font-semibold tracking-tight sm:text-[1.75rem]'>
               {t('Client Management')}
+              <span className='gateway-stop' aria-hidden='true' />
             </h1>
             <p className='text-muted-foreground mt-1 text-sm'>
               {t(
@@ -49,16 +58,30 @@ export function ClientManagement() {
           <Tabs defaultValue='models' className='min-w-0 gap-5'>
             <TabsList
               aria-label={t('Client Management')}
-              className='grid w-full grid-cols-2 items-stretch gap-1 group-data-horizontal/tabs:h-auto @lg/client:grid-cols-3 @5xl/client:grid-cols-6 [&_[role=tab]]:h-auto [&_[role=tab]]:min-h-9 [&_[role=tab]]:min-w-0 [&_[role=tab]]:px-3 [&_[role=tab]]:py-1.5 [&_[role=tab]]:wrap-anywhere [&_[role=tab]]:whitespace-normal'
+              className='[&_[role=tab][data-active]]:bg-card [&_[role=tab][data-active]]:text-brand-accent-ink grid w-full grid-cols-2 items-stretch gap-1 rounded-2xl p-1.5 group-data-horizontal/tabs:h-auto @lg/client:grid-cols-3 @5xl/client:grid-cols-6 [&_[role=tab]]:h-auto [&_[role=tab]]:min-h-10 [&_[role=tab]]:min-w-0 [&_[role=tab]]:rounded-xl [&_[role=tab]]:px-3 [&_[role=tab]]:py-1.5 [&_[role=tab]]:wrap-anywhere [&_[role=tab]]:whitespace-normal'
             >
-              <TabsTrigger value='models'>{t('Desktop Models')}</TabsTrigger>
+              <TabsTrigger value='models'>
+                <Monitor aria-hidden='true' />
+                {t('Desktop Models')}
+              </TabsTrigger>
               <TabsTrigger value='products'>
+                <Package aria-hidden='true' />
                 {t('Products & Downloads')}
               </TabsTrigger>
-              <TabsTrigger value='oidc'>{t('OIDC SSO')}</TabsTrigger>
-              <TabsTrigger value='transfers'>{t('Quota Transfer')}</TabsTrigger>
-              <TabsTrigger value='abilities'>{t('Ability Market')}</TabsTrigger>
+              <TabsTrigger value='oidc'>
+                <KeyRound aria-hidden='true' />
+                {t('OIDC SSO')}
+              </TabsTrigger>
+              <TabsTrigger value='transfers'>
+                <ArrowRightLeft aria-hidden='true' />
+                {t('Quota Transfer')}
+              </TabsTrigger>
+              <TabsTrigger value='abilities'>
+                <Blocks aria-hidden='true' />
+                {t('Ability Market')}
+              </TabsTrigger>
               <TabsTrigger value='announcements'>
+                <Megaphone aria-hidden='true' />
                 {t('Announcements')}
               </TabsTrigger>
             </TabsList>

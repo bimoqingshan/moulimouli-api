@@ -147,7 +147,7 @@ export function TaskPlugins() {
             </Popover>
           </div>
           {tab === 'installed' && (
-            <Button onClick={() => openUpload()}>
+            <Button variant='brand' size='lg' onClick={() => openUpload()}>
               <Upload />
               {t('Upload plugin')}
             </Button>

@@ -108,7 +108,8 @@ export function FlowNodeFilterControl(props: FlowNodeFilterControlProps) {
               <Button
                 type='button'
                 variant='outline'
-                size='sm'
+                size='lg'
+                className='h-auto min-h-11 rounded-xl px-3 whitespace-normal'
                 aria-label={t('Filter by node')}
               />
             }
@@ -116,16 +117,19 @@ export function FlowNodeFilterControl(props: FlowNodeFilterControlProps) {
             <Filter data-icon='inline-start' aria-hidden='true' />
             {selectedCount > 0 ? t('Selected nodes') : t('All nodes')}
             {selectedCount > 0 && (
-              <Badge variant='secondary' className='rounded-sm px-1'>
+              <Badge
+                variant='secondary'
+                className='rounded-md px-1.5 tabular-nums'
+              >
                 {selectedCount}
               </Badge>
             )}
           </PopoverTrigger>
           <PopoverContent
-            className='w-[min(28rem,calc(100vw-2rem))] p-0'
+            className='w-[min(28rem,calc(100vw-2rem))] overflow-hidden rounded-2xl p-0'
             align='start'
           >
-            <PopoverHeader className='px-3 pt-3'>
+            <PopoverHeader className='px-4 pt-4'>
               <PopoverTitle>{t('Node filters')}</PopoverTitle>
               <PopoverDescription>
                 {t('Value metric')}: {props.metricLabel}
@@ -201,21 +205,23 @@ export function FlowNodeFilterControl(props: FlowNodeFilterControlProps) {
           <Badge
             key={flowNodeFilterKey(option)}
             variant='secondary'
-            className='max-w-[14rem] rounded-sm pr-1'
+            className='h-auto min-h-9 max-w-[min(14rem,100%)] rounded-xl py-1 pr-1 pl-2.5'
           >
             <span className='truncate'>
               {t(props.stageLabels[option.kind])}: {option.label}
             </span>
-            <button
+            <Button
               type='button'
-              className='hover:bg-muted-foreground/15 flex size-4 shrink-0 items-center justify-center rounded-sm'
+              variant='ghost'
+              size='icon-sm'
+              className='hover:bg-muted-foreground/15 size-7'
               aria-label={t('Remove node filter')}
               onClick={() =>
                 props.onRemoveNode({ kind: option.kind, id: option.id })
               }
             >
               <X aria-hidden='true' />
-            </button>
+            </Button>
           </Badge>
         ))}
 
@@ -223,7 +229,8 @@ export function FlowNodeFilterControl(props: FlowNodeFilterControlProps) {
           <Button
             type='button'
             variant='ghost'
-            size='xs'
+            size='sm'
+            className='min-h-9'
             onClick={props.onClearNodes}
           >
             {t('Clear')}

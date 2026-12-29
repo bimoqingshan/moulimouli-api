@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Row, Table } from '@tanstack/react-table'
-import { Database } from 'lucide-react'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -39,17 +38,11 @@ For commercial licensing, please contact support@quantumnous.com
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
+import { EmptyState } from '@/components/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
-import { tableHasCompactMeta } from './card-cell-utils'
+import { dataTableCardClassName, tableHasCompactMeta } from './card-cell-utils'
 import { CardRowContent } from './card-row-content'
 
 /** Helpers passed to a custom {@link DataTableCardGridProps.renderCard}. */
@@ -102,13 +95,13 @@ function CardGridSkeleton(props: {
       {[1, 2, 3, 4, 5, 6].map((i) => (
         <div
           key={`${prefix}-${i}`}
-          className='space-y-3 rounded-lg border bg-(--table-row) p-3'
+          className={cn(dataTableCardClassName, 'space-y-3')}
         >
           <div className='flex items-center justify-between gap-2'>
             <Skeleton className='h-4 w-32' />
             <Skeleton className='h-5 w-16 rounded-md' />
           </div>
-          <div className='grid grid-cols-2 gap-x-3 gap-y-1.5'>
+          <div className='grid grid-cols-2 gap-x-3 gap-y-2.5'>
             {[1, 2, 3, 4].map((j) => (
               <div key={j}>
                 <Skeleton className='mb-1 h-2 w-8' />
@@ -136,10 +129,6 @@ function CardGridSkeleton(props: {
 export function DataTableCardGrid<TData>(props: DataTableCardGridProps<TData>) {
   const { t } = useTranslation()
 
-  const resolvedEmptyTitle = props.emptyTitle ?? t('No Data')
-  const resolvedEmptyDescription =
-    props.emptyDescription ?? t('No data available')
-
   const visibleColumns = props.table.getVisibleLeafColumns()
   const compact = React.useMemo(
     () => tableHasCompactMeta(props.table),
@@ -160,17 +149,13 @@ export function DataTableCardGrid<TData>(props: DataTableCardGridProps<TData>) {
 
   if (!rows || rows.length === 0) {
     return (
-      <div className='rounded-lg border p-6'>
-        <Empty className='border-none p-0'>
-          <EmptyHeader>
-            <EmptyMedia variant='icon'>
-              {props.emptyIcon ?? <Database className='size-6' />}
-            </EmptyMedia>
-            <EmptyTitle>{resolvedEmptyTitle}</EmptyTitle>
-            <EmptyDescription>{resolvedEmptyDescription}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </div>
+      <EmptyState
+        bordered
+        className='min-h-56'
+        title={props.emptyTitle}
+        description={props.emptyDescription ?? t('No data available')}
+        iconElement={props.emptyIcon}
+      />
     )
   }
 
@@ -185,10 +170,7 @@ export function DataTableCardGrid<TData>(props: DataTableCardGridProps<TData>) {
             data-slot='data-table-card'
             data-sortable-id={row.id}
             data-state={isSelected ? 'selected' : undefined}
-            className={cn(
-              'rounded-lg border bg-(--data-table-card-bg,var(--table-row)) px-3 py-2.5 transition-[background-color,border-color] duration-150 data-[state=selected]:[--data-table-card-bg:color-mix(in_oklch,var(--primary)_7%,var(--table-row))] data-[state=selected]:border-primary/40',
-              props.getRowClassName?.(row)
-            )}
+            className={cn(dataTableCardClassName, props.getRowClassName?.(row))}
           >
             {props.renderCard ? (
               props.renderCard(row, { compact, isSelected })

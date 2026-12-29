@@ -21,24 +21,18 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PromptInputButton } from '@/components/ai-elements/prompt-input'
-import { ModelGroupSelector } from '@/components/model-group-selector'
+import { ModelSelector } from '@/components/model-group-selector'
 
 import { getInputControlState } from '../../lib'
-import type { GroupOption, ModelOption } from '../../types'
+import type { ModelOption } from '../../types'
 
 type PlaygroundInputControlsProps = {
   disabled?: boolean
-  groups: GroupOption[]
-  groupValue: string
   isGenerating?: boolean
   isModelLoading?: boolean
   models: ModelOption[]
   modelValue: string
-  onGroupChange: (value: string) => void
   onModelChange: (value: string) => void
-  routingStrategy?: string
-  defaultRoutingStrategy?: string
-  onRoutingStrategyChange?: (strategy: string) => void
   onStop?: () => void
   text: string
   tools: ReactNode
@@ -46,17 +40,11 @@ type PlaygroundInputControlsProps = {
 
 export function PlaygroundInputControls({
   disabled,
-  groups,
-  groupValue,
   isGenerating,
   isModelLoading = false,
   models,
   modelValue,
-  onGroupChange,
   onModelChange,
-  routingStrategy,
-  defaultRoutingStrategy,
-  onRoutingStrategyChange,
   onStop,
   text,
   tools,
@@ -65,7 +53,6 @@ export function PlaygroundInputControls({
   const { canSubmit, isSelectorDisabled, shouldShowStop } =
     getInputControlState({
       disabled,
-      groups,
       hasStopHandler: Boolean(onStop),
       isGenerating,
       isModelLoading,
@@ -74,16 +61,10 @@ export function PlaygroundInputControls({
     })
 
   const renderSelector = () => (
-    <ModelGroupSelector
+    <ModelSelector
       selectedModel={modelValue}
       models={models}
       onModelChange={onModelChange}
-      selectedGroup={groupValue}
-      groups={groups}
-      onGroupChange={onGroupChange}
-      routingStrategy={routingStrategy}
-      defaultRoutingStrategy={defaultRoutingStrategy}
-      onRoutingStrategyChange={onRoutingStrategyChange}
       disabled={isSelectorDisabled}
     />
   )
@@ -102,12 +83,16 @@ export function PlaygroundInputControls({
       </PromptInputButton>
     ) : (
       <PromptInputButton
-        className='bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground h-10 px-3.5 font-medium shadow-sm md:h-9'
+        className='bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground h-10 rounded-xl px-3.5 font-medium shadow-sm md:h-9'
         disabled={!canSubmit}
         type='submit'
         variant='default'
       >
-        <SendIcon aria-hidden='true' size={16} />
+        <SendIcon
+          aria-hidden='true'
+          className='motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5 motion-safe:group-hover/button:-translate-y-0.5'
+          size={16}
+        />
         <span className='hidden sm:inline'>{t('Send')}</span>
         <span className='sr-only sm:hidden'>{t('Send')}</span>
       </PromptInputButton>
@@ -126,7 +111,7 @@ export function PlaygroundInputControls({
         </div>
       </div>
 
-      <div className='hidden min-w-0 items-center gap-2 md:flex'>
+      <div className='hidden min-w-0 items-center gap-2 md:flex @max-[64rem]/content:pr-14'>
         {renderSelector()}
         {renderSubmitButton()}
       </div>

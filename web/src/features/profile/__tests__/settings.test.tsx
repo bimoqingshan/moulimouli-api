@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -235,6 +236,23 @@ describe('notifications a user receives', () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalled())
   }
 
+  it('switches the selected method and its fields from the keyboard', async () => {
+    const user = userEvent.setup()
+    renderNotificationTab(ROLE.USER, { notify_type: 'email' })
+    const email = screen.getByRole('button', { name: 'Email', pressed: true })
+    expect(screen.getByLabelText('Notification Email')).toBeVisible()
+    email.focus()
+    await user.keyboard('{ArrowRight}{Enter}')
+    expect(
+      screen.getByRole('button', { name: 'Webhook', pressed: true })
+    ).toHaveFocus()
+    expect(email).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      screen.queryByLabelText('Notification Email')
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Webhook URL')).toBeVisible()
+  })
+
   it.each([
     { name: 'user', role: ROLE.USER, channel: undefined },
     { name: 'admin', role: ROLE.ADMIN, channel: false },
@@ -292,9 +310,9 @@ describe('notifications a user receives', () => {
     })
     expect(threshold).toHaveValue(null)
     expect(threshold).toHaveAttribute('placeholder', '0.002')
-    expect(
-      screen.getByText('Leave empty to use the site default ($0.002)')
-    ).toBeInTheDocument()
+    expect(threshold).toHaveAccessibleDescription(
+      'Leave empty to use the site default ($0.002)'
+    )
     await save(onUpdate)
     expect(sentBody(put)).toMatchObject({ quota_warning_threshold: 0 })
   })

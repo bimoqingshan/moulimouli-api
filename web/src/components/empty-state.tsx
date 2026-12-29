@@ -20,7 +20,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { MouliOrb } from '@/components/brand'
+import emptyIllustration from '@/assets/scenes/empty-cutout.webp'
 import {
   Empty,
   EmptyContent,
@@ -32,7 +32,9 @@ import {
 import { cn } from '@/lib/utils'
 
 interface EmptyStateProps {
+  illustration?: string
   icon?: LucideIcon
+  iconElement?: ReactNode
   title?: string
   description?: string
   action?: ReactNode
@@ -43,28 +45,38 @@ interface EmptyStateProps {
 export function EmptyState(props: EmptyStateProps) {
   const { t } = useTranslation()
   const Icon = props.icon
+  const icon = props.iconElement ?? (Icon && <Icon className='size-6' />)
 
   return (
     <Empty
       className={cn(
         'min-h-[300px] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150',
-        props.bordered && 'border',
+        props.bordered && 'bg-card rounded-2xl border border-solid',
         props.className
       )}
     >
-      <EmptyHeader>
-        {Icon ? (
-          <EmptyMedia variant='icon'>
-            <Icon className='size-6' />
+      <EmptyHeader className='w-full'>
+        {icon ? (
+          <EmptyMedia variant='icon' aria-hidden='true' className='rounded-2xl'>
+            {icon}
           </EmptyMedia>
         ) : (
-          <div className='mb-1 flex items-center justify-center'>
-            <MouliOrb size={56} state='idle' />
-          </div>
+          <img
+            src={props.illustration ?? emptyIllustration}
+            alt=''
+            width={96}
+            height={96}
+            loading='lazy'
+            className='mb-2 size-24 max-w-full object-contain dark:brightness-90'
+          />
         )}
-        <EmptyTitle>{props.title ?? t('No Data')}</EmptyTitle>
+        <EmptyTitle className='wrap-anywhere'>
+          {props.title ?? t('No Data')}
+        </EmptyTitle>
         {props.description != null && (
-          <EmptyDescription>{props.description}</EmptyDescription>
+          <EmptyDescription className='wrap-anywhere'>
+            {props.description}
+          </EmptyDescription>
         )}
       </EmptyHeader>
       {props.action != null && <EmptyContent>{props.action}</EmptyContent>}

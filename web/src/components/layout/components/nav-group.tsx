@@ -65,8 +65,12 @@ export function NavGroup({ title, items }: NavGroupProps) {
   const href = useLocation({ select: (location) => location.href })
 
   return (
-    <SidebarGroup className='px-2.5 py-1.5 group-data-[collapsible=icon]:px-2'>
-      <SidebarGroupLabel className='text-muted-foreground px-2.5 text-xs font-medium tracking-normal normal-case'>
+    <SidebarGroup
+      role='group'
+      aria-label={title}
+      className='px-3 py-1.5 group-data-[collapsible=icon]:px-2'
+    >
+      <SidebarGroupLabel className='text-muted-foreground after:bg-sidebar-border gap-3 px-2.5 text-xs font-medium tracking-normal normal-case after:h-px after:flex-1'>
         {title}
       </SidebarGroupLabel>
       <SidebarMenu>
@@ -121,7 +125,7 @@ function NavBadge({ children }: { children: ReactNode }) {
  * Sidebar menu link item
  */
 function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
-  const { isMobile, setOpenMobile, state } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
   const isActive = checkIsActive(href, item)
   return (
     <SidebarMenuItem>
@@ -140,12 +144,6 @@ function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
         {item.icon && <item.icon className='shrink-0' />}
         <span className='min-w-0 flex-1 truncate'>{item.title}</span>
         {item.badge && <NavBadge>{item.badge}</NavBadge>}
-        {isActive && state !== 'collapsed' && !item.badge && (
-          <span
-            aria-hidden='true'
-            className='orbis-active-dot ms-auto size-1.5 shrink-0 rounded-full'
-          />
-        )}
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
@@ -189,14 +187,18 @@ function SidebarMenuCollapsible({
         {item.icon && <item.icon className='shrink-0' />}
         <span className='min-w-0 flex-1 truncate'>{item.title}</span>
         {item.badge && <NavBadge>{item.badge}</NavBadge>}
-        <ChevronRight className='ms-auto size-4 shrink-0 transition-transform duration-200 group-data-[panel-open]/collapsible-trigger:rotate-90' />
+        <ChevronRight
+          aria-hidden='true'
+          className='ms-auto size-4 shrink-0 group-data-[panel-open]/collapsible-trigger:rotate-90 motion-safe:transition-transform motion-safe:duration-200'
+        />
       </CollapsibleTrigger>
       <CollapsibleContent className='CollapsibleContent'>
-        <SidebarMenuSub>
+        <SidebarMenuSub className='me-0 pe-0'>
           {item.items.map((subItem) => (
             <SidebarMenuSubItem key={subItem.title}>
               <SidebarMenuSubButton
                 isActive={checkIsActive(href, subItem)}
+                className='h-10 gap-2.5 rounded-lg md:h-9'
                 render={
                   <Link
                     to={subItem.url}
@@ -242,7 +244,10 @@ function SidebarMenuCollapsedDropdown({
           {item.icon && <item.icon className='shrink-0' />}
           <span className='min-w-0 flex-1 truncate'>{item.title}</span>
           {item.badge && <NavBadge>{item.badge}</NavBadge>}
-          <ChevronRight className='ms-auto size-4 shrink-0 transition-transform duration-200 group-data-[popup-open]/dropdown-trigger:rotate-90' />
+          <ChevronRight
+            aria-hidden='true'
+            className='ms-auto size-4 shrink-0 group-data-[popup-open]/dropdown-trigger:rotate-90 motion-safe:transition-transform motion-safe:duration-200'
+          />
         </DropdownMenuTrigger>
         <DropdownMenuContent side='right' align='start' sideOffset={4}>
           <DropdownMenuGroup>

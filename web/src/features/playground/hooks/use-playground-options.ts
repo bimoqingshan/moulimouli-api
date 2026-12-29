@@ -39,22 +39,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { memberGroupLabel } from '@/lib/member-group'
-import { requireServerSuccess } from '@/lib/server-error-message'
 
-import { getUserGroups, getUserModels } from '../api'
-import {
-  getGroupFallback,
-  getModelFallback,
-  getOptionLoadErrorMessage,
-  shouldClearModelForGroup,
-} from '../lib'
-import type { GroupOption, ModelOption, PlaygroundConfig } from '../types'
+import { getUserModels } from '../api'
+import { DEFAULT_GROUP } from '../constants'
+import { getModelFallback, getOptionLoadErrorMessage } from '../lib'
+import type { ModelOption, PlaygroundConfig } from '../types'
 
 type UsePlaygroundOptionsParams = {
-  currentGroup: string
   currentModel: string
-  setGroups: (groups: GroupOption[]) => void
   requestedModel?: string
   setModels: (models: ModelOption[]) => void
   updateConfig: <K extends keyof PlaygroundConfig>(
@@ -64,9 +56,7 @@ type UsePlaygroundOptionsParams = {
 }
 
 export function usePlaygroundOptions({
-  currentGroup,
   currentModel,
-  setGroups,
   setModels,
   requestedModel,
   updateConfig,
@@ -80,19 +70,8 @@ export function usePlaygroundOptions({
     isError: isModelsError,
     isLoading: isLoadingModels,
   } = useQuery({
-    queryKey: ['playground-models', currentGroup],
-    queryFn: async () =>
-      requireServerSuccess(await getUserModels(currentGroup)),
-    enabled: currentGroup !== '',
-  })
-
-  const {
-    data: groupsData,
-    error: groupsError,
-    isError: isGroupsError,
-  } = useQuery({
-    queryKey: ['playground-groups'],
-    queryFn: async () => requireServerSuccess(await getUserGroups()),
+    queryKey: ['playground-models', DEFAULT_GROUP],
+    queryFn: getUserModels,
   })
 
   useEffect(() => {
@@ -106,18 +85,6 @@ export function usePlaygroundOptions({
       )
     )
   }, [isModelsError, modelsError, t])
-
-  useEffect(() => {
-    if (!isGroupsError) return
-
-    handleServerError(
-      groupsError,
-      getOptionLoadErrorMessage(
-        groupsError,
-        t('Failed to load playground groups')
-      )
-    )
-  }, [isGroupsError, groupsError, t])
 
   useEffect(() => {
     if (!modelsData) return
@@ -134,38 +101,8 @@ export function usePlaygroundOptions({
     }
     const fallback = getModelFallback(modelsData, currentModel)
 
-    if (fallback) {
-      updateConfig('model', fallback)
-      return
-    }
-
-    if (shouldClearModelForGroup(modelsData, currentModel)) {
-      updateConfig('model', '')
-    }
+    if (fallback !== null) updateConfig('model', fallback)
   }, [modelsData, currentModel, setModels, updateConfig, requestedModel])
-
-  useEffect(() => {
-    if (!groupsData) return
-
-    const sortedGroups = [...groupsData].sort((a, b) => {
-      if (a.value === 'auto') return -1
-      if (b.value === 'auto') return 1
-      if (a.value === 'default') return -1
-      if (b.value === 'default') return 1
-      return a.value.localeCompare(b.value)
-    })
-    setGroups(
-      sortedGroups.map((group) => ({
-        ...group,
-        label: memberGroupLabel(group.value, t),
-      }))
-    )
-    const fallback = getGroupFallback(sortedGroups, currentGroup)
-
-    if (fallback) {
-      updateConfig('group', fallback)
-    }
-  }, [groupsData, currentGroup, setGroups, updateConfig, t])
 
   return {
     isLoadingModels,

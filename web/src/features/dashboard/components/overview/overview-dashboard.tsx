@@ -23,7 +23,6 @@ import {
   BookOpen,
   Boxes,
   Check,
-  ChevronDown,
   ChevronUp,
   Copy,
   CreditCard,
@@ -38,6 +37,7 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import consoleIllustration from '@/assets/scenes/console.webp'
 import { SectionPageLayout } from '@/components/layout'
 import {
   CardStaggerContainer,
@@ -45,6 +45,7 @@ import {
 } from '@/components/page-transition'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { Progress } from '@/components/ui/progress'
 import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
 import type { ApiKey } from '@/features/keys/types'
 import { SavingsStatement } from '@/features/wallet/components/ValuePanel'
@@ -184,19 +185,23 @@ function StartStepItem(props: {
     <li>
       <Link
         to={step.to}
+        aria-current={active ? 'step' : undefined}
         className={cn(
-          'group hover:bg-muted/50 focus-visible:ring-ring flex items-center gap-3 rounded-xl border px-3 py-3.5 transition-colors outline-none focus-visible:ring-2',
-          active && 'border-[var(--brand-accent)] bg-[var(--brand-accent-wash)]'
+          'group focus-visible:ring-ring flex h-full items-center gap-3 rounded-xl border px-3 py-3.5 outline-none focus-visible:ring-2 motion-safe:transition-colors @xl:px-4',
+          active
+            ? 'border-brand-accent/25 bg-brand-accent-wash hover:border-brand-accent/60'
+            : 'hover:bg-muted/60 border-transparent'
         )}
       >
         <IconBadge
           tone={step.completed ? 'success' : 'neutral'}
-          className={cn(active && 'bg-card text-[var(--brand-accent-ink)]')}
+          size='lg'
+          className={cn(active && 'bg-card text-brand-accent-ink shadow-xs')}
         >
           <Icon />
         </IconBadge>
         <span className='flex min-w-0 flex-1 flex-col gap-1'>
-          <span className='flex items-baseline gap-2 text-sm font-medium wrap-anywhere'>
+          <span className='flex items-baseline gap-2 text-sm font-semibold wrap-anywhere'>
             <span className='text-muted-foreground font-mono text-xs tabular-nums'>
               {index + 1}.
             </span>
@@ -261,14 +266,14 @@ function RequestPreview(props: {
   }
 
   return (
-    <div className='bg-muted/40 flex min-w-0 flex-col gap-3 rounded-xl border p-3 sm:p-4'>
+    <div className='bg-muted/55 flex min-w-0 flex-col gap-4 rounded-2xl p-3 @xl:p-4'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div className='flex min-w-0 flex-[1_1_10rem] items-center gap-2'>
           <IconBadge tone='neutral'>
             <TerminalSquare />
           </IconBadge>
           <div className='min-w-0'>
-            <div className='text-sm font-medium wrap-anywhere'>
+            <div className='text-sm font-semibold wrap-anywhere'>
               {t('First API request')}
             </div>
             <div className='text-muted-foreground text-xs wrap-anywhere'>
@@ -291,13 +296,19 @@ function RequestPreview(props: {
             {isCopying ? t('Loading') : t('Copy')}
           </Button>
         ) : (
-          <Button className='gateway-action h-9' render={<Link to='/keys' />}>
+          <Link
+            to='/keys'
+            className={cn(
+              buttonVariants(),
+              'gateway-action h-auto min-h-10 max-w-full px-4 py-2 whitespace-normal'
+            )}
+          >
             {t('Create API Key')}
-          </Button>
+          </Link>
         )}
       </div>
 
-      <pre className='bg-foreground text-background dark:bg-background dark:text-foreground flex-1 rounded-xl p-3 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap sm:p-4'>
+      <pre className='bg-foreground text-background dark:bg-background dark:text-foreground min-w-0 flex-1 rounded-xl p-3 text-xs leading-5 wrap-anywhere whitespace-pre-wrap @xl:p-4'>
         <code>{previewCurl}</code>
       </pre>
       <div className='grid gap-2'>
@@ -332,14 +343,19 @@ function QuickActionItem(props: { action: QuickAction }) {
   const Icon = props.action.icon
 
   return (
-    <Button
-      variant='outline'
-      className='bg-card h-auto min-w-0 justify-start gap-3 rounded-xl px-3 py-3 text-start whitespace-normal'
-      render={<Link to={props.action.to} />}
+    <Link
+      to={props.action.to}
+      className={cn(
+        buttonVariants({ variant: 'ghost' }),
+        'group/quick h-auto min-w-0 justify-start gap-3 rounded-xl px-3 py-3 text-start whitespace-normal'
+      )}
     >
-      <span className='bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg'>
-        <Icon className='size-4' aria-hidden='true' />
-      </span>
+      <IconBadge
+        size='title'
+        className='group-hover/quick:bg-brand-accent-wash group-hover/quick:text-brand-accent-ink group-focus-visible/quick:text-brand-accent-ink motion-safe:transition-colors'
+      >
+        <Icon />
+      </IconBadge>
       <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
         <span className='text-sm font-medium wrap-anywhere'>
           {props.action.title}
@@ -348,7 +364,7 @@ function QuickActionItem(props: { action: QuickAction }) {
           {props.action.description}
         </span>
       </span>
-    </Button>
+    </Link>
   )
 }
 
@@ -358,12 +374,21 @@ function CompactQuickAction(props: { action: QuickAction }) {
     <Link
       to={props.action.to}
       className={cn(
-        buttonVariants({ variant: 'outline' }),
-        'bg-card h-auto min-h-10 min-w-0 justify-start gap-2 px-3 py-2 whitespace-normal sm:justify-center'
+        buttonVariants({ variant: 'ghost' }),
+        'group/quick hover:bg-brand-accent-wash hover:text-brand-accent-ink dark:hover:bg-brand-accent-wash h-auto min-h-11 min-w-0 flex-[1_1_calc(50%-0.5rem)] justify-start gap-2 rounded-xl px-2 py-2 text-start whitespace-normal @3xl:flex-1 @3xl:px-3 @5xl:gap-3'
       )}
     >
-      <Icon aria-hidden className='text-[var(--brand-accent-ink)]' />
-      <span className='wrap-anywhere'>{props.action.title}</span>
+      <IconBadge
+        size='sm'
+        className='bg-brand-accent-wash text-brand-accent-ink group-hover/quick:bg-card rounded-lg motion-safe:transition-colors'
+      >
+        <Icon />
+      </IconBadge>
+      <span className='min-w-0 flex-1 wrap-anywhere'>{props.action.title}</span>
+      <ArrowRight
+        aria-hidden
+        className='text-muted-foreground/70 group-hover/quick:text-brand-accent-ink hidden size-3.5 motion-safe:transition-transform motion-safe:group-hover/quick:translate-x-0.5 @5xl:block'
+      />
     </Link>
   )
 }
@@ -521,6 +546,10 @@ export function OverviewDashboard() {
   const setupGuideExpanded =
     manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete)
   const firstIncompleteStep = startSteps.findIndex((step) => !step.completed)
+  const setupProgress = t('Setup progress: {{completed}}/{{total}}', {
+    completed: completedStepCount,
+    total: startSteps.length,
+  })
   const showContentPanels =
     showApiInfoPanel ||
     showAnnouncementsPanel ||
@@ -530,7 +559,7 @@ export function OverviewDashboard() {
     const nextExpanded = !setupGuideExpanded
     setManualSetupGuideExpanded(nextExpanded)
     saveSetupGuideExpanded(nextExpanded)
-    if (!nextExpanded && setupComplete) {
+    if (!nextExpanded) {
       setupGuideToggleRef.current?.focus()
     }
   }
@@ -539,11 +568,12 @@ export function OverviewDashboard() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Overview')}</SectionPageLayout.Title>
       <SectionPageLayout.Actions>
-        {setupStatusReady && setupComplete && (
+        {setupStatusReady && (
           <Button
             ref={setupGuideToggleRef}
+            title={setupComplete ? undefined : setupProgress}
             variant='outline'
-            className='min-h-9 max-w-[55vw] whitespace-normal'
+            className='h-auto min-h-10 max-w-[55vw] rounded-xl px-4 py-2 whitespace-normal'
             aria-expanded={setupGuideExpanded}
             aria-controls={setupGuideId}
             onClick={handleSetupGuideToggle}
@@ -554,25 +584,40 @@ export function OverviewDashboard() {
         )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='@container flex min-w-0 flex-col gap-5'>
+        <div className='@container flex min-w-0 flex-col gap-5 sm:gap-6'>
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
-              <div className='bg-card min-w-0 space-y-5 rounded-2xl border p-4 shadow-xs sm:p-5'>
-                <div className='flex flex-wrap items-start justify-between gap-3'>
-                  <div className='min-w-0 flex-[1_1_18rem] space-y-1.5'>
-                    <h3 className='text-xl font-semibold tracking-tight text-balance sm:text-2xl'>
-                      {t('Build on your API gateway in minutes')}
-                    </h3>
-                    <p className='text-muted-foreground text-sm'>
-                      {t('Setup progress: {{completed}}/{{total}}', {
-                        completed: completedStepCount,
-                        total: startSteps.length,
-                      })}
-                    </p>
+              <div className='bg-card min-w-0 space-y-5 rounded-3xl border p-4 shadow-xs @xl:p-6'>
+                <div className='flex flex-wrap items-center justify-between gap-x-5 gap-y-3'>
+                  <div className='flex min-w-0 flex-[1_1_22rem] items-center gap-3 @xl:gap-5'>
+                    <img
+                      src={consoleIllustration}
+                      width={176}
+                      height={88}
+                      alt=''
+                      className='aspect-[4/3] h-auto w-20 shrink-0 rounded-xl object-cover @xl:aspect-2/1 @xl:w-32 @xl:rounded-2xl @5xl:w-44 dark:brightness-90'
+                    />
+                    <div className='min-w-0 space-y-2.5'>
+                      <h2 className='text-xl font-semibold tracking-tight text-balance wrap-anywhere @xl:text-2xl'>
+                        {t('Build on your API gateway in minutes')}
+                      </h2>
+                      <div className='flex flex-wrap items-center gap-x-3 gap-y-2'>
+                        <span className='text-muted-foreground text-sm tabular-nums'>
+                          {setupProgress}
+                        </span>
+                        <Progress
+                          value={completedStepCount}
+                          max={startSteps.length}
+                          aria-label={t('Setup guide')}
+                          getAriaValueText={() => setupProgress}
+                          className='**:data-[slot=progress-indicator]:bg-brand-accent w-28 max-w-full motion-reduce:**:data-[slot=progress-indicator]:transition-none'
+                        />
+                      </div>
+                    </div>
                   </div>
                   <Button
                     variant='ghost'
-                    className='text-muted-foreground min-h-9'
+                    className='text-muted-foreground h-auto min-h-10 max-w-full rounded-xl py-2 whitespace-normal'
                     aria-expanded={setupGuideExpanded}
                     aria-controls={setupGuideId}
                     onClick={handleSetupGuideToggle}
@@ -581,8 +626,8 @@ export function OverviewDashboard() {
                     {t('Hide setup guide')}
                   </Button>
                 </div>
-                <div className='grid min-w-0 gap-4 @3xl:grid-cols-2'>
-                  <ol className='grid min-w-0 content-start gap-2.5'>
+                <div className='grid min-w-0 gap-4 @3xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] @5xl:gap-6'>
+                  <ol className='grid min-w-0 gap-1 @3xl:auto-rows-fr'>
                     {startSteps.map((step, index) => (
                       <StartStepItem
                         key={step.to}
@@ -600,12 +645,12 @@ export function OverviewDashboard() {
                 {visibleQuickActions.length > 0 && (
                   <nav
                     aria-label={t('Recommended actions')}
-                    className='space-y-3 border-t pt-4'
+                    className='space-y-2 border-t pt-4'
                   >
-                    <h3 className='text-sm font-semibold'>
+                    <h2 className='text-base font-semibold tracking-tight'>
                       {t('Recommended actions')}
-                    </h3>
-                    <div className='grid gap-2.5 @lg:grid-cols-2 @5xl:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]'>
+                    </h2>
+                    <div className='grid gap-1 @lg:grid-cols-2 @5xl:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]'>
                       {visibleQuickActions.map((action) => (
                         <QuickActionItem key={action.to} action={action} />
                       ))}
@@ -615,49 +660,15 @@ export function OverviewDashboard() {
               </div>
             )}
           </div>
-          {setupStatusReady && !setupGuideExpanded && !setupComplete && (
-            <div className='bg-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 sm:px-5'>
-              <div className='flex min-w-0 items-center gap-3'>
-                <IconBadge tone='neutral'>
-                  <ListChecks />
-                </IconBadge>
-                <div className='min-w-0 space-y-1'>
-                  <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
-                    <h3 className='text-sm font-semibold'>
-                      {t('Setup guide')}
-                    </h3>
-                    <span className='text-xs font-medium text-[var(--brand-accent-ink)]'>
-                      {t('Setup progress: {{completed}}/{{total}}', {
-                        completed: completedStepCount,
-                        total: startSteps.length,
-                      })}
-                    </span>
-                  </div>
-                  <p className='text-muted-foreground text-xs'>
-                    {t('Setup guide is collapsed. Expand it anytime.')}
-                  </p>
-                </div>
-              </div>
-              <Button
-                className='gateway-action min-h-9'
-                aria-expanded={setupGuideExpanded}
-                aria-controls={setupGuideId}
-                onClick={handleSetupGuideToggle}
-              >
-                {t('Show setup guide')}
-                <ChevronDown data-icon='inline-end' />
-              </Button>
-            </div>
-          )}
           <SummaryCards />
           {!setupGuideExpanded &&
             setupStatusReady &&
             visibleQuickActions.length > 0 && (
               <nav
                 aria-label={t('Recommended actions')}
-                className='grid grid-cols-2 gap-2 @2xl:flex @2xl:flex-wrap @2xl:items-center'
+                className='bg-card flex min-w-0 flex-wrap gap-1 rounded-2xl border p-1.5 shadow-xs @3xl:gap-2 @5xl:p-2'
               >
-                <span className='text-muted-foreground mr-1 hidden text-sm font-medium @2xl:inline'>
+                <span className='text-muted-foreground hidden max-w-40 self-center border-r px-4 text-sm font-medium wrap-anywhere @5xl:block'>
                   {t('Recommended actions')}
                 </span>
                 {visibleQuickActions.map((action) => (

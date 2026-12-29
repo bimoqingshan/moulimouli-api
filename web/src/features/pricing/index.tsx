@@ -25,10 +25,8 @@ import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { Button } from '@/components/ui/button'
 import { ComboboxInput } from '@/components/ui/combobox-input'
-import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
-import { isApiKeyLinkEnabled } from '@/lib/nav-modules'
 
 import {
   LoadingSkeleton,
@@ -40,7 +38,7 @@ import {
 } from './components'
 import { CatalogHeader } from './components/catalog-header'
 import { ModelRoutes } from './components/ModelRoutes'
-import { EXCLUDED_GROUPS, VIEW_MODES, FILTER_ALL } from './constants'
+import { VIEW_MODES, FILTER_ALL } from './constants'
 import { useDiscovery } from './hooks/use-discovery'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
@@ -55,7 +53,6 @@ import { routeFamilies, matchingFamilies } from './lib/route-families'
 export function Pricing() {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const { status } = useStatus()
   const router = useRouter()
   const navigate = useNavigate({ from: '/pricing/' })
   const { model: selectedModelName } = useSearch({ from: '/pricing/' })
@@ -66,7 +63,6 @@ export function Pricing() {
     groupRatio,
     usableGroup,
     endpointMap,
-    autoGroups,
     modelOrder,
     isLoading,
     error,
@@ -79,7 +75,6 @@ export function Pricing() {
     searchInput,
     sortBy,
     vendorFilter,
-    groupFilter,
     quotaTypeFilter,
     endpointTypeFilter,
     tagFilter,
@@ -89,7 +84,6 @@ export function Pricing() {
     setSearchInput,
     setSortBy,
     setVendorFilter,
-    setGroupFilter,
     setQuotaTypeFilter,
     setEndpointTypeFilter,
     setTagFilter,
@@ -104,7 +98,7 @@ export function Pricing() {
     clearSearch,
   } = useFilters(models || [], modelOrder)
 
-  const discovery = useDiscovery(matches, groupFilter, models)
+  const discovery = useDiscovery(matches, FILTER_ALL, models)
   const [category, setCategory] = useState<ModelCategory>()
   const catalog = useMemo(() => routeFamilies(models), [models])
   const displayedModels = [
@@ -184,14 +178,6 @@ export function Pricing() {
     [models, selectedModelName]
   )
 
-  const availableGroups = useMemo(
-    () =>
-      Object.keys(usableGroup || {}).filter(
-        (g) => !EXCLUDED_GROUPS.includes(g)
-      ),
-    [usableGroup]
-  )
-
   function handleClearAll() {
     chooseCategory()
     discovery.setMode('all')
@@ -221,7 +207,6 @@ export function Pricing() {
     if (viewMode === VIEW_MODES.CARD) {
       return (
         <ModelRoutes
-          showRouting={isApiKeyLinkEnabled(status)}
           favorites={discovery.favorites}
           onFavorite={discovery.toggle}
           models={filteredModels}
@@ -235,7 +220,6 @@ export function Pricing() {
             usdExchangeRate,
             tokenUnit,
             showRechargePrice,
-            selectedGroup: groupFilter,
           }}
         />
       )
@@ -243,7 +227,6 @@ export function Pricing() {
 
     return (
       <PricingTable
-        showRouting={isApiKeyLinkEnabled(status)}
         models={Array.from(filteredFamilies, ([family, match]) => ({
           ...match,
           route_root: family.model_name,
@@ -252,7 +235,6 @@ export function Pricing() {
         usdExchangeRate={usdExchangeRate}
         tokenUnit={tokenUnit}
         showRechargePrice={showRechargePrice}
-        selectedGroup={groupFilter}
         perfByModel={discovery.perfByModel}
         metricState={discovery.metricState}
         onModelClick={handleModelClick}
@@ -263,9 +245,11 @@ export function Pricing() {
   if (isLoading) {
     return (
       <PublicLayout showMainContainer={false}>
-        <div className='mx-auto w-full max-w-7xl px-5 pt-24 pb-12 sm:px-8 sm:pt-28'>
-          <LoadingSkeleton viewMode={viewMode} />
-        </div>
+        <main className='dark:bg-background min-h-svh bg-white'>
+          <div className='mx-auto w-full max-w-7xl px-4 pt-19 pb-12 sm:px-8 sm:pt-26'>
+            <LoadingSkeleton viewMode={viewMode} />
+          </div>
+        </main>
       </PublicLayout>
     )
   }
@@ -274,16 +258,12 @@ export function Pricing() {
     quotaTypeFilter,
     endpointTypeFilter,
     vendorFilter,
-    groupFilter,
     tagFilter,
     onQuotaTypeChange: setQuotaTypeFilter,
     onEndpointTypeChange: setEndpointTypeFilter,
     onVendorChange: setVendorFilter,
-    onGroupChange: setGroupFilter,
     onTagChange: setTagFilter,
     vendors,
-    groups: availableGroups,
-    groupRatios: groupRatio,
     tags: availableTags,
     models: catalog,
     hasActiveFilters:
@@ -333,8 +313,8 @@ export function Pricing() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <main className='relative'>
-        <PageTransition className='relative mx-auto flex w-full max-w-7xl flex-col gap-5 px-5 pt-24 pb-12 sm:gap-6 sm:px-8 sm:pt-28'>
+      <main className='dark:bg-background relative min-h-svh bg-white'>
+        <PageTransition className='relative mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-19 pb-12 sm:gap-5 sm:px-8 sm:pt-26'>
           <CatalogHeader
             modelCount={modelCount}
             providerCount={vendors.length}
@@ -367,11 +347,11 @@ export function Pricing() {
               </Button>
             </div>
           )}
-          <div className='grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start'>
-            <div className='hover-scrollbar hidden lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto'>
+          <div className='grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start xl:gap-6'>
+            <div className='hover-scrollbar hidden min-w-0 lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:rounded-2xl'>
               <PricingSidebar {...filterProps} />
             </div>
-            <div className='flex min-w-0 flex-col gap-3'>
+            <div className='flex min-w-0 flex-col gap-3 sm:gap-4'>
               <PricingToolbar
                 filteredCount={filteredCount}
                 totalCount={modelCount}
@@ -422,7 +402,6 @@ export function Pricing() {
                   { path?: string; method?: string }
                 >) || {}
               }
-              autoGroups={autoGroups || []}
               priceRate={priceRate ?? 1}
               usdExchangeRate={usdExchangeRate ?? 1}
               tokenUnit={tokenUnit}

@@ -18,8 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useRef } from 'react'
 
-import { useStatus } from '@/hooks/use-status'
-
 import { PlaygroundChat } from './components/chat/playground-chat'
 import {
   PlaygroundInput,
@@ -31,27 +29,19 @@ import {
   usePlaygroundOptions,
   usePlaygroundState,
 } from './hooks'
-import type { PlaygroundRoutingStrategy } from './types'
 
 export function Playground({
   requestedModel,
 }: { requestedModel?: string } = {}) {
-  const { status } = useStatus()
   const inputRef = useRef<PlaygroundInputHandle>(null)
-  const defaultRoutingStrategy =
-    status?.default_routing_strategy ||
-    status?.data?.default_routing_strategy ||
-    'balanced'
   const {
     config,
     parameterEnabled,
     messages,
     isLoadingMessages,
     models,
-    groups,
     updateMessages,
     setModels,
-    setGroups,
     updateConfig,
     updateParameterEnabled,
     clearMessages,
@@ -84,9 +74,7 @@ export function Playground({
 
   const { isLoadingModels } = usePlaygroundOptions({
     requestedModel,
-    currentGroup: config.group,
     currentModel: config.model,
-    setGroups,
     setModels,
     updateConfig,
   })
@@ -116,21 +104,10 @@ export function Playground({
           ref={inputRef}
           config={config}
           disabled={isGenerating}
-          groups={groups}
-          groupValue={config.group}
           isGenerating={isGenerating}
           isModelLoading={isLoadingModels}
           modelValue={config.model}
           models={models}
-          onGroupChange={(value) => updateConfig('group', value)}
-          routingStrategy={config.routingStrategy}
-          defaultRoutingStrategy={defaultRoutingStrategy}
-          onRoutingStrategyChange={(strategy) =>
-            updateConfig(
-              'routingStrategy',
-              strategy as PlaygroundRoutingStrategy
-            )
-          }
           onConfigChange={updateConfig}
           onClearMessages={handleClearMessages}
           onModelChange={(value) => updateConfig('model', value)}

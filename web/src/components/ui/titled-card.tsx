@@ -71,8 +71,8 @@ export function TitledCard({
           headerClassName
         )}
       >
-        <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
-          <div className='flex min-w-0 items-center gap-3'>
+        <div className='flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between'>
+          <div className='flex min-w-0 items-center gap-3 sm:flex-[1_1_12rem]'>
             {icon != null && (
               <IconBadge size='title' tone={iconTone} className={iconClassName}>
                 {icon}
@@ -81,7 +81,7 @@ export function TitledCard({
             <div className='min-w-0'>
               <CardTitle
                 className={cn(
-                  'text-lg tracking-tight sm:text-xl',
+                  'text-lg tracking-tight wrap-anywhere sm:text-xl',
                   titleClassName
                 )}
               >
@@ -89,7 +89,10 @@ export function TitledCard({
               </CardTitle>
               {description != null && (
                 <CardDescription
-                  className={cn('text-xs sm:text-sm', descriptionClassName)}
+                  className={cn(
+                    'text-xs leading-relaxed wrap-anywhere sm:text-sm',
+                    descriptionClassName
+                  )}
                 >
                   {description}
                 </CardDescription>
@@ -97,7 +100,7 @@ export function TitledCard({
             </div>
           </div>
           {action != null && (
-            <div className='w-full shrink-0 sm:w-auto'>{action}</div>
+            <div className='w-full max-w-full min-w-0 sm:w-auto'>{action}</div>
           )}
         </div>
       </CardHeader>

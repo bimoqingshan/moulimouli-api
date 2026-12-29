@@ -41,8 +41,10 @@ export interface StatCardDetail {
 interface StatCardProps {
   title: string
   value: string | number
+  compact?: boolean
   fullValue?: string
   description: string
+  descriptionAtBottom?: boolean
   icon: LucideIcon
   sparkline?: number[]
   sparklineVariant?: StatCardSparklineVariant
@@ -56,12 +58,9 @@ interface StatCardProps {
 }
 
 const TONE_CLASSES: Record<StatCardTone, string> = {
-  'accent-1':
-    'from-overview-accent-1/80 via-overview-accent-1/45 to-overview-accent-1/5 dark:from-overview-accent-1/70 dark:via-overview-accent-1/30',
-  'accent-2':
-    'from-overview-accent-2/80 via-overview-accent-2/45 to-overview-accent-2/5 dark:from-overview-accent-2/70 dark:via-overview-accent-2/30',
-  'accent-3':
-    'from-overview-accent-3/80 via-overview-accent-3/45 to-overview-accent-3/5 dark:from-overview-accent-3/70 dark:via-overview-accent-3/30',
+  'accent-1': 'from-overview-accent-1/20 to-overview-accent-1/90',
+  'accent-2': 'from-overview-accent-2/20 to-overview-accent-2/90',
+  'accent-3': 'from-overview-accent-3/20 to-overview-accent-3/90',
 }
 
 const LINE_TONE_CLASSES: Record<StatCardTone, string> = {
@@ -155,7 +154,7 @@ function LineSparkline(props: { values?: number[]; tone: StatCardTone }) {
   return (
     <div
       className={cn(
-        'relative h-8 overflow-hidden rounded-lg',
+        'relative h-9 overflow-hidden @xs/stat:h-10',
         LINE_TONE_CLASSES[props.tone]
       )}
       aria-hidden='true'
@@ -167,7 +166,7 @@ function LineSparkline(props: { values?: number[]; tone: StatCardTone }) {
       >
         <defs>
           <linearGradient id={gradientId} x1='0' x2='0' y1='0' y2='1'>
-            <stop offset='0%' stopColor='currentColor' stopOpacity='0.24' />
+            <stop offset='0%' stopColor='currentColor' stopOpacity='0.32' />
             <stop offset='100%' stopColor='currentColor' stopOpacity='0' />
           </linearGradient>
         </defs>
@@ -190,13 +189,12 @@ function BarSparkline(props: { values?: number[]; tone: StatCardTone }) {
   const sparkline = normalizeSparkline(props.values)
 
   return (
-    <div className='flex h-8 items-end gap-1' aria-hidden='true'>
+    <div className='flex h-9 items-end gap-1 @xs/stat:h-10' aria-hidden='true'>
       {sparkline.map((bucket) => (
         <span
           key={bucket.position}
           className={cn(
             'flex-1 rounded-t-sm bg-linear-to-t',
-            bucket.height <= 0 && 'opacity-20',
             TONE_CLASSES[props.tone]
           )}
           style={{ height: `${bucket.height}%` }}
@@ -254,9 +252,9 @@ export function StatCard(props: StatCardProps) {
       role='group'
       aria-label={props.title}
       aria-busy={props.loading}
-      className='flex h-full min-w-0 flex-col gap-3'
+      className='@container/stat flex h-full min-w-0 flex-col gap-3'
     >
-      <div className='text-muted-foreground flex min-w-0 items-center gap-2 text-xs leading-snug font-medium @xl:text-sm'>
+      <div className='text-foreground/80 flex min-w-0 items-center gap-2 text-xs leading-snug font-medium @min-[12rem]/stat:text-sm'>
         <IconBadge tone={iconTone} size='stat'>
           <Icon />
         </IconBadge>
@@ -269,15 +267,28 @@ export function StatCard(props: StatCardProps) {
         </>
       ) : (
         <>
-          <div
-            title={props.fullValue}
-            className='text-xl font-semibold tracking-tight wrap-anywhere tabular-nums @xl:text-2xl'
-          >
-            {props.error ? '—' : props.value}
+          <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
+            <div
+              title={props.fullValue}
+              className={cn(
+                'leading-tight font-semibold tracking-tight wrap-anywhere tabular-nums',
+                props.compact
+                  ? 'text-xl sm:text-2xl'
+                  : 'text-[clamp(1.25rem,10cqi,2rem)]'
+              )}
+            >
+              {props.error ? '—' : props.value}
+            </div>
+            <p
+              className={cn(
+                'text-muted-foreground text-xs leading-relaxed wrap-anywhere',
+                props.descriptionAtBottom &&
+                  'border-border/60 mt-auto border-t pt-2.5'
+              )}
+            >
+              {props.description}
+            </p>
           </div>
-          <p className='text-muted-foreground text-xs leading-relaxed wrap-anywhere'>
-            {props.description}
-          </p>
           {props.action}
           {visualization && (
             <div className='mt-auto flex items-end gap-2'>
