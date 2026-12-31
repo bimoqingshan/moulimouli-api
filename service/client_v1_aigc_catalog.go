@@ -206,10 +206,31 @@ func BuildClientV1AIGCCatalog() (*ClientV1AIGCCatalog, error) {
 	for _, v := range model.GetVendors() {
 		vendors[v.ID] = v.Name
 	}
+	var abilityPriorities map[string]map[int]int64
+	if model.DB != nil {
+		if abilities, err := model.GetAllEnableAbilityWithChannels(); err == nil {
+			abilityPriorities = make(map[string]map[int]int64)
+			for _, ab := range abilities {
+				if ab.Group != "default" {
+					continue
+				}
+				prio := int64(0)
+				if ab.Priority != nil {
+					prio = *ab.Priority
+				}
+				if abilityPriorities[ab.Model] == nil {
+					abilityPriorities[ab.Model] = make(map[int]int64)
+				}
+				if existing, ok := abilityPriorities[ab.Model][ab.ChannelId]; !ok || prio > existing {
+					abilityPriorities[ab.Model][ab.ChannelId] = prio
+				}
+			}
+		}
+	}
 	items := model.GetPricing()
 	models := make([]ClientV1AIGCModelDTO, 0, len(items))
 	for _, item := range items {
-		dto, ok := convertPricingItemToAIGC(item, vendors[item.VendorID], rate)
+		dto, ok := convertPricingItemToAIGC(item, vendors[item.VendorID], rate, abilityPriorities[item.ModelName])
 		if !ok {
 			continue
 		}
@@ -254,21 +275,72 @@ func aigcUSDToMicrocredits(usd, exchangeRate float64) int64 {
 	return int64(math.Round(usd * exchangeRate * aigcMicrocreditsPerUnit))
 }
 
-func resolveEffectiveAIGCExpr(item model.Pricing) string {
-	if expr := strings.TrimSpace(item.BillingExpr); expr != "" {
-		return expr
+func stripAIGCExprMain(expr string) string {
+	expr = strings.TrimSpace(expr)
+	if before, _, found := strings.Cut(expr, "|||"); found {
+		return strings.TrimSpace(before)
 	}
+	return expr
+}
+
+// resolveEffectiveAIGCExprs returns all distinct pricing expressions across the
+// highest-priority enabled default-group routes for a model. When chanPriorities
+// is empty (for example in unit tests without DB state), all default-group routes
+// are included so multi-route pricing is always aggregated conservatively.
+func resolveEffectiveAIGCExprs(item model.Pricing, chanPriorities map[int]int64) []string {
+	var routes []model.PricingChannelRoute
 	for _, route := range item.ChannelRoutes {
-		if route.Group == "default" && strings.TrimSpace(route.BillingExpr) != "" {
-			return strings.TrimSpace(route.BillingExpr)
+		if route.Group == "default" {
+			routes = append(routes, route)
 		}
 	}
-	for _, route := range item.ChannelRoutes {
+	if len(routes) == 0 {
+		routes = item.ChannelRoutes
+	}
+	if len(routes) > 0 && len(chanPriorities) > 0 {
+		foundPrio := false
+		var maxPrio int64
+		for _, route := range routes {
+			if prio, ok := chanPriorities[route.ChannelID]; ok {
+				if !foundPrio || prio > maxPrio {
+					maxPrio = prio
+					foundPrio = true
+				}
+			}
+		}
+		if foundPrio {
+			filtered := make([]model.PricingChannelRoute, 0, len(routes))
+			for _, route := range routes {
+				if prio, ok := chanPriorities[route.ChannelID]; ok && prio == maxPrio {
+					filtered = append(filtered, route)
+				}
+			}
+			routes = filtered
+		}
+	}
+
+	topExpr := strings.TrimSpace(item.BillingExpr)
+	var out []string
+	seen := make(map[string]bool)
+	add := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || seen[trimmed] {
+			return
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	for _, route := range routes {
 		if strings.TrimSpace(route.BillingExpr) != "" {
-			return strings.TrimSpace(route.BillingExpr)
+			add(route.BillingExpr)
+		} else if topExpr != "" {
+			add(topExpr)
 		}
 	}
-	return ""
+	if len(out) == 0 && topExpr != "" {
+		add(topExpr)
+	}
+	return out
 }
 
 func detectAIGCCapability(item model.Pricing, expr string) (capability, protocol string, ok bool) {
@@ -298,20 +370,26 @@ func detectAIGCCapability(item model.Pricing, expr string) (capability, protocol
 	}
 }
 
-func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRate float64) (ClientV1AIGCModelDTO, bool) {
+func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRate float64, chanPriorities ...map[int]int64) (ClientV1AIGCModelDTO, bool) {
 	modelKey := strings.TrimSpace(item.ModelName)
 	if modelKey == "" {
 		return ClientV1AIGCModelDTO{}, false
 	}
-	expr := resolveEffectiveAIGCExpr(item)
-	capability, protocol, ok := detectAIGCCapability(item, expr)
+	var prios map[int]int64
+	if len(chanPriorities) > 0 {
+		prios = chanPriorities[0]
+	}
+	exprs := resolveEffectiveAIGCExprs(item, prios)
+	capability, protocol, ok := detectAIGCCapability(item, strings.Join(exprs, "\n"))
 	if !ok {
 		return ClientV1AIGCModelDTO{}, false
 	}
 	// Strip request-level suffix after ||| so AST parsing sees only the pricing tree.
-	exprMain := expr
-	if before, _, found := strings.Cut(expr, "|||"); found {
-		exprMain = strings.TrimSpace(before)
+	exprMains := make([]string, 0, len(exprs))
+	for _, ex := range exprs {
+		if main := stripAIGCExprMain(ex); main != "" {
+			exprMains = append(exprMains, main)
+		}
 	}
 
 	dto := ClientV1AIGCModelDTO{
@@ -326,7 +404,7 @@ func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRat
 		Capability:       capability,
 		Protocol:         protocol,
 		PriceCurrency:    "credits",
-		SourceExpr:       expr,
+		SourceExpr:       strings.Join(exprs, " ; "),
 	}
 
 	schemaRes := aigcSchemaResolutions(item)
@@ -334,21 +412,21 @@ func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRat
 	switch capability {
 	case "text":
 		dto.BillingMode = "token"
-		dto.PriceTiers = buildAIGCTextPriceTiers(modelKey, exprMain, item, exchangeRate)
+		dto.PriceTiers = buildAIGCTextPriceTiers(modelKey, exprMains, item, exchangeRate)
 		dto.CapabilityConfig = buildAIGCTextCapabilityConfig(modelKey, item.Description)
 	case "image":
 		dto.BillingMode = "fixed_request"
-		tiers, priceRes, priceQuals := buildAIGCImagePriceTiers(modelKey, exprMain, item, schemaRes, schemaQuals, exchangeRate)
+		tiers, priceRes, priceQuals := buildAIGCImagePriceTiers(modelKey, exprMains, item, schemaRes, schemaQuals, exchangeRate)
 		dto.PriceTiers = tiers
 		dto.CapabilityConfig = buildAIGCImageCapabilityConfig(modelKey, item.Description, item.Tags, schemaRes, schemaQuals, priceRes, priceQuals)
 	case "video":
-		billingMode, refBilling, tiers, resolutions := buildAIGCVideoPriceTiers(modelKey, exprMain, item, schemaRes, exchangeRate)
+		billingMode, refBilling, tiers, resolutions := buildAIGCVideoPriceTiers(modelKey, exprMains, item, schemaRes, exchangeRate)
 		dto.BillingMode = billingMode
 		dto.ReferenceVideoBilling = refBilling
 		dto.PriceTiers = tiers
 		dto.CapabilityConfig = buildAIGCVideoCapabilityConfig(modelKey, item.Description, item.RouteConstraint, resolutions, refBilling)
 	case "audio":
-		billingMode, tiers := buildAIGCAudioPriceTiers(modelKey, protocol, exprMain, item, exchangeRate)
+		billingMode, tiers := buildAIGCAudioPriceTiers(modelKey, protocol, exprMains, item, exchangeRate)
 		dto.BillingMode = billingMode
 		dto.PriceTiers = tiers
 		dto.CapabilityConfig = buildAIGCAudioCapabilityConfig(modelKey, protocol, item.Description)
@@ -599,6 +677,57 @@ func unwrapTierValue(node ast.Node) ast.Node {
 		}
 	}
 	return node
+}
+
+func extractTierLabel(node ast.Node) string {
+	if node == nil {
+		return ""
+	}
+	if call, ok := node.(*ast.CallNode); ok {
+		if id, ok := call.Callee.(*ast.IdentifierNode); ok && id.Value == "tier" && len(call.Arguments) == 2 {
+			if s, ok := nodeString(call.Arguments[0]); ok {
+				return s
+			}
+		}
+	}
+	if bin, ok := node.(*ast.BinaryNode); ok && bin.Operator == "*" {
+		if lbl := extractTierLabel(bin.Left); lbl != "" {
+			return lbl
+		}
+		return extractTierLabel(bin.Right)
+	}
+	return ""
+}
+
+func parseTierLabelInfo(label string) (res string, qual string, isRef bool, isNoRef bool, isOffPeak bool, isHDR bool) {
+	lower := strings.ToLower(strings.TrimSpace(label))
+	if lower == "" {
+		return
+	}
+	if strings.Contains(lower, "off_peak") || strings.Contains(lower, "offpeak") {
+		isOffPeak = true
+	}
+	for tok := range strings.FieldsFuncSeq(lower, func(r rune) bool {
+		return r == '·' || r == '_' || r == '-' || r == '/' || r == ' '
+	}) {
+		if r := normalizeAIGCRes(tok); r != "" && res == "" {
+			res = r
+			continue
+		}
+		switch tok {
+		case "low", "medium", "high", "xhigh", "max":
+			if qual == "" {
+				qual = tok
+			}
+		case "yes", "ref", "v2v":
+			isRef = true
+		case "no":
+			isNoRef = true
+		case "hdr":
+			isHDR = true
+		}
+	}
+	return
 }
 
 func nodeNumber(node ast.Node) (float64, bool) {
@@ -1036,7 +1165,65 @@ func parseAIGCExprBranches(exprMain string) []exprBranch {
 	return flattenExprBranches(root, nil)
 }
 
-func buildAIGCTextPriceTiers(modelKey, exprMain string, item model.Pricing, rate float64) []ClientV1AIGCPriceTier {
+func buildAIGCTextPriceTiers(modelKey string, exprMains []string, item model.Pricing, rate float64) []ClientV1AIGCPriceTier {
+	if len(exprMains) == 0 {
+		return []ClientV1AIGCPriceTier{buildSingleAIGCTextPriceTier(modelKey, "", item, rate)}
+	}
+	parsed := make([]ClientV1AIGCPriceTier, 0, len(exprMains))
+	for _, ex := range exprMains {
+		parsed = append(parsed, buildSingleAIGCTextPriceTier(modelKey, ex, item, rate))
+	}
+	if len(parsed) == 1 {
+		return parsed
+	}
+
+	maxStats := func(t ClientV1AIGCPriceTier) (maxIn, maxOut, maxCr, maxCc int64) {
+		maxIn = t.InputTokenPriceMicrocredits
+		maxOut = t.OutputTokenPriceMicrocredits
+		maxCr = t.CachedTokenPriceMicrocredits
+		maxCc = t.CacheWriteTokenPriceMicrocredits
+		for _, r := range t.TokenPriceRules {
+			maxIn = max(maxIn, r.InputTokenPriceMicrocredits)
+			maxOut = max(maxOut, r.OutputTokenPriceMicrocredits)
+			maxCr = max(maxCr, r.CachedTokenPriceMicrocredits)
+			maxCc = max(maxCc, r.CacheWriteTokenPriceMicrocredits)
+		}
+		return
+	}
+
+	bestIdx := 0
+	bestIn, bestOut, _, _ := maxStats(parsed[0])
+	bestScore := bestIn + bestOut
+	for i := 1; i < len(parsed); i++ {
+		mi, mo, _, _ := maxStats(parsed[i])
+		if score := mi + mo; score > bestScore {
+			bestScore = score
+			bestIdx = i
+		}
+	}
+
+	best := parsed[bestIdx]
+	best.TokenPriceRules = slices.Clone(best.TokenPriceRules)
+	for i, other := range parsed {
+		if i == bestIdx {
+			continue
+		}
+		oi, oo, ocr, occ := maxStats(other)
+		best.InputTokenPriceMicrocredits = max(best.InputTokenPriceMicrocredits, oi)
+		best.OutputTokenPriceMicrocredits = max(best.OutputTokenPriceMicrocredits, oo)
+		best.CachedTokenPriceMicrocredits = max(best.CachedTokenPriceMicrocredits, ocr)
+		best.CacheWriteTokenPriceMicrocredits = max(best.CacheWriteTokenPriceMicrocredits, occ)
+		for j := range best.TokenPriceRules {
+			best.TokenPriceRules[j].InputTokenPriceMicrocredits = max(best.TokenPriceRules[j].InputTokenPriceMicrocredits, oi)
+			best.TokenPriceRules[j].OutputTokenPriceMicrocredits = max(best.TokenPriceRules[j].OutputTokenPriceMicrocredits, oo)
+			best.TokenPriceRules[j].CachedTokenPriceMicrocredits = max(best.TokenPriceRules[j].CachedTokenPriceMicrocredits, ocr)
+			best.TokenPriceRules[j].CacheWriteTokenPriceMicrocredits = max(best.TokenPriceRules[j].CacheWriteTokenPriceMicrocredits, occ)
+		}
+	}
+	return []ClientV1AIGCPriceTier{best}
+}
+
+func buildSingleAIGCTextPriceTier(modelKey, exprMain string, item model.Pricing, rate float64) ClientV1AIGCPriceTier {
 	branches := parseAIGCExprBranches(exprMain)
 	if len(branches) == 0 {
 		inUSD := item.ModelRatio * 2
@@ -1045,7 +1232,7 @@ func buildAIGCTextPriceTiers(modelKey, exprMain string, item model.Pricing, rate
 		if item.CacheRatio != nil {
 			crUSD = inUSD * *item.CacheRatio
 		}
-		return []ClientV1AIGCPriceTier{{
+		return ClientV1AIGCPriceTier{
 			Selector:                     map[string]string{},
 			Resolution:                   "*",
 			ProviderModelKey:             modelKey,
@@ -1053,7 +1240,7 @@ func buildAIGCTextPriceTiers(modelKey, exprMain string, item model.Pricing, rate
 			InputTokenPriceMicrocredits:  aigcUSDToMicrocredits(inUSD, rate),
 			OutputTokenPriceMicrocredits: aigcUSDToMicrocredits(outUSD, rate),
 			CachedTokenPriceMicrocredits: aigcUSDToMicrocredits(crUSD, rate),
-		}}
+		}
 	}
 
 	type parsedText struct {
@@ -1178,58 +1365,73 @@ func buildAIGCTextPriceTiers(modelKey, exprMain string, item model.Pricing, rate
 		}
 	}
 
-	return []ClientV1AIGCPriceTier{tier}
+	return tier
 }
 
-func buildAIGCImagePriceTiers(modelKey, exprMain string, item model.Pricing, schemaRes, schemaQuals []string, rate float64) ([]ClientV1AIGCPriceTier, []string, []string) {
-	branches := parseAIGCExprBranches(exprMain)
-	resOrder := []string{"0.5k", "1k", "1.5k", "2k", "3k", "4k", "8k"}
-	qualOrder := []string{"auto", "low", "medium", "high", "xhigh", "max"}
+type parsedImageRoute struct {
+	grid           map[string]map[string]int64
+	resPrices      map[string]int64
+	seenRes        map[string]bool
+	seenQual       map[string]bool
+	hasQualityCond bool
+	defaultPrice   int64
+	hasDefault     bool
+	flatPrice      int64
+	skipSchema4k   bool
+}
 
-	// grid[res][qual] = microcredits; "" means wildcard for that dimension.
-	grid := map[string]map[string]int64{}
+func parseSingleAIGCImageRoute(modelKey, exprMain string, schemaRes []string, rate float64) parsedImageRoute {
+	res := parsedImageRoute{
+		grid:      map[string]map[string]int64{},
+		resPrices: map[string]int64{},
+		seenRes:   map[string]bool{},
+		seenQual:  map[string]bool{},
+	}
+	resOrder := []string{"0.5k", "1k", "1.5k", "2k", "3k", "4k", "8k"}
 	setGrid := func(r, q string, mc int64) {
 		if mc <= 0 {
 			return
 		}
-		if grid[r] == nil {
-			grid[r] = map[string]int64{}
+		if res.grid[r] == nil {
+			res.grid[r] = map[string]int64{}
 		}
-		if mc > grid[r][q] {
-			grid[r][q] = mc
+		if mc > res.grid[r][q] {
+			res.grid[r][q] = mc
 		}
 	}
-	var defaultPrice int64
-	hasDefault := false
-	hasQualityCond := false
-	seenRes := map[string]bool{}
-	seenQual := map[string]bool{}
 
-	for _, b := range branches {
+	for _, b := range parseAIGCExprBranches(exprMain) {
 		coeffs := map[string]float64{}
 		extractLinearCoeffs(b.value, coeffs)
 		resList, qualList, _, _, mode, _, _, _, _, _, _, _, _ := parseCondInfo(b.conds)
 		if mode == "layer" {
 			continue
 		}
+		labelRes, labelQual, _, _, _, _ := parseTierLabelInfo(extractTierLabel(b.value))
+		if len(resList) == 0 && labelRes != "" {
+			resList = []string{labelRes}
+		}
+		if len(qualList) == 0 && labelQual != "" {
+			qualList = []string{labelQual}
+		}
 
 		// Handle Seedream pixel-band pricing (image_count_261 / 463 / 830 / 3600)
 		if p261, ok := coeffs["u:image_count_261"]; ok {
 			setGrid("1k", "", aigcUSDToMicrocredits(p261, rate))
 			setGrid("1.5k", "", aigcUSDToMicrocredits(p261, rate))
-			seenRes["1k"] = true
-			seenRes["1.5k"] = true
+			res.seenRes["1k"] = true
+			res.seenRes["1.5k"] = true
 			if p463, ok := coeffs["u:image_count_463"]; ok {
 				setGrid("2k", "", aigcUSDToMicrocredits(p463, rate))
-				seenRes["2k"] = true
+				res.seenRes["2k"] = true
 			}
 			if p3600, ok := coeffs["u:image_count_3600"]; ok {
 				setGrid("2k", "", aigcUSDToMicrocredits(p3600, rate))
-				seenRes["2k"] = true
+				res.seenRes["2k"] = true
 			}
 			if p830, ok := coeffs["u:image_count_830"]; ok {
 				setGrid("4k", "", aigcUSDToMicrocredits(p830, rate))
-				seenRes["4k"] = true
+				res.seenRes["4k"] = true
 			}
 			continue
 		}
@@ -1240,9 +1442,9 @@ func buildAIGCImagePriceTiers(modelKey, exprMain string, item model.Pricing, sch
 			setGrid("1k", "", aigcUSDToMicrocredits((cRate*4160+pRate*200)/1_000_000, rate))
 			setGrid("2k", "", aigcUSDToMicrocredits((cRate*6240+pRate*200)/1_000_000, rate))
 			setGrid("4k", "", aigcUSDToMicrocredits((cRate*10000+pRate*200)/1_000_000, rate))
-			seenRes["1k"] = true
-			seenRes["2k"] = true
-			seenRes["4k"] = true
+			res.seenRes["1k"] = true
+			res.seenRes["2k"] = true
+			res.seenRes["4k"] = true
 			continue
 		}
 
@@ -1259,14 +1461,14 @@ func buildAIGCImagePriceTiers(modelKey, exprMain string, item model.Pricing, sch
 		}
 		mc := aigcUSDToMicrocredits(usd, rate)
 		if len(qualList) > 0 {
-			hasQualityCond = true
+			res.hasQualityCond = true
 			for _, q := range qualList {
-				seenQual[q] = true
+				res.seenQual[q] = true
 			}
 		}
 		if len(resList) > 0 {
 			for _, r := range resList {
-				seenRes[r] = true
+				res.seenRes[r] = true
 				if len(qualList) > 0 {
 					for _, q := range qualList {
 						setGrid(r, q, mc)
@@ -1281,39 +1483,137 @@ func buildAIGCImagePriceTiers(modelKey, exprMain string, item model.Pricing, sch
 				setGrid("", q, mc)
 			}
 		} else {
-			defaultPrice = max(defaultPrice, mc)
-			hasDefault = true
+			res.defaultPrice = max(res.defaultPrice, mc)
+			res.hasDefault = true
 		}
 	}
 
-	if len(grid) == 0 {
-		if !hasDefault && item.ModelPrice > 0 {
-			defaultPrice = aigcUSDToMicrocredits(item.ModelPrice, rate)
+	if len(res.grid) == 0 {
+		res.flatPrice = res.defaultPrice
+		return res
+	}
+	if res.hasQualityCond {
+		return res
+	}
+
+	for r, qmap := range res.grid {
+		if r == "" {
+			continue
 		}
-		return []ClientV1AIGCPriceTier{{
-			Selector:              map[string]string{},
-			Resolution:            "*",
-			ProviderModelKey:      modelKey,
-			BillingMode:           "fixed_request",
-			UnitPriceMicrocredits: defaultPrice,
-		}}, nil, nil
+		for _, mc := range qmap {
+			if mc > res.resPrices[r] {
+				res.resPrices[r] = mc
+			}
+		}
+	}
+
+	lower := strings.ToLower(modelKey)
+	if res.hasDefault && res.defaultPrice > 0 {
+		switch {
+		case strings.Contains(lower, "seedream-5.5-3k"):
+			for _, r := range []string{"1.5k", "2k"} {
+				if res.resPrices[r] == 0 {
+					res.resPrices[r] = res.defaultPrice
+				}
+			}
+		case lower == "doubao-seedream-5-0-pro" || lower == "doubao-seedream-5-5" || lower == "seedream-5.5":
+			if res.resPrices["2k"] == 0 {
+				res.resPrices["2k"] = res.defaultPrice
+			}
+			res.skipSchema4k = true
+		case strings.Contains(lower, "nano-banana-3"):
+			for _, r := range []string{"1k", "2k", "4k"} {
+				if res.resPrices[r] == 0 {
+					res.resPrices[r] = res.defaultPrice
+				}
+			}
+		case strings.Contains(lower, "midjourney全系列-x"):
+			for _, r := range []string{"1k", "2k"} {
+				if res.resPrices[r] == 0 {
+					res.resPrices[r] = res.defaultPrice
+				}
+			}
+		default:
+			if res.resPrices["1k"] == 0 {
+				res.resPrices["1k"] = res.defaultPrice
+			}
+		}
+	}
+	for _, r := range resOrder {
+		if res.resPrices[r] == 0 && res.hasDefault && res.defaultPrice > 0 && slices.Contains(schemaRes, r) && !(res.skipSchema4k && r == "4k") {
+			res.resPrices[r] = res.defaultPrice
+		}
+	}
+	return res
+}
+
+func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pricing, schemaRes, schemaQuals []string, rate float64) ([]ClientV1AIGCPriceTier, []string, []string) {
+	resOrder := []string{"0.5k", "1k", "1.5k", "2k", "3k", "4k", "8k"}
+	qualOrder := []string{"auto", "low", "medium", "high", "xhigh", "max"}
+
+	routes := make([]parsedImageRoute, 0, len(exprMains))
+	for _, ex := range exprMains {
+		routes = append(routes, parseSingleAIGCImageRoute(modelKey, ex, schemaRes, rate))
+	}
+
+	anyQuality := false
+	var flatFloor int64
+	hasAnyDefault := false
+	for _, rt := range routes {
+		if rt.hasQualityCond {
+			anyQuality = true
+		}
+		if rt.flatPrice > flatFloor {
+			flatFloor = rt.flatPrice
+		}
+		if rt.hasDefault {
+			hasAnyDefault = true
+		}
 	}
 
 	// 2D resolution x quality pricing (e.g. gpt-image-2.6-flare-official / sunburst-official)
-	if hasQualityCond {
-		// Determine target resolutions (always include 1k when "" key exists)
+	if anyQuality {
+		grid := map[string]map[string]int64{}
+		seenRes := map[string]bool{}
+		seenQual := map[string]bool{}
+		setGrid := func(r, q string, mc int64) {
+			if mc <= 0 {
+				return
+			}
+			if grid[r] == nil {
+				grid[r] = map[string]int64{}
+			}
+			if mc > grid[r][q] {
+				grid[r][q] = mc
+			}
+		}
+		var defaultPrice int64
+		for _, rt := range routes {
+			defaultPrice = max(defaultPrice, rt.defaultPrice)
+			for r := range rt.seenRes {
+				seenRes[r] = true
+			}
+			for q := range rt.seenQual {
+				seenQual[q] = true
+			}
+			for r, qmap := range rt.grid {
+				for q, mc := range qmap {
+					setGrid(r, q, mc)
+				}
+			}
+		}
+
 		resList := make([]string, 0, len(resOrder))
 		for _, r := range resOrder {
-			if seenRes[r] || (r == "1k" && (len(grid[""]) > 0 || hasDefault)) {
+			if seenRes[r] || (r == "1k" && (len(grid[""]) > 0 || hasAnyDefault)) {
 				resList = append(resList, r)
 			}
 		}
-		// Determine target qualities (include "low" if any resolution has an untagged fallback branch)
 		qualSet := map[string]bool{}
 		for q := range seenQual {
 			qualSet[q] = true
 		}
-		if hasDefault || grid["2k"][""] > 0 || grid["4k"][""] > 0 {
+		if hasAnyDefault || grid["2k"][""] > 0 || grid["4k"][""] > 0 {
 			qualSet["low"] = true
 		}
 		qualList := make([]string, 0, len(qualOrder))
@@ -1333,9 +1633,10 @@ func buildAIGCImagePriceTiers(modelKey, exprMain string, item model.Pricing, sch
 				if mc == 0 && q == "low" && grid[r] != nil {
 					mc = grid[r][""]
 				}
-				if mc == 0 && r == "1k" && q == "low" && hasDefault {
+				if mc == 0 && r == "1k" && q == "low" && hasAnyDefault {
 					mc = defaultPrice
 				}
+				mc = max(mc, flatFloor)
 				if mc == 0 {
 					continue
 				}
@@ -1353,70 +1654,70 @@ func buildAIGCImagePriceTiers(modelKey, exprMain string, item model.Pricing, sch
 		}
 	}
 
-	// 1D per-resolution pricing
-	resPrices := map[string]int64{}
-	for r, qmap := range grid {
-		if r == "" {
-			continue
-		}
-		for _, mc := range qmap {
-			if mc > resPrices[r] {
-				resPrices[r] = mc
+	// 1D per-resolution or flat pricing across all highest-priority routes.
+	mergedRes := map[string]int64{}
+	for _, rt := range routes {
+		for r, mc := range rt.resPrices {
+			if mc > mergedRes[r] {
+				mergedRes[r] = mc
 			}
 		}
 	}
 
-	// Apply description-driven fallback fills for expressions with an `else` branch.
-	lower := strings.ToLower(modelKey)
-	skipSchemaFill4k := false
-	if hasDefault && defaultPrice > 0 {
-		switch {
-		case strings.Contains(lower, "seedream-5.5-3k"):
-			for _, r := range []string{"1.5k", "2k"} {
-				if resPrices[r] == 0 {
-					resPrices[r] = defaultPrice
-				}
-			}
-		case lower == "doubao-seedream-5-0-pro" || lower == "doubao-seedream-5-5" || lower == "seedream-5.5":
-			if resPrices["2k"] == 0 {
-				resPrices["2k"] = defaultPrice
-			}
-			skipSchemaFill4k = true
-		case strings.Contains(lower, "nano-banana-3"):
-			for _, r := range []string{"1k", "2k", "4k"} {
-				if resPrices[r] == 0 {
-					resPrices[r] = defaultPrice
-				}
-			}
-		case strings.Contains(lower, "midjourney全系列-x"):
-			for _, r := range []string{"1k", "2k"} {
-				if resPrices[r] == 0 {
-					resPrices[r] = defaultPrice
-				}
-			}
-		default:
-			if resPrices["1k"] == 0 {
-				resPrices["1k"] = defaultPrice
-			}
+	if len(mergedRes) == 0 {
+		if flatFloor <= 0 && item.ModelPrice > 0 {
+			flatFloor = aigcUSDToMicrocredits(item.ModelPrice, rate)
 		}
+		return []ClientV1AIGCPriceTier{{
+			Selector:              map[string]string{},
+			Resolution:            "*",
+			ProviderModelKey:      modelKey,
+			BillingMode:           "fixed_request",
+			UnitPriceMicrocredits: flatFloor,
+		}}, nil, nil
 	}
 
-	// Fill any schema resolution not explicitly matched by the expression using the default branch.
-	allRes := make([]string, 0, len(resPrices)+len(schemaRes))
+	// Apply flat route floor and each resolution-priced route's default fallback across the union.
+	allRes := make([]string, 0, len(mergedRes)+len(schemaRes))
 	for _, r := range resOrder {
-		if resPrices[r] > 0 {
-			allRes = append(allRes, r)
-		} else if hasDefault && defaultPrice > 0 && slices.Contains(schemaRes, r) && !(skipSchemaFill4k && r == "4k") {
-			resPrices[r] = defaultPrice
+		mc := max(mergedRes[r], flatFloor)
+		for _, rt := range routes {
+			if len(rt.resPrices) > 0 && rt.resPrices[r] == 0 && rt.hasDefault && rt.defaultPrice > 0 && !(rt.skipSchema4k && r == "4k") {
+				mc = max(mc, rt.defaultPrice)
+			}
+		}
+		if mergedRes[r] > 0 {
+			mergedRes[r] = mc
 			allRes = append(allRes, r)
 		}
 	}
 	for _, r := range schemaRes {
-		if !slices.Contains(allRes, r) && hasDefault && defaultPrice > 0 && !(skipSchemaFill4k && r == "4k") {
-			resPrices[r] = defaultPrice
+		if mergedRes[r] > 0 && !slices.Contains(allRes, r) {
 			allRes = append(allRes, r)
 		}
 	}
+
+	// If a flat route strictly dominates every resolution tier (e.g. CH#22 0.192 > CH#26 0.080/0.096/0.128),
+	// emit a single wildcard tier so all capability resolutions (including 0.5k on nano-banana-2) match cleanly.
+	if flatFloor > 0 {
+		allEqualToFlat := true
+		for _, r := range allRes {
+			if mergedRes[r] != flatFloor {
+				allEqualToFlat = false
+				break
+			}
+		}
+		if allEqualToFlat {
+			return []ClientV1AIGCPriceTier{{
+				Selector:              map[string]string{},
+				Resolution:            "*",
+				ProviderModelKey:      modelKey,
+				BillingMode:           "fixed_request",
+				UnitPriceMicrocredits: flatFloor,
+			}}, nil, nil
+		}
+	}
+
 	tiers := make([]ClientV1AIGCPriceTier, 0, len(allRes))
 	for _, r := range allRes {
 		tiers = append(tiers, ClientV1AIGCPriceTier{
@@ -1424,7 +1725,7 @@ func buildAIGCImagePriceTiers(modelKey, exprMain string, item model.Pricing, sch
 			Resolution:            "*",
 			ProviderModelKey:      modelKey,
 			BillingMode:           "fixed_request",
-			UnitPriceMicrocredits: resPrices[r],
+			UnitPriceMicrocredits: mergedRes[r],
 		})
 	}
 	_ = schemaQuals
@@ -1436,43 +1737,78 @@ type aigcVideoResSlot struct {
 	ref  int64
 }
 
-func buildAIGCVideoPriceTiers(modelKey, exprMain string, item model.Pricing, schemaRes []string, rate float64) (billingMode string, refBilling bool, tiers []ClientV1AIGCPriceTier, resolutions []string) {
-	branches := parseAIGCExprBranches(exprMain)
-	// Determine primary billing mode across all branches.
+type parsedVideoRoute struct {
+	billingMode string
+	refBilling  bool
+	byRes       map[string]*aigcVideoResSlot
+	defaultSlot aigcVideoResSlot
+	hasDefault  bool
+}
+
+func parseSingleAIGCVideoRoute(modelKey, exprMain string, schemaRes []string, rate float64) parsedVideoRoute {
+	rt := parsedVideoRoute{
+		byRes: map[string]*aigcVideoResSlot{},
+	}
 	hasTokens := strings.Contains(exprMain, `u("tokens")`)
 	hasSeconds := strings.Contains(exprMain, `u("seconds")`)
 	switch {
 	case hasTokens:
-		billingMode = "token"
+		rt.billingMode = "token"
 	case hasSeconds:
-		billingMode = "per_second"
+		rt.billingMode = "per_second"
 	default:
-		billingMode = "fixed_request"
+		rt.billingMode = "fixed_request"
 	}
 
-	byRes := map[string]*aigcVideoResSlot{}
-	var defaultSlot aigcVideoResSlot
-	hasDefault := false
-
 	getSlot := func(r string) *aigcVideoResSlot {
-		if byRes[r] == nil {
-			byRes[r] = &aigcVideoResSlot{}
+		if rt.byRes[r] == nil {
+			rt.byRes[r] = &aigcVideoResSlot{}
 		}
-		return byRes[r]
+		return rt.byRes[r]
+	}
+
+	branches := parseAIGCExprBranches(exprMain)
+	// First pass: check whether any non-off-peak/non-HDR branch exists so an off-peak
+	// else branch (e.g. minimax-h3-fast "off_peak·768p") never overrides peak pricing.
+	hasPeakOrSDR := false
+	for _, b := range branches {
+		_, _, _, _, _, bp, dr, _, _, _, _, _, _ := parseCondInfo(b.conds)
+		_, _, _, _, lblOffPeak, lblHDR := parseTierLabelInfo(extractTierLabel(b.value))
+		if bp == "" && lblOffPeak {
+			bp = "off_peak"
+		}
+		if dr == "" && lblHDR {
+			dr = "hdr"
+		}
+		if bp != "off_peak" && dr != "hdr" {
+			hasPeakOrSDR = true
+			break
+		}
 	}
 
 	for _, b := range branches {
 		coeffs := map[string]float64{}
 		extractLinearCoeffs(b.value, coeffs)
-		resList, _, condVideoRef, _, _, billingPeriod, dynamicRange, _, _, _, _, _, _ := parseCondInfo(b.conds)
-		if billingPeriod == "off_peak" || dynamicRange == "hdr" {
-			// Skip off-peak / HDR variants so default prices reflect standard peak rates.
-			if len(byRes) > 0 || hasDefault {
-				continue
-			}
+		resList, _, condVideoRef, videoRefNo, _, billingPeriod, dynamicRange, _, _, _, _, _, _ := parseCondInfo(b.conds)
+		labelRes, _, lblRef, _, lblOffPeak, lblHDR := parseTierLabelInfo(extractTierLabel(b.value))
+		if billingPeriod == "" && lblOffPeak {
+			billingPeriod = "off_peak"
 		}
+		if dynamicRange == "" && lblHDR {
+			dynamicRange = "hdr"
+		}
+		if !condVideoRef && !videoRefNo && lblRef {
+			condVideoRef = true
+		}
+		if len(resList) == 0 && labelRes != "" {
+			resList = []string{labelRes}
+		}
+		if (billingPeriod == "off_peak" || dynamicRange == "hdr") && hasPeakOrSDR {
+			continue
+		}
+
 		var unitMC, refMC int64
-		switch billingMode {
+		switch rt.billingMode {
 		case "token":
 			if raw, ok := coeffs["u:tokens"]; ok {
 				usdPerM := raw * 1_000_000
@@ -1482,7 +1818,7 @@ func buildAIGCVideoPriceTiers(modelKey, exprMain string, item model.Pricing, sch
 				mc := aigcUSDToMicrocredits(usdPerM, rate)
 				if condVideoRef {
 					refMC = mc
-					refBilling = true
+					rt.refBilling = true
 				} else {
 					unitMC = mc
 				}
@@ -1492,11 +1828,13 @@ func buildAIGCVideoPriceTiers(modelKey, exprMain string, item model.Pricing, sch
 			refSecUSD := coeffs["u:reference_seconds"]
 			mc := aigcUSDToMicrocredits(secUSD, rate)
 			if refSecUSD > 0 {
-				refBilling = true
-				refMC = aigcUSDToMicrocredits(refSecUSD, rate)
+				rt.refBilling = true
+				// AIGC replaces UnitPrice with ReferenceVideoUnitPrice for (output + ref) seconds,
+				// so the ref rate must be at least the output-second rate to avoid undercharging short refs.
+				refMC = max(mc, aigcUSDToMicrocredits(refSecUSD, rate))
 				unitMC = mc
 			} else if condVideoRef {
-				refBilling = true
+				rt.refBilling = true
 				refMC = mc
 			} else {
 				unitMC = mc
@@ -1520,26 +1858,130 @@ func buildAIGCVideoPriceTiers(modelKey, exprMain string, item model.Pricing, sch
 				}
 			}
 		} else {
-			if unitMC > defaultSlot.base {
-				defaultSlot.base = unitMC
+			if unitMC > rt.defaultSlot.base {
+				rt.defaultSlot.base = unitMC
 			}
-			if refMC > defaultSlot.ref {
-				defaultSlot.ref = refMC
+			if refMC > rt.defaultSlot.ref {
+				rt.defaultSlot.ref = refMC
 			}
-			hasDefault = true
+			rt.hasDefault = true
 		}
 	}
 
-	// Ensure any branch-only ref video model has a usable base rate, and vice versa.
+	if len(rt.byRes) > 0 && rt.hasDefault && (rt.defaultSlot.base > 0 || rt.defaultSlot.ref > 0) {
+		if fallbackRes := pickFallbackVideoRes(modelKey, rt.byRes, schemaRes); fallbackRes != "" {
+			s := getSlot(fallbackRes)
+			if rt.defaultSlot.base > s.base {
+				s.base = rt.defaultSlot.base
+			}
+			if rt.defaultSlot.ref > s.ref {
+				s.ref = rt.defaultSlot.ref
+			}
+			rt.defaultSlot = aigcVideoResSlot{}
+			rt.hasDefault = false
+		}
+	}
+	return rt
+}
+
+func buildAIGCVideoPriceTiers(modelKey string, exprMains []string, item model.Pricing, schemaRes []string, rate float64) (billingMode string, refBilling bool, tiers []ClientV1AIGCPriceTier, resolutions []string) {
+	routes := make([]parsedVideoRoute, 0, len(exprMains))
+	for _, ex := range exprMains {
+		routes = append(routes, parseSingleAIGCVideoRoute(modelKey, ex, schemaRes, rate))
+	}
+
+	hasToken, hasSecond := false, false
+	for _, rt := range routes {
+		switch rt.billingMode {
+		case "token":
+			hasToken = true
+		case "per_second":
+			hasSecond = true
+		}
+	}
+	switch {
+	case hasToken:
+		billingMode = "token"
+	case hasSecond:
+		billingMode = "per_second"
+	default:
+		billingMode = "fixed_request"
+	}
+
+	byRes := map[string]*aigcVideoResSlot{}
+	getSlot := func(r string) *aigcVideoResSlot {
+		if byRes[r] == nil {
+			byRes[r] = &aigcVideoResSlot{}
+		}
+		return byRes[r]
+	}
+	var flatSlot aigcVideoResSlot
+	hasFlat := false
+	var fixedCountFloor int64
+
+	for _, rt := range routes {
+		if rt.billingMode != billingMode {
+			// When a model mixes per-count (e.g. magi-2 CH#23 ¥4/条) with per-second routes,
+			// convert the per-count ceiling using the minimum video duration (4s) so AIGC >= API
+			// for every valid duration.
+			if billingMode == "per_second" && rt.billingMode == "fixed_request" {
+				if rt.defaultSlot.base > fixedCountFloor {
+					fixedCountFloor = rt.defaultSlot.base
+				}
+				for _, s := range rt.byRes {
+					if s.base > fixedCountFloor {
+						fixedCountFloor = s.base
+					}
+				}
+			}
+			continue
+		}
+		if rt.refBilling {
+			refBilling = true
+		}
+		if len(rt.byRes) == 0 {
+			if rt.defaultSlot.base > flatSlot.base {
+				flatSlot.base = rt.defaultSlot.base
+			}
+			if rt.defaultSlot.ref > flatSlot.ref {
+				flatSlot.ref = rt.defaultSlot.ref
+			}
+			hasFlat = true
+			continue
+		}
+		for r, s := range rt.byRes {
+			dst := getSlot(r)
+			if s.base > dst.base {
+				dst.base = s.base
+			}
+			if s.ref > dst.ref {
+				dst.ref = s.ref
+			}
+		}
+	}
+
+	if billingMode == "per_second" && fixedCountFloor > 0 {
+		minDur := int64(4)
+		perSecFloor := (fixedCountFloor + minDur - 1) / minDur
+		if perSecFloor > flatSlot.base {
+			flatSlot.base = perSecFloor
+			hasFlat = true
+		}
+	}
+
+	if billingMode != "per_second" && billingMode != "token" {
+		refBilling = false
+	}
+
 	if len(byRes) == 0 {
-		if !hasDefault && item.ModelPrice > 0 {
-			defaultSlot.base = aigcUSDToMicrocredits(item.ModelPrice, rate)
+		if !hasFlat && item.ModelPrice > 0 {
+			flatSlot.base = aigcUSDToMicrocredits(item.ModelPrice, rate)
 		}
-		if defaultSlot.base == 0 && defaultSlot.ref > 0 {
-			defaultSlot.base = defaultSlot.ref
+		if flatSlot.base == 0 && flatSlot.ref > 0 {
+			flatSlot.base = flatSlot.ref
 		}
-		if refBilling && defaultSlot.ref == 0 {
-			defaultSlot.ref = defaultSlot.base
+		if refBilling && flatSlot.ref == 0 {
+			flatSlot.ref = flatSlot.base
 		}
 		tier := ClientV1AIGCPriceTier{
 			Selector:         map[string]string{},
@@ -1548,45 +1990,30 @@ func buildAIGCVideoPriceTiers(modelKey, exprMain string, item model.Pricing, sch
 			BillingMode:      billingMode,
 		}
 		if billingMode == "token" {
-			tier.OutputTokenPriceMicrocredits = defaultSlot.base
+			tier.OutputTokenPriceMicrocredits = flatSlot.base
 			if refBilling {
-				tier.ReferenceVideoOutputTokenPriceMicrocredits = defaultSlot.ref
+				tier.ReferenceVideoOutputTokenPriceMicrocredits = flatSlot.ref
 			}
 		} else {
-			tier.UnitPriceMicrocredits = defaultSlot.base
+			tier.UnitPriceMicrocredits = flatSlot.base
 			if refBilling && billingMode == "per_second" {
-				tier.ReferenceVideoUnitPriceMicrocredits = defaultSlot.ref
+				tier.ReferenceVideoUnitPriceMicrocredits = flatSlot.ref
 			}
-		}
-		if billingMode != "per_second" && billingMode != "token" {
-			refBilling = false
 		}
 		// Return nil resolutions for flat-priced models so capability builder selects accurate per-family resolutions.
 		return billingMode, refBilling, []ClientV1AIGCPriceTier{tier}, nil
 	}
 
-	if hasDefault && defaultSlot.base > 0 {
-		fallbackRes := pickFallbackVideoRes(modelKey, byRes, schemaRes)
-		if fallbackRes != "" {
-			s := getSlot(fallbackRes)
-			if defaultSlot.base > s.base {
-				s.base = defaultSlot.base
-			}
-			if defaultSlot.ref > s.ref {
-				s.ref = defaultSlot.ref
-			}
-		}
-	}
-
-	if billingMode != "per_second" && billingMode != "token" {
-		refBilling = false
-	}
 	order := []string{"480p", "720p", "768p", "1080p", "2k", "4k"}
 	resolutions = make([]string, 0, len(byRes))
 	for _, r := range order {
 		s := byRes[r]
 		if s == nil {
 			continue
+		}
+		if hasFlat {
+			s.base = max(s.base, flatSlot.base)
+			s.ref = max(s.ref, flatSlot.ref)
 		}
 		if s.base == 0 && s.ref > 0 {
 			s.base = s.ref
@@ -1688,15 +2115,16 @@ func ensureVideoResolutions(res []string) []string {
 	return res
 }
 
-func buildAIGCAudioPriceTiers(modelKey, protocol, exprMain string, item model.Pricing, rate float64) (string, []ClientV1AIGCPriceTier) {
-	branches := parseAIGCExprBranches(exprMain)
+func buildAIGCAudioPriceTiers(modelKey, protocol string, exprMains []string, item model.Pricing, rate float64) (string, []ClientV1AIGCPriceTier) {
 	if protocol == "moulimouli-tts" {
 		var pUSD float64
-		for _, b := range branches {
-			coeffs := map[string]float64{}
-			extractLinearCoeffs(b.value, coeffs)
-			if coeffs["p"] > pUSD {
-				pUSD = coeffs["p"]
+		for _, exprMain := range exprMains {
+			for _, b := range parseAIGCExprBranches(exprMain) {
+				coeffs := map[string]float64{}
+				extractLinearCoeffs(b.value, coeffs)
+				if coeffs["p"] > pUSD {
+					pUSD = coeffs["p"]
+				}
 			}
 		}
 		if pUSD <= 0 && item.ModelRatio > 0 {
@@ -1711,31 +2139,29 @@ func buildAIGCAudioPriceTiers(modelKey, protocol, exprMain string, item model.Pr
 		}}
 	}
 
+	joined := strings.Join(exprMains, "\n")
 	billingMode := "per_second"
-	if !strings.Contains(exprMain, `u("seconds")`) && (strings.Contains(exprMain, `u("count")`) || strings.Contains(exprMain, `fixed(`)) {
+	if !strings.Contains(joined, `u("seconds")`) && (strings.Contains(joined, `u("count")`) || strings.Contains(joined, `fixed(`)) {
 		billingMode = "fixed_request"
 	}
+	// Take the maximum price across all modes and routes so dubbing/video_ref never undercharge.
 	var bestMC int64
-	for _, b := range branches {
-		coeffs := map[string]float64{}
-		extractLinearCoeffs(b.value, coeffs)
-		_, _, _, _, mode, _, _, _, _, _, _, _, _ := parseCondInfo(b.conds)
-		var usd float64
-		if billingMode == "per_second" {
-			usd = coeffs["u:seconds"]
-		} else {
-			usd = coeffs["u:count"]
-			if usd <= 0 {
-				usd = coeffs["fixed"]
+	for _, exprMain := range exprMains {
+		for _, b := range parseAIGCExprBranches(exprMain) {
+			coeffs := map[string]float64{}
+			extractLinearCoeffs(b.value, coeffs)
+			var usd float64
+			if billingMode == "per_second" {
+				usd = coeffs["u:seconds"]
+			} else {
+				usd = coeffs["u:count"]
+				if usd <= 0 {
+					usd = coeffs["fixed"]
+				}
 			}
-		}
-		mc := aigcUSDToMicrocredits(usd, rate)
-		if mode == "text" || mode == "audio_generation" || mode == "" {
-			if mc > bestMC {
+			if mc := aigcUSDToMicrocredits(usd, rate); mc > bestMC {
 				bestMC = mc
 			}
-		} else if bestMC == 0 && mc > 0 {
-			bestMC = mc
 		}
 	}
 	return billingMode, []ClientV1AIGCPriceTier{{

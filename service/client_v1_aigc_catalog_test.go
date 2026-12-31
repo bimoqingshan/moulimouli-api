@@ -2,6 +2,7 @@ package service
 
 import (
 	"compress/gzip"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -156,18 +157,18 @@ func TestConvertPricingItemToAIGC(t *testing.T) {
 			},
 		},
 		{
-			name: "audio per-second multi-mode",
+			name: "audio per-second multi-mode takes max",
 			item: model.Pricing{
 				ModelName:              "doubao-seed-audio-1-5-261128",
 				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAIAudio},
 				ChannelRoutes: []model.PricingChannelRoute{
-					{Group: "default", BillingExpr: `u("mode") == "separate" ? tier("separate", u("seconds") * 0.001053333333) : u("mode") == "dubbing" ? tier("dubbing", u("seconds") * 0.012038095238) : tier("text", u("seconds") * 0.00300952381)`},
+					{Group: "default", BillingExpr: `u("mode") == "separate" ? tier("separate", u("seconds") * 0.001053333333) : u("mode") == "dubbing" ? tier("dubbing", u("seconds") * 0.012038095238) : u("mode") == "video_ref" ? tier("video_ref", u("seconds") * 0.018057142858) : tier("text", u("seconds") * 0.00300952381)`},
 				},
 			},
 			wantOK: true, wantCap: "audio", wantProto: "moulimouli-audio", wantMode: "per_second",
 			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
 				require.Len(t, dto.PriceTiers, 1)
-				assert.Equal(t, int64(21067), dto.PriceTiers[0].UnitPriceMicrocredits)
+				assert.Equal(t, int64(126400), dto.PriceTiers[0].UnitPriceMicrocredits)
 			},
 		},
 		{
@@ -330,4 +331,355 @@ func TestConvertLiveSnapshotIfPresent(t *testing.T) {
 		t.Logf("  ZERO/ISSUE: %s", z)
 	}
 	assert.Empty(t, zeroPriced)
+}
+
+func TestAuditAllLiveModelsNoUndercharge(t *testing.T) {
+	path := os.Getenv("AIGC_PRICING_SNAPSHOT")
+	if path == "" {
+		const defaultSnapshot = "/Users/apple/.gemini/antigravity/brain/72e21852-c58e-41d1-ab50-1ff840dffe72/scratch/live_api_pricing_now.json.gz"
+		if _, err := os.Stat(defaultSnapshot); err == nil {
+			path = defaultSnapshot
+		} else {
+			t.Skip("AIGC_PRICING_SNAPSHOT not set")
+		}
+	}
+	f, err := os.Open(path)
+	require.NoError(t, err)
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	require.NoError(t, err)
+	defer gz.Close()
+	var resp struct {
+		Data []model.Pricing `json:"data"`
+	}
+	require.NoError(t, common.DecodeJson(gz, &resp))
+
+	const rate = 7.0
+	// Live default-group priorities on api.moulimouli.com: CH#21 is backup-only (-1), all others are 0.
+	buildPrios := func(item model.Pricing) map[int]int64 {
+		p := map[int]int64{}
+		for _, r := range item.ChannelRoutes {
+			if r.Group != "default" {
+				continue
+			}
+			if r.ChannelID == 21 {
+				p[r.ChannelID] = -1
+			} else {
+				p[r.ChannelID] = 0
+			}
+		}
+		return p
+	}
+
+	byKey := map[string]ClientV1AIGCModelDTO{}
+	var exported []ClientV1AIGCModelDTO
+	var undercharges []string
+
+	imagePrice := func(dto ClientV1AIGCModelDTO, res, qual string) int64 {
+		var best int64
+		for _, tier := range dto.PriceTiers {
+			tr := tier.Selector["imageResolution"]
+			tq := tier.Selector["quality"]
+			if (tr == "" || tr == res || res == "") && (tq == "" || tq == qual || qual == "") {
+				best = max(best, tier.UnitPriceMicrocredits)
+			}
+		}
+		return best
+	}
+	videoPrice := func(dto ClientV1AIGCModelDTO, res string, ref bool) int64 {
+		for _, tier := range dto.PriceTiers {
+			if tier.Resolution == "*" || tier.Resolution == res {
+				if dto.BillingMode == "token" {
+					if ref && dto.ReferenceVideoBilling {
+						return tier.ReferenceVideoOutputTokenPriceMicrocredits
+					}
+					return tier.OutputTokenPriceMicrocredits
+				}
+				if ref && dto.ReferenceVideoBilling && dto.BillingMode == "per_second" {
+					return tier.ReferenceVideoUnitPriceMicrocredits
+				}
+				return tier.UnitPriceMicrocredits
+			}
+		}
+		return 0
+	}
+
+	for _, item := range resp.Data {
+		prios := buildPrios(item)
+		dto, ok := convertPricingItemToAIGC(item, "", rate, prios)
+		if !ok {
+			continue
+		}
+		byKey[dto.ModelKey] = dto
+		exported = append(exported, dto)
+
+		// Exhaustive branch-level invariant check against every highest-priority default route.
+		exprs := resolveEffectiveAIGCExprs(item, prios)
+		for _, raw := range exprs {
+			main := stripAIGCExprMain(raw)
+			branches := parseAIGCExprBranches(main)
+			hasPeakOrSDR := false
+			for _, b := range branches {
+				_, _, _, _, _, bp, dr, _, _, _, _, _, _ := parseCondInfo(b.conds)
+				_, _, _, _, lblOffPeak, lblHDR := parseTierLabelInfo(extractTierLabel(b.value))
+				if bp == "" && lblOffPeak {
+					bp = "off_peak"
+				}
+				if dr == "" && lblHDR {
+					dr = "hdr"
+				}
+				if bp != "off_peak" && dr != "hdr" {
+					hasPeakOrSDR = true
+					break
+				}
+			}
+
+			for _, b := range branches {
+				coeffs := map[string]float64{}
+				extractLinearCoeffs(b.value, coeffs)
+				resList, qualList, hasRef, refNo, mode, bp, dr, _, _, _, _, _, _ := parseCondInfo(b.conds)
+				labelRes, labelQual, lblRef, _, lblOffPeak, lblHDR := parseTierLabelInfo(extractTierLabel(b.value))
+				if bp == "" && lblOffPeak {
+					bp = "off_peak"
+				}
+				if dr == "" && lblHDR {
+					dr = "hdr"
+				}
+				if !hasRef && !refNo && lblRef {
+					hasRef = true
+				}
+				if len(resList) == 0 && labelRes != "" {
+					resList = []string{labelRes}
+				}
+				if len(qualList) == 0 && labelQual != "" {
+					qualList = []string{labelQual}
+				}
+
+				switch dto.Capability {
+				case "text":
+					t := dto.PriceTiers[0]
+					maxIn, maxOut := t.InputTokenPriceMicrocredits, t.OutputTokenPriceMicrocredits
+					for _, r := range t.TokenPriceRules {
+						maxIn = max(maxIn, r.InputTokenPriceMicrocredits)
+						maxOut = max(maxOut, r.OutputTokenPriceMicrocredits)
+					}
+					apiIn := aigcUSDToMicrocredits(coeffs["p"], rate)
+					apiOut := aigcUSDToMicrocredits(coeffs["c"], rate)
+					if maxIn+1 < apiIn || maxOut+1 < apiOut {
+						undercharges = append(undercharges, dto.ModelKey+" text: got in/out "+string(rune(0))+assertFmt(maxIn, apiIn, maxOut, apiOut))
+					}
+				case "image":
+					if mode == "layer" {
+						continue
+					}
+					if p261, ok := coeffs["u:image_count_261"]; ok {
+						if got, want := imagePrice(dto, "1k", ""), aigcUSDToMicrocredits(p261, rate); got+1 < want {
+							undercharges = append(undercharges, dto.ModelKey+" image 1k(261)")
+						}
+						if p463, ok := coeffs["u:image_count_463"]; ok {
+							if got, want := imagePrice(dto, "2k", ""), aigcUSDToMicrocredits(p463, rate); got+1 < want {
+								undercharges = append(undercharges, dto.ModelKey+" image 2k(463)")
+							}
+						}
+						if p830, ok := coeffs["u:image_count_830"]; ok {
+							if got, want := imagePrice(dto, "4k", ""), aigcUSDToMicrocredits(p830, rate); got+1 < want {
+								undercharges = append(undercharges, dto.ModelKey+" image 4k(830)")
+							}
+						}
+						continue
+					}
+					var usd float64
+					switch {
+					case coeffs["u:image_count"] > 0:
+						usd = coeffs["u:image_count"]
+					case coeffs["image_count"] > 0:
+						usd = coeffs["image_count"]
+					case coeffs["u:count"] > 0:
+						usd = coeffs["u:count"]
+					case coeffs["fixed"] > 0:
+						usd = coeffs["fixed"]
+					}
+					want := aigcUSDToMicrocredits(usd, rate)
+					if want <= 0 {
+						continue
+					}
+					if len(resList) == 0 {
+						resList = []string{""}
+					}
+					if len(qualList) == 0 {
+						qualList = []string{""}
+					}
+					for _, r := range resList {
+						for _, q := range qualList {
+							got := imagePrice(dto, r, q)
+							if got+1 < want {
+								undercharges = append(undercharges, dto.ModelKey+" image "+r+":"+q+" got<want "+assertFmt(got, want, 0, 0))
+							}
+						}
+					}
+				case "video":
+					if (bp == "off_peak" || dr == "hdr") && hasPeakOrSDR {
+						continue
+					}
+					var want int64
+					switch {
+					case dto.BillingMode == "token" && coeffs["u:tokens"] > 0:
+						rawTok := coeffs["u:tokens"]
+						usdPerM := rawTok * 1_000_000
+						if usdPerM < 0.001 {
+							usdPerM = rawTok
+						}
+						want = aigcUSDToMicrocredits(usdPerM, rate)
+					case dto.BillingMode == "per_second" && coeffs["u:seconds"] > 0:
+						want = aigcUSDToMicrocredits(coeffs["u:seconds"], rate)
+					case dto.BillingMode == "per_second" && coeffs["u:count"] > 0:
+						// At min duration 4s, per-second rate * 4 must cover fixed per-count route.
+						want = (aigcUSDToMicrocredits(coeffs["u:count"], rate) + 3) / 4
+					case dto.BillingMode == "fixed_request":
+						cnt := coeffs["u:count"]
+						if cnt <= 0 {
+							cnt = coeffs["fixed"]
+						}
+						want = aigcUSDToMicrocredits(cnt, rate)
+					}
+					if want <= 0 {
+						continue
+					}
+					if len(resList) == 0 {
+						fb := pickFallbackVideoRes(dto.ModelKey, map[string]*aigcVideoResSlot{}, aigcSchemaResolutions(item))
+						if fb == "" {
+							for _, tier := range dto.PriceTiers {
+								got := videoPrice(dto, tier.Resolution, hasRef)
+								if got+1 < want {
+									undercharges = append(undercharges, dto.ModelKey+" video "+tier.Resolution+" ref="+boolStr(hasRef)+" "+assertFmt(got, want, 0, 0))
+								}
+							}
+						} else {
+							got := videoPrice(dto, fb, hasRef)
+							if got+1 < want {
+								undercharges = append(undercharges, dto.ModelKey+" video "+fb+"(base) ref="+boolStr(hasRef)+" "+assertFmt(got, want, 0, 0))
+							}
+						}
+					} else {
+						for _, r := range resList {
+							got := videoPrice(dto, r, hasRef)
+							if got+1 < want {
+								undercharges = append(undercharges, dto.ModelKey+" video "+r+" ref="+boolStr(hasRef)+" "+assertFmt(got, want, 0, 0))
+							}
+						}
+					}
+				case "audio":
+					if dto.Protocol == "moulimouli-tts" {
+						want := aigcUSDToMicrocredits(coeffs["p"], rate)
+						got := dto.PriceTiers[0].InputTokenPriceMicrocredits
+						if got+1 < want {
+							undercharges = append(undercharges, dto.ModelKey+" tts "+assertFmt(got, want, 0, 0))
+						}
+					} else {
+						var usd float64
+						if dto.BillingMode == "per_second" {
+							usd = coeffs["u:seconds"]
+						} else {
+							usd = coeffs["u:count"]
+							if usd <= 0 {
+								usd = coeffs["fixed"]
+							}
+						}
+						want := aigcUSDToMicrocredits(usd, rate)
+						got := dto.PriceTiers[0].UnitPriceMicrocredits
+						if got+1 < want {
+							undercharges = append(undercharges, dto.ModelKey+" audio "+assertFmt(got, want, 0, 0))
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Exact assertions for every known incident model.
+	nb3 := byKey["nano-banana-3"]
+	require.NotEmpty(t, nb3.ModelKey)
+	assert.Equal(t, int64(208000), imagePrice(nb3, "1k", ""))
+	assert.Equal(t, int64(240000), imagePrice(nb3, "2k", ""))
+	assert.Equal(t, int64(288000), imagePrice(nb3, "4k", ""))
+	assert.Equal(t, int64(560000), imagePrice(nb3, "8k", ""))
+
+	assert.Equal(t, int64(192000), imagePrice(byKey["gpt-image-2.6-flare"], "1k", ""))
+	assert.Equal(t, int64(192000), imagePrice(byKey["gpt-image-2.6-sunburst"], "4k", ""))
+	assert.Equal(t, int64(192000), imagePrice(byKey["gpt-image-2.5"], "1k", ""))
+
+	assert.Equal(t, int64(112000), imagePrice(byKey["banana-pro"], "1k", ""))
+	assert.Equal(t, int64(128000), imagePrice(byKey["banana-pro"], "2k", ""))
+	assert.Equal(t, int64(160000), imagePrice(byKey["banana-pro"], "4k", ""))
+	assert.Equal(t, int64(176000), imagePrice(byKey["banana-3"], "1k", ""))
+	assert.Equal(t, int64(320000), imagePrice(byKey["banana-3"], "8k", ""))
+	assert.Equal(t, int64(96000), imagePrice(byKey["banana2"], "1k", ""))
+	assert.Equal(t, int64(144000), imagePrice(byKey["banana2"], "4k", ""))
+
+	assert.Equal(t, int64(7040000), videoPrice(byKey["seedance2.0-Y"], "4k", true))
+	assert.Equal(t, int64(4000000), videoPrice(byKey["seedance2.0-Y"], "4k", false))
+	assert.Equal(t, int64(8800000), videoPrice(byKey["seedance2.5-Y"], "4k", true))
+	assert.Equal(t, int64(4240000), videoPrice(byKey["seedance2.5-Y"], "4k", false))
+	assert.Equal(t, int64(5920000), videoPrice(byKey["seedance2.6-Y"], "4k", true))
+	assert.Equal(t, int64(4736000), videoPrice(byKey["seedance2.6-Y"], "4k", false))
+	assert.Equal(t, int64(1088000), videoPrice(byKey["seedance2.6-flash-Y"], "1080p", true))
+	assert.Equal(t, int64(864000), videoPrice(byKey["seedance2.6-flash-Y"], "1080p", false))
+
+	assert.Equal(t, int64(336000), videoPrice(byKey["happywan"], "480p", false))
+	assert.Equal(t, int64(672000), videoPrice(byKey["happywan"], "720p", false))
+	assert.Equal(t, int64(1344000), videoPrice(byKey["happywan"], "1080p", false))
+
+	assert.Equal(t, int64(496800), videoPrice(byKey["happywan-prime"], "480p", false))
+	assert.Equal(t, int64(993600), videoPrice(byKey["happywan-prime"], "720p", false))
+	assert.Equal(t, int64(1987200), videoPrice(byKey["happywan-prime"], "1080p", false))
+	assert.Equal(t, int64(3643200), videoPrice(byKey["happywan-prime"], "4k", false))
+	assert.Equal(t, int64(3643200), videoPrice(byKey["happywan-prime"], "4k", true))
+
+	assert.Equal(t, int64(320000), videoPrice(byKey["pixverse-v7"], "480p", false))
+	assert.Equal(t, int64(544000), videoPrice(byKey["pixverse-v7"], "720p", false))
+	assert.Equal(t, int64(960000), videoPrice(byKey["pixverse-v7"], "1080p", false))
+	assert.Equal(t, int64(1718880), videoPrice(byKey["pixverse-v7"], "2k", false))
+
+	assert.Equal(t, "per_second", byKey["magi-2"].BillingMode)
+	assert.Equal(t, int64(1000000), videoPrice(byKey["magi-2"], "1080p", false))
+
+	assert.Equal(t, int64(126400), byKey["doubao-seed-audio-1-5-261128"].PriceTiers[0].UnitPriceMicrocredits)
+	assert.Equal(t, int64(112000), byKey["seed-audio-1.5"].PriceTiers[0].UnitPriceMicrocredits)
+
+	// CH#21 backup-only (-1) must NOT overwrite primary CH#19/CH#20 prices.
+	assert.Equal(t, "token", byKey["gemini-4-neon"].BillingMode)
+	assert.Equal(t, int64(1824000), byKey["gemini-4-neon"].PriceTiers[0].InputTokenPriceMicrocredits)
+	assert.Equal(t, int64(1120000), byKey["claude-sonnet-5-5"].PriceTiers[0].InputTokenPriceMicrocredits)
+
+	// CH#31 equal-priority (0) MUST be reflected.
+	assert.GreaterOrEqual(t, byKey["gpt-6.3-astra"].PriceTiers[0].InputTokenPriceMicrocredits, int64(55740000))
+	assert.GreaterOrEqual(t, byKey["qwen4-max"].PriceTiers[0].InputTokenPriceMicrocredits, int64(12480000))
+	assert.GreaterOrEqual(t, byKey["deepseek-v4-pro"].PriceTiers[0].TokenPriceRules[0].InputTokenPriceMicrocredits, int64(9359999))
+
+	if outPath := os.Getenv("AIGC_CATALOG_EXPORT"); outPath != "" {
+		raw, err := common.Marshal(ClientV1AIGCCatalog{
+			CatalogVersion:  "v4-local-test",
+			USDExchangeRate: rate,
+			Models:          exported,
+		})
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(outPath, raw, 0644))
+		t.Logf("exported %d models to %s", len(exported), outPath)
+	}
+
+	t.Logf("audited %d live models, undercharges=%d", len(exported), len(undercharges))
+	for _, u := range undercharges {
+		t.Errorf("UNDERCHARGE: %s", u)
+	}
+}
+
+func assertFmt(a, b, c, d int64) string {
+	return fmt.Sprintf("(%d<%d,%d<%d)", a, b, c, d)
+}
+
+func boolStr(v bool) string {
+	if v {
+		return "true"
+	}
+	return "false"
 }
