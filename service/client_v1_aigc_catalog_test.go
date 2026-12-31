@@ -171,6 +171,64 @@ func TestConvertPricingItemToAIGC(t *testing.T) {
 			},
 		},
 		{
+			name: "image 2D resolution x quality pricing",
+			item: model.Pricing{
+				ModelName:              "gpt-image-2.6-flare-official",
+				Description:            "官转 | 1K/2K/4K | 质量 low/medium/high/xhigh/max | 16种画幅 | 参考图≤14 | 输出 PNG/WebP/JPEG/GIF",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeImageGeneration},
+				BillingExpr: `((param("resolution") in ["2k","2K"] && param("quality") == "high" ? tier("2k-high", fixed(0.10)) : ` +
+					`param("resolution") in ["2k","2K"] && param("quality") == "max" ? tier("2k-max", fixed(0.35)) : ` +
+					`param("resolution") in ["2k","2K"] && param("quality") == "medium" ? tier("2k-medium", fixed(0.08)) : ` +
+					`param("resolution") in ["2k","2K"] && param("quality") == "xhigh" ? tier("2k-xhigh", fixed(0.16)) : ` +
+					`param("resolution") in ["4k","4K"] && param("quality") == "high" ? tier("4k-high", fixed(0.12)) : ` +
+					`param("resolution") in ["4k","4K"] && param("quality") == "max" ? tier("4k-max", fixed(0.46)) : ` +
+					`param("resolution") in ["4k","4K"] && param("quality") == "medium" ? tier("4k-medium", fixed(0.10)) : ` +
+					`param("resolution") in ["4k","4K"] && param("quality") == "xhigh" ? tier("4k-xhigh", fixed(0.21)) : ` +
+					`param("resolution") in ["2k","2K"] ? tier("2k-low", fixed(0.05)) : ` +
+					`param("resolution") in ["4k","4K"] ? tier("4k-low", fixed(0.06)) : ` +
+					`param("quality") == "high" ? tier("1k-high", fixed(0.058)) : ` +
+					`param("quality") == "max" ? tier("1k-max", fixed(0.18)) : ` +
+					`param("quality") == "medium" ? tier("1k-medium", fixed(0.048)) : ` +
+					`param("quality") == "xhigh" ? tier("1k-xhigh", fixed(0.09)) : ` +
+					`tier("image", fixed(0.034))) * image_count)`,
+			},
+			wantOK: true, wantCap: "image", wantProto: "moulimouli-image", wantMode: "fixed_request",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				require.Len(t, dto.PriceTiers, 15)
+				seen := map[string]int64{}
+				for _, tier := range dto.PriceTiers {
+					seen[tier.Selector["imageResolution"]+":"+tier.Selector["quality"]] = tier.UnitPriceMicrocredits
+				}
+				assert.Equal(t, int64(238000), seen["1k:low"])
+				assert.Equal(t, int64(3220000), seen["4k:max"])
+				img := dto.CapabilityConfig["image"].(map[string]any)
+				assert.True(t, img["quality"].(map[string]any)["supported"].(bool))
+				assert.Len(t, img["quality"].(map[string]any)["values"].([]string), 5)
+				assert.Len(t, img["size"].(map[string]any)["values"].([]string), 16)
+			},
+		},
+		{
+			name: "video text_video keeps images and audios",
+			item: model.Pricing{
+				ModelName:              "seedance2.5-ss",
+				Description:            "480p/720p · 4–30秒 · 支持首尾帧 · 最多30图、10音（不支持参考视频）· 按条计费",
+				RouteConstraint:        "text_video",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAIVideo},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `u("resolution") == "480p" ? tier("480p", u("count") * 0.9) : tier("720p", u("count") * 1.4)`},
+				},
+			},
+			wantOK: true, wantCap: "video", wantProto: "moulimouli-video", wantMode: "fixed_request",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				v := dto.CapabilityConfig["video"].(map[string]any)
+				refs := v["references"].(map[string]any)
+				assert.Equal(t, 30, refs["maxImages"])
+				assert.Equal(t, 10, refs["maxAudios"])
+				assert.Equal(t, 0, refs["maxVideos"])
+				assert.NotContains(t, v["operations"], "first_last_frame")
+			},
+		},
+		{
 			name: "embedding model skipped",
 			item: model.Pricing{
 				ModelName:              "doubao-embedding-vision-251215",
@@ -229,12 +287,14 @@ func TestConvertLiveSnapshotIfPresent(t *testing.T) {
 	counts := map[string]int{}
 	var zeroPriced []string
 	var skipped []string
+	var exported []ClientV1AIGCModelDTO
 	for _, item := range resp.Data {
 		dto, ok := convertPricingItemToAIGC(item, "", 7.0)
 		if !ok {
 			skipped = append(skipped, item.ModelName)
 			continue
 		}
+		exported = append(exported, dto)
 		counts[dto.Capability]++
 		for _, tier := range dto.PriceTiers {
 			if tier.UnitPriceMicrocredits == 0 && tier.InputTokenPriceMicrocredits == 0 && tier.OutputTokenPriceMicrocredits == 0 {
@@ -247,6 +307,23 @@ func TestConvertLiveSnapshotIfPresent(t *testing.T) {
 				zeroPriced = append(zeroPriced, dto.ModelKey+"(missing ref tok)")
 			}
 		}
+		// Never emit invalid video operation name.
+		if dto.Capability == "video" {
+			v := dto.CapabilityConfig["video"].(map[string]any)
+			for _, op := range v["operations"].([]string) {
+				assert.NotEqual(t, "first_last_frame", op, "model=%s", dto.ModelKey)
+			}
+		}
+	}
+	if outPath := os.Getenv("AIGC_CATALOG_EXPORT"); outPath != "" {
+		raw, err := common.Marshal(ClientV1AIGCCatalog{
+			CatalogVersion:  "v2-local-test",
+			USDExchangeRate: 7.0,
+			Models:          exported,
+		})
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(outPath, raw, 0644))
+		t.Logf("exported %d models to %s", len(exported), outPath)
 	}
 	t.Logf("counts=%v skipped=%v zeroPricedCount=%d", counts, skipped, len(zeroPriced))
 	for _, z := range zeroPriced {
