@@ -110,11 +110,11 @@ func GetPricing() []Pricing {
 
 func InvalidatePricingCache() {
 	updatePricingLock.Lock()
-	defer updatePricingLock.Unlock()
-
 	pricingMap = nil
 	vendorsList = nil
 	lastGetPricingTime = time.Time{}
+	updatePricingLock.Unlock()
+	NotifyClientV1PricingChanged()
 }
 
 // GetVendors 返回当前定价接口使用到的供应商信息

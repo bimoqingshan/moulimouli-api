@@ -12,7 +12,27 @@ import (
 var (
 	clientV1SubscriptionHookMu sync.RWMutex
 	clientV1SubscriptionHook   func(userID int)
+	clientV1PricingHookMu      sync.RWMutex
+	clientV1PricingHook        func()
 )
+
+// SetClientV1PricingChangedHook registers a callback invoked after the pricing
+// cache is invalidated so downstream consumers (e.g. MouliMouli AIGC) can sync.
+func SetClientV1PricingChangedHook(fn func()) {
+	clientV1PricingHookMu.Lock()
+	clientV1PricingHook = fn
+	clientV1PricingHookMu.Unlock()
+}
+
+// NotifyClientV1PricingChanged triggers the registered pricing-change hook.
+func NotifyClientV1PricingChanged() {
+	clientV1PricingHookMu.RLock()
+	fn := clientV1PricingHook
+	clientV1PricingHookMu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
 
 // SetClientV1SubscriptionChangedHook registers a callback invoked after a
 // user's subscription changes so the SSE hub can push updates without an

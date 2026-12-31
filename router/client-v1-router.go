@@ -18,6 +18,7 @@ func SetClientV1Router(router *gin.Engine) {
 	model.SetClientV1SubscriptionChangedHook(func(userID int) {
 		service.DefaultClientV1SseHub.EmitToUser(userID, "subscription:changed", map[string]any{})
 	})
+	model.SetClientV1PricingChangedHook(service.NotifyClientV1AIGCCatalogChanged)
 
 	// Standard OIDC IdP discovery & JWKS endpoints for MouliMouli product SSO (e.g., MouliMouli AIGC)
 	router.GET("/.well-known/openid-configuration", controller.ClientV1OIDCDiscovery)
@@ -42,6 +43,7 @@ func SetClientV1Router(router *gin.Engine) {
 	{
 		// Public info & auth
 		v1.GET("/info", controller.ClientV1Info)
+		v1.GET("/internal/aigc/catalog", controller.ClientV1InternalAIGCCatalog)
 		v1.GET("/products", controller.ClientV1GetProducts)
 		v1.POST("/auth/status", controller.ClientV1AuthStatus)
 		v1.POST("/auth/login", middleware.CriticalRateLimit(), controller.ClientV1Login)
