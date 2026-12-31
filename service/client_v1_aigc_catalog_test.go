@@ -84,17 +84,22 @@ func TestConvertPricingItemToAIGC(t *testing.T) {
 			},
 		},
 		{
-			name: "image seedream pixel bands",
+			name: "image seedream pixel bands with input_images uses image_usage",
 			item: model.Pricing{
 				ModelName:              "doubao-seedream-5-5-261028",
 				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeImageGeneration},
 				ChannelRoutes: []model.PricingChannelRoute{
-					{Group: "default", BillingExpr: `tier("base", u("image_count_261") * 0.016342857142 + u("image_count_463") * 0.028914285714 + u("image_count_830") * 0.065371428571)`},
+					{Group: "default", BillingExpr: `tier("base", u("image_count_261") * 0.016342857142 + u("image_count_463") * 0.028914285714 + u("image_count_830") * 0.065371428571 + u("input_images") * 0.006285714286)`},
 				},
 			},
-			wantOK: true, wantCap: "image", wantProto: "moulimouli-image", wantMode: "fixed_request",
+			wantOK: true, wantCap: "image", wantProto: "moulimouli-image", wantMode: "image_usage",
 			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
-				require.GreaterOrEqual(t, len(dto.PriceTiers), 3)
+				require.Len(t, dto.PriceTiers, 1)
+				require.NotNil(t, dto.PriceTiers[0].ImagePricing)
+				assert.Equal(t, int64(44000), dto.PriceTiers[0].ImagePricing.InputPriceMicrocredits)
+				require.Len(t, dto.PriceTiers[0].ImagePricing.OutputTiers, 3)
+				assert.Equal(t, int64(114400), dto.PriceTiers[0].ImagePricing.OutputTiers[0].UnitPriceMicrocredits)
+				assert.Equal(t, int64(0), dto.PriceTiers[0].ImagePricing.OutputTiers[2].MaxPixels)
 			},
 		},
 		{
@@ -355,14 +360,14 @@ func TestAuditAllLiveModelsNoUndercharge(t *testing.T) {
 	require.NoError(t, common.DecodeJson(gz, &resp))
 
 	const rate = 7.0
-	// Live default-group priorities on api.moulimouli.com: CH#21 is backup-only (-1), all others are 0.
+	// Live default-group priorities on api.moulimouli.com after Step 4: CH#21 and CH#31 are backup-only (-1), all others are 0.
 	buildPrios := func(item model.Pricing) map[int]int64 {
 		p := map[int]int64{}
 		for _, r := range item.ChannelRoutes {
 			if r.Group != "default" {
 				continue
 			}
-			if r.ChannelID == 21 {
+			if r.ChannelID == 21 || r.ChannelID == 31 {
 				p[r.ChannelID] = -1
 			} else {
 				p[r.ChannelID] = 0
@@ -473,6 +478,19 @@ func TestAuditAllLiveModelsNoUndercharge(t *testing.T) {
 						continue
 					}
 					if p261, ok := coeffs["u:image_count_261"]; ok {
+						if dto.BillingMode == "image_usage" {
+							require.NotNil(t, dto.PriceTiers[0].ImagePricing)
+							ip := dto.PriceTiers[0].ImagePricing
+							if got, want := ip.OutputTiers[0].UnitPriceMicrocredits, aigcUSDToMicrocredits(p261, rate); got+1 < want {
+								undercharges = append(undercharges, dto.ModelKey+" image_usage 261")
+							}
+							if inp, ok := coeffs["u:input_images"]; ok {
+								if got, want := ip.InputPriceMicrocredits, aigcUSDToMicrocredits(inp, rate); got+1 < want {
+									undercharges = append(undercharges, dto.ModelKey+" image_usage input_images")
+								}
+							}
+							continue
+						}
 						if got, want := imagePrice(dto, "1k", ""), aigcUSDToMicrocredits(p261, rate); got+1 < want {
 							undercharges = append(undercharges, dto.ModelKey+" image 1k(261)")
 						}
@@ -484,6 +502,33 @@ func TestAuditAllLiveModelsNoUndercharge(t *testing.T) {
 						if p830, ok := coeffs["u:image_count_830"]; ok {
 							if got, want := imagePrice(dto, "4k", ""), aigcUSDToMicrocredits(p830, rate); got+1 < want {
 								undercharges = append(undercharges, dto.ModelKey+" image 4k(830)")
+							}
+						}
+						continue
+					}
+					if dto.BillingMode == "image_usage" {
+						var wantIn int64
+						if inp, ok := coeffs["u:input_images"]; ok {
+							wantIn = aigcUSDToMicrocredits(inp, rate)
+						}
+						var wantOut int64
+						if coeffs["u:image_count"] > 0 {
+							wantOut = aigcUSDToMicrocredits(coeffs["u:image_count"], rate)
+						}
+						if len(resList) == 0 {
+							resList = []string{""}
+						}
+						for _, r := range resList {
+							for _, tier := range dto.PriceTiers {
+								if tier.Selector["imageResolution"] == r || r == "" {
+									require.NotNil(t, tier.ImagePricing)
+									if tier.ImagePricing.InputPriceMicrocredits+1 < wantIn {
+										undercharges = append(undercharges, dto.ModelKey+" image_usage in "+r)
+									}
+									if wantOut > 0 && tier.ImagePricing.OutputTiers[0].UnitPriceMicrocredits+1 < wantOut {
+										undercharges = append(undercharges, dto.ModelKey+" image_usage out "+r)
+									}
+								}
 							}
 						}
 						continue
@@ -651,20 +696,78 @@ func TestAuditAllLiveModelsNoUndercharge(t *testing.T) {
 	assert.Equal(t, int64(1824000), byKey["gemini-4-neon"].PriceTiers[0].InputTokenPriceMicrocredits)
 	assert.Equal(t, int64(1120000), byKey["claude-sonnet-5-5"].PriceTiers[0].InputTokenPriceMicrocredits)
 
-	// CH#31 equal-priority (0) MUST be reflected.
-	assert.GreaterOrEqual(t, byKey["gpt-6.3-astra"].PriceTiers[0].InputTokenPriceMicrocredits, int64(55740000))
-	assert.GreaterOrEqual(t, byKey["qwen4-max"].PriceTiers[0].InputTokenPriceMicrocredits, int64(12480000))
-	assert.GreaterOrEqual(t, byKey["deepseek-v4-pro"].PriceTiers[0].TokenPriceRules[0].InputTokenPriceMicrocredits, int64(9359999))
+	// CH#31 lowered to backup priority (-1): shared text models use CH#17/CH#18 normal prices,
+	// while CH#31-exclusive models still use CH#31.
+	assert.Less(t, byKey["gpt-6.3-astra"].PriceTiers[0].InputTokenPriceMicrocredits, int64(5_000_000))
+	assert.Less(t, byKey["qwen4-max"].PriceTiers[0].InputTokenPriceMicrocredits, int64(5_000_000))
+	assert.Less(t, byKey["deepseek-v4-pro"].PriceTiers[0].InputTokenPriceMicrocredits, int64(3_000_000))
+	assert.Greater(t, byKey["MiniMax-M4"].PriceTiers[0].InputTokenPriceMicrocredits, int64(5_000_000))
+	assert.Greater(t, byKey["glm-5.3"].PriceTiers[0].InputTokenPriceMicrocredits, int64(5_000_000))
+	assert.Greater(t, byKey["hy4"].PriceTiers[0].InputTokenPriceMicrocredits, int64(4_000_000))
+
+	// Exact image_usage billing checks for per-reference-image models.
+	assert.Equal(t, "image_usage", byKey["doubao-seedream-5-5-261028"].BillingMode)
+	assert.Equal(t, int64(44000), byKey["doubao-seedream-5-5-261028"].PriceTiers[0].ImagePricing.InputPriceMicrocredits)
+	assert.Equal(t, "image_usage", byKey["doubao-seedream-5-0-pro-260628"].BillingMode)
+	assert.Equal(t, int64(16640), byKey["doubao-seedream-5-0-pro-260628"].PriceTiers[0].ImagePricing.InputPriceMicrocredits)
+	assert.Equal(t, "image_usage", byKey["qwen-image-3.0-pro"].BillingMode)
+	assert.Equal(t, int64(32000), byKey["qwen-image-3.0-pro"].PriceTiers[0].ImagePricing.InputPriceMicrocredits)
+
+	// MiniMax-H3 / MiniMax-H3-Max reference image cap prevents extra_images surcharge (>5).
+	for _, k := range []string{"MiniMax-H3", "MiniMax-H3-Max"} {
+		vid := byKey[k].CapabilityConfig["video"].(map[string]any)
+		refs := vid["references"].(map[string]any)
+		assert.Equal(t, 5, refs["maxImages"], "model=%s", k)
+	}
+
+	// Price-ascending sort order, descriptions, and valid @lobehub/icons IDs.
+	displayGroupOrder := assignAIGCPriceSorting(exported)
+	assert.NotEmpty(t, displayGroupOrder)
+
+	const tocPath = "/Users/apple/Desktop/moulimouli-canvas/web/node_modules/@lobehub/icons/es/toc.json"
+	validIcons := map[string]bool{}
+	if tocRaw, err := os.ReadFile(tocPath); err == nil {
+		var entries []struct {
+			ID    string `json:"id"`
+			Group string `json:"group"`
+		}
+		require.NoError(t, common.Unmarshal(tocRaw, &entries))
+		for _, e := range entries {
+			if e.Group == "model" || e.Group == "provider" || e.Group == "application" {
+				validIcons[e.ID] = true
+			}
+		}
+	}
+
+	prevCap := ""
+	var prevPrice int64
+	for _, m := range exported {
+		assert.NotEmpty(t, m.Description, "empty description: %s", m.ModelKey)
+		assert.NotEmpty(t, m.Icon, "empty icon: %s", m.ModelKey)
+		assert.NotContains(t, m.Icon, ".Color", "icon must be bare ID: %s (%s)", m.ModelKey, m.Icon)
+		assert.NotEqual(t, "VIDEO", m.Icon, "invalid icon VIDEO: %s", m.ModelKey)
+		assert.NotEqual(t, "Wan", m.Icon, "invalid icon Wan: %s", m.ModelKey)
+		if len(validIcons) > 0 {
+			assert.True(t, validIcons[m.Icon], "icon not in @lobehub/icons toc.json: %s -> %s", m.ModelKey, m.Icon)
+		}
+		p := aigcModelSortPrice(m)
+		if m.Capability == prevCap {
+			assert.LessOrEqual(t, prevPrice, p, "sort price not ascending for %s", m.ModelKey)
+		}
+		prevCap = m.Capability
+		prevPrice = p
+	}
 
 	if outPath := os.Getenv("AIGC_CATALOG_EXPORT"); outPath != "" {
 		raw, err := common.Marshal(ClientV1AIGCCatalog{
-			CatalogVersion:  "v4-local-test",
-			USDExchangeRate: rate,
-			Models:          exported,
+			CatalogVersion:    "v5-local-test",
+			USDExchangeRate:   rate,
+			DisplayGroupOrder: displayGroupOrder,
+			Models:            exported,
 		})
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(outPath, raw, 0644))
-		t.Logf("exported %d models to %s", len(exported), outPath)
+		t.Logf("exported %d models and %d display groups to %s", len(exported), len(displayGroupOrder), outPath)
 	}
 
 	t.Logf("audited %d live models, undercharges=%d", len(exported), len(undercharges))

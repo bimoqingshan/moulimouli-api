@@ -36,10 +36,22 @@ const (
 )
 
 type ClientV1AIGCCatalog struct {
-	CatalogVersion  string                 `json:"catalogVersion"`
-	GeneratedAt     string                 `json:"generatedAt"`
-	USDExchangeRate float64                `json:"usdExchangeRate"`
-	Models          []ClientV1AIGCModelDTO `json:"models"`
+	CatalogVersion    string                 `json:"catalogVersion"`
+	GeneratedAt       string                 `json:"generatedAt"`
+	USDExchangeRate   float64                `json:"usdExchangeRate"`
+	DisplayGroupOrder []string               `json:"displayGroupOrder,omitempty"`
+	Models            []ClientV1AIGCModelDTO `json:"models"`
+}
+
+type ClientV1AIGCImagePriceTier struct {
+	MaxPixels             int64 `json:"maxPixels"`
+	UnitPriceMicrocredits int64 `json:"unitPriceMicrocredits"`
+}
+
+type ClientV1AIGCImagePricing struct {
+	InputPriceMicrocredits int64                        `json:"inputPriceMicrocredits"`
+	FreeInputImages        int64                        `json:"freeInputImages"`
+	OutputTiers            []ClientV1AIGCImagePriceTier `json:"outputTiers"`
 }
 
 type ClientV1AIGCModelTag struct {
@@ -61,6 +73,7 @@ type ClientV1AIGCTokenPriceRule struct {
 }
 
 type ClientV1AIGCPriceTier struct {
+	ImagePricing                               *ClientV1AIGCImagePricing    `json:"imagePricing,omitempty"`
 	Selector                                   map[string]string            `json:"selector"`
 	Resolution                                 string                       `json:"resolution"`
 	VideoSeconds                               int                          `json:"videoSeconds"`
@@ -236,36 +249,179 @@ func BuildClientV1AIGCCatalog() (*ClientV1AIGCCatalog, error) {
 		}
 		models = append(models, dto)
 	}
-	sort.Slice(models, func(i, j int) bool {
-		if models[i].Capability != models[j].Capability {
-			return models[i].Capability < models[j].Capability
-		}
-		if models[i].DisplayName != models[j].DisplayName {
-			return models[i].DisplayName < models[j].DisplayName
-		}
-		if models[i].SortOrder != models[j].SortOrder {
-			return models[i].SortOrder < models[j].SortOrder
-		}
-		return models[i].ModelKey < models[j].ModelKey
-	})
+	displayGroupOrder := assignAIGCPriceSorting(models)
 
 	versionPayload, err := common.Marshal(struct {
-		USDExchangeRate float64                `json:"usdExchangeRate"`
-		Models          []ClientV1AIGCModelDTO `json:"models"`
+		USDExchangeRate   float64                `json:"usdExchangeRate"`
+		DisplayGroupOrder []string               `json:"displayGroupOrder,omitempty"`
+		Models            []ClientV1AIGCModelDTO `json:"models"`
 	}{
-		USDExchangeRate: rate,
-		Models:          models,
+		USDExchangeRate:   rate,
+		DisplayGroupOrder: displayGroupOrder,
+		Models:            models,
 	})
 	if err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(versionPayload)
 	return &ClientV1AIGCCatalog{
-		CatalogVersion:  hex.EncodeToString(sum[:16]),
-		GeneratedAt:     time.Now().UTC().Format(time.RFC3339),
-		USDExchangeRate: rate,
-		Models:          models,
+		CatalogVersion:    hex.EncodeToString(sum[:16]),
+		GeneratedAt:       time.Now().UTC().Format(time.RFC3339),
+		USDExchangeRate:   rate,
+		DisplayGroupOrder: displayGroupOrder,
+		Models:            models,
 	}, nil
+}
+
+func aigcModelSortPrice(m ClientV1AIGCModelDTO) int64 {
+	var best int64
+	consider := func(v int64) {
+		if v <= 0 {
+			return
+		}
+		if best == 0 || v < best {
+			best = v
+		}
+	}
+	switch m.Capability {
+	case "image":
+		for _, t := range m.PriceTiers {
+			if t.BillingMode == "image_usage" && t.ImagePricing != nil {
+				for _, ot := range t.ImagePricing.OutputTiers {
+					consider(ot.UnitPriceMicrocredits)
+				}
+			} else {
+				consider(t.UnitPriceMicrocredits)
+			}
+		}
+	case "video":
+		tokensForRes := func(res string) int64 {
+			switch strings.ToLower(res) {
+			case "480p":
+				return 48_000
+			case "720p":
+				return 108_000
+			case "768p":
+				return 115_000
+			case "1080p":
+				return 243_000
+			case "2k":
+				return 432_000
+			case "4k":
+				return 972_000
+			default:
+				return 108_000
+			}
+		}
+		for _, t := range m.PriceTiers {
+			switch t.BillingMode {
+			case "per_second":
+				consider(t.UnitPriceMicrocredits * 5)
+			case "token":
+				if t.OutputTokenPriceMicrocredits > 0 {
+					consider(t.OutputTokenPriceMicrocredits * tokensForRes(t.Resolution) / 1_000_000)
+				}
+			default:
+				consider(t.UnitPriceMicrocredits)
+			}
+		}
+	case "audio":
+		for _, t := range m.PriceTiers {
+			switch t.BillingMode {
+			case "per_second":
+				consider(t.UnitPriceMicrocredits * 10)
+			case "token":
+				if t.InputTokenPriceMicrocredits > 0 {
+					consider(t.InputTokenPriceMicrocredits * 100 / 1_000_000)
+				}
+			default:
+				consider(t.UnitPriceMicrocredits)
+			}
+		}
+	case "text":
+		for _, t := range m.PriceTiers {
+			consider(t.InputTokenPriceMicrocredits + t.OutputTokenPriceMicrocredits)
+			for _, r := range t.TokenPriceRules {
+				consider(r.InputTokenPriceMicrocredits + r.OutputTokenPriceMicrocredits)
+			}
+		}
+	}
+	if best == 0 {
+		return math.MaxInt64
+	}
+	return best
+}
+
+// assignAIGCPriceSorting sorts models by (capability, sortPrice ASC, modelKey ASC),
+// assigns sequential SortOrder (10, 20, ...) per capability, and returns the
+// price-ascending DisplayGroupOrder across image, video, text, and audio.
+func assignAIGCPriceSorting(models []ClientV1AIGCModelDTO) []string {
+	sort.Slice(models, func(i, j int) bool {
+		if models[i].Capability != models[j].Capability {
+			return models[i].Capability < models[j].Capability
+		}
+		pi, pj := aigcModelSortPrice(models[i]), aigcModelSortPrice(models[j])
+		if pi != pj {
+			return pi < pj
+		}
+		return models[i].ModelKey < models[j].ModelKey
+	})
+
+	capRank := make(map[string]int)
+	for i := range models {
+		capName := models[i].Capability
+		capRank[capName]++
+		models[i].SortOrder = capRank[capName] * 10
+	}
+
+	type groupEntry struct {
+		capName  string
+		name     string
+		minPrice int64
+	}
+	groupMin := make(map[string]*groupEntry)
+	for _, m := range models {
+		name := strings.TrimSpace(m.DisplayName)
+		if name == "" {
+			continue
+		}
+		price := aigcModelSortPrice(m)
+		key := m.Capability + "\x00" + name
+		if existing, ok := groupMin[key]; ok {
+			if price < existing.minPrice {
+				existing.minPrice = price
+			}
+		} else {
+			groupMin[key] = &groupEntry{capName: m.Capability, name: name, minPrice: price}
+		}
+	}
+
+	capOrder := map[string]int{"image": 0, "video": 1, "text": 2, "audio": 3}
+	groups := make([]*groupEntry, 0, len(groupMin))
+	for _, g := range groupMin {
+		groups = append(groups, g)
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		ci, cj := capOrder[groups[i].capName], capOrder[groups[j].capName]
+		if ci != cj {
+			return ci < cj
+		}
+		if groups[i].minPrice != groups[j].minPrice {
+			return groups[i].minPrice < groups[j].minPrice
+		}
+		return groups[i].name < groups[j].name
+	})
+
+	seen := make(map[string]bool, len(groups))
+	order := make([]string, 0, len(groups))
+	for _, g := range groups {
+		if seen[g.name] {
+			continue
+		}
+		seen[g.name] = true
+		order = append(order, g.name)
+	}
+	return order
 }
 
 func aigcUSDToMicrocredits(usd, exchangeRate float64) int64 {
@@ -415,8 +571,8 @@ func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRat
 		dto.PriceTiers = buildAIGCTextPriceTiers(modelKey, exprMains, item, exchangeRate)
 		dto.CapabilityConfig = buildAIGCTextCapabilityConfig(modelKey, item.Description)
 	case "image":
-		dto.BillingMode = "fixed_request"
-		tiers, priceRes, priceQuals := buildAIGCImagePriceTiers(modelKey, exprMains, item, schemaRes, schemaQuals, exchangeRate)
+		imgMode, tiers, priceRes, priceQuals := buildAIGCImagePriceTiers(modelKey, exprMains, item, schemaRes, schemaQuals, exchangeRate)
+		dto.BillingMode = imgMode
 		dto.PriceTiers = tiers
 		dto.CapabilityConfig = buildAIGCImageCapabilityConfig(modelKey, item.Description, item.Tags, schemaRes, schemaQuals, priceRes, priceQuals)
 	case "video":
@@ -434,6 +590,7 @@ func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRat
 	if len(dto.PriceTiers) == 0 {
 		return ClientV1AIGCModelDTO{}, false
 	}
+	dto.Description = deriveAIGCDescription(dto.Capability, dto.Protocol, modelKey, item.Description, dto.BillingMode, dto.ReferenceVideoBilling, dto.CapabilityConfig)
 	return dto, true
 }
 
@@ -464,48 +621,258 @@ func convertAIGCTags(raw string) []ClientV1AIGCModelTag {
 	return out
 }
 
+var validAIGCLobeIcons = map[string]bool{
+	"OpenAI": true, "Claude": true, "Gemini": true, "NanoBanana": true, "DeepSeek": true,
+	"Doubao": true, "Jimeng": true, "Coze": true, "Qwen": true, "HappyHorse": true,
+	"Kling": true, "Minimax": true, "Kimi": true, "Zhipu": true, "Midjourney": true,
+	"Grok": true, "PixVerse": true, "Vidu": true, "Hunyuan": true, "Meta": true,
+	"Krea": true, "TopazLabs": true, "Magic": true, "ByteDance": true, "Alibaba": true,
+	"Google": true, "Anthropic": true, "Tencent": true, "XAI": true, "Hailuo": true,
+}
+
 func deriveAIGCIcon(rawIcon, modelKey, vendorName string) string {
-	icon := strings.TrimSpace(rawIcon)
-	if icon != "" {
-		return icon
-	}
+	stripped := strings.TrimSpace(rawIcon)
+	stripped, _ = strings.CutSuffix(stripped, ".Color")
+	stripped, _ = strings.CutSuffix(stripped, ".Mono")
+	stripped = strings.TrimSpace(stripped)
+	rawLower := strings.ToLower(stripped)
+	keyLower := strings.ToLower(strings.TrimSpace(modelKey))
 	lower := strings.ToLower(modelKey + " " + vendorName)
+
 	switch {
 	case strings.Contains(lower, "claude") || strings.Contains(lower, "anthropic"):
 		return "Claude"
-	case strings.Contains(lower, "gpt") || strings.Contains(lower, "openai"):
-		return "OpenAI"
-	case strings.Contains(lower, "gemini") || strings.Contains(lower, "veo") || strings.Contains(lower, "banana") || strings.Contains(lower, "google"):
+	case strings.Contains(keyLower, "banana"):
+		return "NanoBanana"
+	case strings.Contains(keyLower, "gemini") || strings.Contains(keyLower, "veo"):
 		return "Gemini"
-	case strings.Contains(lower, "deepseek"):
+	case strings.Contains(keyLower, "gpt") || strings.Contains(keyLower, "openai") || strings.Contains(keyLower, "image2."):
+		return "OpenAI"
+	case strings.Contains(keyLower, "deepseek"):
 		return "DeepSeek"
-	case strings.Contains(lower, "seedream") || strings.Contains(lower, "seedance") || strings.Contains(lower, "seed-audio") || strings.Contains(lower, "seed-tts") || strings.Contains(lower, "doubao"):
+	case strings.Contains(keyLower, "coze"):
+		return "Coze"
+	case strings.Contains(keyLower, "seedance") || strings.Contains(keyLower, "seedream") || strings.Contains(keyLower, "seed-audio") || strings.Contains(keyLower, "seed-tts") || strings.Contains(keyLower, "doubao") || strings.Contains(keyLower, "artsdance") || strings.Contains(keyLower, "qqdance"):
+		if strings.Contains(keyLower, " jm") || strings.HasSuffix(keyLower, "-jm") || strings.Contains(rawLower, "jimeng") {
+			return "Jimeng"
+		}
 		return "Doubao"
-	case strings.Contains(lower, "qwen"):
+	case strings.Contains(keyLower, "happywan"):
+		return "HappyHorse"
+	case strings.Contains(keyLower, "wan") || strings.Contains(keyLower, "qwen"):
 		return "Qwen"
-	case strings.Contains(lower, "wan"):
-		return "Wan"
-	case strings.Contains(lower, "kling"):
+	case strings.Contains(keyLower, "kling"):
 		return "Kling"
-	case strings.Contains(lower, "minimax"):
+	case strings.Contains(keyLower, "minimax"):
 		return "Minimax"
-	case strings.Contains(lower, "kimi") || strings.Contains(lower, "moonshot"):
-		return "Moonshot"
-	case strings.Contains(lower, "glm") || strings.Contains(lower, "zhipu"):
+	case strings.Contains(keyLower, "kimi") || strings.Contains(keyLower, "moonshot"):
+		return "Kimi"
+	case strings.Contains(keyLower, "glm") || strings.Contains(keyLower, "zhipu"):
 		return "Zhipu"
-	case strings.Contains(lower, "midjourney") || strings.Contains(lower, "mj-"):
+	case strings.Contains(keyLower, "midjourney") || strings.Contains(keyLower, "mj-") || strings.Contains(keyLower, "niji"):
 		return "Midjourney"
-	case strings.Contains(lower, "grok") || strings.Contains(lower, "xai"):
+	case strings.Contains(keyLower, "grok") || strings.Contains(keyLower, "xai"):
 		return "Grok"
-	case strings.Contains(lower, "pixverse"):
+	case strings.Contains(keyLower, "pixverse"):
 		return "PixVerse"
-	case strings.Contains(lower, "vidu"):
+	case strings.Contains(keyLower, "vidu"):
 		return "Vidu"
-	case strings.Contains(lower, "hy"):
-		return "Tencent"
+	case strings.HasPrefix(keyLower, "hy4") || strings.HasPrefix(keyLower, "hy-") || strings.Contains(keyLower, "hunyuan") || strings.Contains(lower, "tencent"):
+		return "Hunyuan"
+	case strings.Contains(keyLower, "muse") || strings.Contains(lower, "meta"):
+		return "Meta"
+	case strings.Contains(keyLower, "krea"):
+		return "Krea"
+	case strings.Contains(keyLower, "topaz") || strings.Contains(keyLower, "relayvsr"):
+		return "TopazLabs"
+	case strings.Contains(keyLower, "magi"):
+		return "Magic"
+	case validAIGCLobeIcons[stripped]:
+		return stripped
 	default:
 		return "OpenAI"
 	}
+}
+
+func deriveAIGCDescription(capability, protocol, modelKey, rawDesc, billingMode string, refBilling bool, capCfg map[string]any) string {
+	if trimmed := strings.TrimSpace(rawDesc); trimmed != "" {
+		return truncateRunesAIGC(trimmed, 500)
+	}
+	lower := strings.ToLower(strings.TrimSpace(modelKey))
+	switch capability {
+	case "image":
+		var parts []string
+		img, _ := capCfg["image"].(map[string]any)
+		if resMap, ok := img["resolution"].(map[string]any); ok {
+			if sup, _ := resMap["supported"].(bool); sup {
+				if vals, ok := resMap["values"].([]string); ok && len(vals) > 0 {
+					upper := make([]string, len(vals))
+					for i, v := range vals {
+						upper[i] = strings.ToUpper(v)
+					}
+					parts = append(parts, strings.Join(upper, "/"))
+				}
+			} else {
+				parts = append(parts, "单档")
+			}
+		}
+		if strings.HasPrefix(lower, "relayvsr-") {
+			parts = append(parts, "图片超分")
+		} else if sizeMap, ok := img["size"].(map[string]any); ok {
+			if vals, ok := sizeMap["values"].([]string); ok && len(vals) > 0 {
+				parts = append(parts, fmt.Sprintf("%d种画幅", len(vals)))
+			}
+		}
+		if qMap, ok := img["quality"].(map[string]any); ok {
+			if sup, _ := qMap["supported"].(bool); sup {
+				if vals, ok := qMap["values"].([]string); ok && len(vals) > 0 {
+					parts = append(parts, "质量 "+strings.Join(vals, "/"))
+				}
+			}
+		}
+		if refs, ok := img["references"].(map[string]any); ok {
+			if maxImg, ok := refs["maxImages"].(int); ok && maxImg > 0 {
+				parts = append(parts, fmt.Sprintf("参考图≤%d", maxImg))
+			}
+		}
+		if billingMode == "image_usage" {
+			parts = append(parts, "按输入图张数及输出像素计费")
+		} else {
+			parts = append(parts, "按张计费")
+		}
+		return truncateRunesAIGC(strings.Join(parts, " | "), 500)
+
+	case "video":
+		var parts []string
+		vid, _ := capCfg["video"].(map[string]any)
+		if vals, ok := vid["resolutions"].([]string); ok && len(vals) > 0 {
+			parts = append(parts, strings.Join(vals, "/"))
+		}
+		if dur, ok := vid["duration"].(map[string]any); ok {
+			if sel, _ := dur["selection"].(string); sel == "enum" {
+				if vals, ok := dur["values"].([]int); ok && len(vals) > 0 {
+					strs := make([]string, len(vals))
+					for i, v := range vals {
+						strs[i] = strconv.Itoa(v)
+					}
+					parts = append(parts, strings.Join(strs, "/")+"秒")
+				}
+			} else {
+				lo, _ := dur["min"].(int)
+				hi, _ := dur["max"].(int)
+				if hi > 0 {
+					parts = append(parts, fmt.Sprintf("%d–%d秒", lo, hi))
+				}
+			}
+		}
+		if ops, ok := vid["operations"].([]string); ok && slices.Contains(ops, "image_to_video") {
+			parts = append(parts, "支持首尾帧")
+		}
+		if refs, ok := vid["references"].(map[string]any); ok {
+			maxImg, _ := refs["maxImages"].(int)
+			maxAud, _ := refs["maxAudios"].(int)
+			maxVid, _ := refs["maxVideos"].(int)
+			var limits []string
+			if maxImg > 0 {
+				limits = append(limits, fmt.Sprintf("%d图", maxImg))
+			}
+			if maxAud > 0 {
+				limits = append(limits, fmt.Sprintf("%d音", maxAud))
+			}
+			if maxVid > 0 {
+				limits = append(limits, fmt.Sprintf("%d视", maxVid))
+			}
+			if len(limits) > 0 {
+				parts = append(parts, "最多"+strings.Join(limits, "、"))
+			}
+			if maxVid == 0 {
+				parts = append(parts, "不支持参考视频")
+			}
+		}
+		if ga, ok := vid["generateAudio"].(map[string]any); ok {
+			if sup, _ := ga["supported"].(bool); sup {
+				parts = append(parts, "支持原生音频")
+			}
+		}
+		bill := "按条计费"
+		switch billingMode {
+		case "token":
+			bill = "按Token计费"
+		case "per_second":
+			bill = "按秒计费"
+		}
+		if refBilling {
+			bill += "（参考视频另计费）"
+		}
+		parts = append(parts, bill)
+		return truncateRunesAIGC(strings.Join(parts, " · "), 500)
+
+	case "audio":
+		if protocol == "moulimouli-tts" {
+			prefix := ""
+			if strings.Contains(lower, "seed") || strings.Contains(lower, "doubao") {
+				prefix = "豆包 "
+			}
+			return prefix + "语音合成（TTS）| 支持 MP3/WAV/OGG/PCM 与语速调节 | 按字符数计费"
+		}
+		bill := "按秒计费"
+		if billingMode == "fixed_request" {
+			bill = "按次计费"
+		}
+		return "视频配音与音效生成 | 支持文本生音与视频配音 | " + bill
+
+	case "text":
+		role := "通用对话与推理模型"
+		switch {
+		case strings.HasPrefix(lower, "doubao-seed-2-") || strings.HasPrefix(lower, "doubao-seed-"):
+			role = "豆包 Seed 多模态对话与推理模型"
+		case strings.HasPrefix(lower, "coze-"):
+			role = "扣子 Coze 对话与智能体模型"
+		case strings.HasPrefix(lower, "deepseek-"):
+			role = "DeepSeek 深度推理与编程模型"
+		case strings.HasPrefix(lower, "qwen") && strings.Contains(lower, "omni"):
+			role = "通义千问全模态理解与对话模型"
+		case strings.HasPrefix(lower, "qwen"):
+			role = "通义千问对话与推理模型"
+		case strings.HasPrefix(lower, "glm-"):
+			role = "智谱 GLM 对话与推理模型"
+		case strings.HasPrefix(lower, "kimi-"):
+			role = "Kimi 长文本对话与推理模型"
+		case strings.HasPrefix(lower, "minimax-"):
+			role = "MiniMax 高效对话与编程模型"
+		case strings.HasPrefix(lower, "hy4") || strings.HasPrefix(lower, "hy-"):
+			role = "腾讯混元对话与推理模型"
+		case strings.HasPrefix(lower, "gemini-"):
+			role = "Google Gemini 多模态高速对话模型"
+		case strings.HasPrefix(lower, "claude-"):
+			role = "Anthropic Claude 编程与推理模型"
+		case strings.HasPrefix(lower, "gpt-"):
+			role = "OpenAI GPT 对话与推理模型"
+		}
+		parts := []string{role}
+		txt, _ := capCfg["text"].(map[string]any)
+		if cw, ok := txt["contextWindowTokens"].(int); ok && cw > 0 {
+			if cw >= 1_000_000 {
+				parts = append(parts, fmt.Sprintf("%dM 上下文", cw/1_000_000))
+			} else {
+				parts = append(parts, fmt.Sprintf("%dK 上下文", cw/1000))
+			}
+		}
+		if _, ok := txt["thinking"]; ok {
+			parts = append(parts, "支持思考模式")
+		}
+		if refs, ok := txt["references"].(map[string]any); ok {
+			maxImg, _ := refs["maxImages"].(int)
+			maxVid, _ := refs["maxVideos"].(int)
+			if maxImg > 0 && maxVid > 0 {
+				parts = append(parts, "支持图像与视频理解")
+			} else if maxImg > 0 {
+				parts = append(parts, "支持图像理解")
+			}
+		}
+		return truncateRunesAIGC(strings.Join(parts, " · "), 500)
+	}
+	return modelKey
 }
 
 func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) string {
@@ -1378,14 +1745,17 @@ type parsedImageRoute struct {
 	hasDefault     bool
 	flatPrice      int64
 	skipSchema4k   bool
+	inputImageMC   int64
+	pixelBands     map[string]int64
 }
 
 func parseSingleAIGCImageRoute(modelKey, exprMain string, schemaRes []string, rate float64) parsedImageRoute {
 	res := parsedImageRoute{
-		grid:      map[string]map[string]int64{},
-		resPrices: map[string]int64{},
-		seenRes:   map[string]bool{},
-		seenQual:  map[string]bool{},
+		grid:       map[string]map[string]int64{},
+		resPrices:  map[string]int64{},
+		seenRes:    map[string]bool{},
+		seenQual:   map[string]bool{},
+		pixelBands: map[string]int64{},
 	}
 	resOrder := []string{"0.5k", "1k", "1.5k", "2k", "3k", "4k", "8k"}
 	setGrid := func(r, q string, mc int64) {
@@ -1407,6 +1777,11 @@ func parseSingleAIGCImageRoute(modelKey, exprMain string, schemaRes []string, ra
 		if mode == "layer" {
 			continue
 		}
+		if inpUSD, ok := coeffs["u:input_images"]; ok && inpUSD > 0 {
+			if mc := aigcUSDToMicrocredits(inpUSD, rate); mc > res.inputImageMC {
+				res.inputImageMC = mc
+			}
+		}
 		labelRes, labelQual, _, _, _, _ := parseTierLabelInfo(extractTierLabel(b.value))
 		if len(resList) == 0 && labelRes != "" {
 			resList = []string{labelRes}
@@ -1417,20 +1792,28 @@ func parseSingleAIGCImageRoute(modelKey, exprMain string, schemaRes []string, ra
 
 		// Handle Seedream pixel-band pricing (image_count_261 / 463 / 830 / 3600)
 		if p261, ok := coeffs["u:image_count_261"]; ok {
-			setGrid("1k", "", aigcUSDToMicrocredits(p261, rate))
-			setGrid("1.5k", "", aigcUSDToMicrocredits(p261, rate))
+			mc261 := aigcUSDToMicrocredits(p261, rate)
+			res.pixelBands["261"] = max(res.pixelBands["261"], mc261)
+			setGrid("1k", "", mc261)
+			setGrid("1.5k", "", mc261)
 			res.seenRes["1k"] = true
 			res.seenRes["1.5k"] = true
 			if p463, ok := coeffs["u:image_count_463"]; ok {
-				setGrid("2k", "", aigcUSDToMicrocredits(p463, rate))
+				mc463 := aigcUSDToMicrocredits(p463, rate)
+				res.pixelBands["463"] = max(res.pixelBands["463"], mc463)
+				setGrid("2k", "", mc463)
 				res.seenRes["2k"] = true
 			}
 			if p3600, ok := coeffs["u:image_count_3600"]; ok {
-				setGrid("2k", "", aigcUSDToMicrocredits(p3600, rate))
+				mc3600 := aigcUSDToMicrocredits(p3600, rate)
+				res.pixelBands["3600"] = max(res.pixelBands["3600"], mc3600)
+				setGrid("2k", "", mc3600)
 				res.seenRes["2k"] = true
 			}
 			if p830, ok := coeffs["u:image_count_830"]; ok {
-				setGrid("4k", "", aigcUSDToMicrocredits(p830, rate))
+				mc830 := aigcUSDToMicrocredits(p830, rate)
+				res.pixelBands["830"] = max(res.pixelBands["830"], mc830)
+				setGrid("4k", "", mc830)
 				res.seenRes["4k"] = true
 			}
 			continue
@@ -1547,13 +1930,56 @@ func parseSingleAIGCImageRoute(modelKey, exprMain string, schemaRes []string, ra
 	return res
 }
 
-func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pricing, schemaRes, schemaQuals []string, rate float64) ([]ClientV1AIGCPriceTier, []string, []string) {
+func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pricing, schemaRes, schemaQuals []string, rate float64) (string, []ClientV1AIGCPriceTier, []string, []string) {
 	resOrder := []string{"0.5k", "1k", "1.5k", "2k", "3k", "4k", "8k"}
 	qualOrder := []string{"auto", "low", "medium", "high", "xhigh", "max"}
 
 	routes := make([]parsedImageRoute, 0, len(exprMains))
 	for _, ex := range exprMains {
 		routes = append(routes, parseSingleAIGCImageRoute(modelKey, ex, schemaRes, rate))
+	}
+
+	// Detect per-reference-image fee (image_usage mode).
+	var maxInputMC int64
+	mergedBands := map[string]int64{}
+	for _, rt := range routes {
+		if rt.inputImageMC > maxInputMC {
+			maxInputMC = rt.inputImageMC
+		}
+		for k, v := range rt.pixelBands {
+			if v > mergedBands[k] {
+				mergedBands[k] = v
+			}
+		}
+	}
+	if maxInputMC > 0 && len(mergedBands) > 0 {
+		var outTiers []ClientV1AIGCImagePriceTier
+		if mc261 := mergedBands["261"]; mc261 > 0 {
+			outTiers = append(outTiers, ClientV1AIGCImagePriceTier{MaxPixels: 2_610_000, UnitPriceMicrocredits: mc261})
+		}
+		if mc463 := mergedBands["463"]; mc463 > 0 {
+			outTiers = append(outTiers, ClientV1AIGCImagePriceTier{MaxPixels: 4_630_000, UnitPriceMicrocredits: mc463})
+		}
+		if mc830 := mergedBands["830"]; mc830 > 0 {
+			outTiers = append(outTiers, ClientV1AIGCImagePriceTier{MaxPixels: 0, UnitPriceMicrocredits: mc830})
+		} else if mc3600 := mergedBands["3600"]; mc3600 > 0 {
+			outTiers = append(outTiers, ClientV1AIGCImagePriceTier{MaxPixels: 0, UnitPriceMicrocredits: mc3600})
+		} else if len(outTiers) > 0 {
+			outTiers[len(outTiers)-1].MaxPixels = 0
+		}
+		if len(outTiers) > 0 {
+			return "image_usage", []ClientV1AIGCPriceTier{{
+				Selector:         map[string]string{},
+				Resolution:       "*",
+				ProviderModelKey: modelKey,
+				BillingMode:      "image_usage",
+				ImagePricing: &ClientV1AIGCImagePricing{
+					InputPriceMicrocredits: maxInputMC,
+					FreeInputImages:        0,
+					OutputTiers:            outTiers,
+				},
+			}}, nil, nil
+		}
 	}
 
 	anyQuality := false
@@ -1650,7 +2076,7 @@ func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pr
 			}
 		}
 		if len(tiers) > 0 {
-			return tiers, resList, qualList
+			return "fixed_request", tiers, resList, qualList
 		}
 	}
 
@@ -1668,7 +2094,20 @@ func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pr
 		if flatFloor <= 0 && item.ModelPrice > 0 {
 			flatFloor = aigcUSDToMicrocredits(item.ModelPrice, rate)
 		}
-		return []ClientV1AIGCPriceTier{{
+		if maxInputMC > 0 {
+			return "image_usage", []ClientV1AIGCPriceTier{{
+				Selector:         map[string]string{},
+				Resolution:       "*",
+				ProviderModelKey: modelKey,
+				BillingMode:      "image_usage",
+				ImagePricing: &ClientV1AIGCImagePricing{
+					InputPriceMicrocredits: maxInputMC,
+					FreeInputImages:        0,
+					OutputTiers:            []ClientV1AIGCImagePriceTier{{MaxPixels: 0, UnitPriceMicrocredits: flatFloor}},
+				},
+			}}, nil, nil
+		}
+		return "fixed_request", []ClientV1AIGCPriceTier{{
 			Selector:              map[string]string{},
 			Resolution:            "*",
 			ProviderModelKey:      modelKey,
@@ -1699,7 +2138,7 @@ func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pr
 
 	// If a flat route strictly dominates every resolution tier (e.g. CH#22 0.192 > CH#26 0.080/0.096/0.128),
 	// emit a single wildcard tier so all capability resolutions (including 0.5k on nano-banana-2) match cleanly.
-	if flatFloor > 0 {
+	if flatFloor > 0 && maxInputMC == 0 {
 		allEqualToFlat := true
 		for _, r := range allRes {
 			if mergedRes[r] != flatFloor {
@@ -1708,7 +2147,7 @@ func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pr
 			}
 		}
 		if allEqualToFlat {
-			return []ClientV1AIGCPriceTier{{
+			return "fixed_request", []ClientV1AIGCPriceTier{{
 				Selector:              map[string]string{},
 				Resolution:            "*",
 				ProviderModelKey:      modelKey,
@@ -1719,17 +2158,30 @@ func buildAIGCImagePriceTiers(modelKey string, exprMains []string, item model.Pr
 	}
 
 	tiers := make([]ClientV1AIGCPriceTier, 0, len(allRes))
+	mode := "fixed_request"
+	if maxInputMC > 0 {
+		mode = "image_usage"
+	}
 	for _, r := range allRes {
-		tiers = append(tiers, ClientV1AIGCPriceTier{
-			Selector:              map[string]string{"imageResolution": r},
-			Resolution:            "*",
-			ProviderModelKey:      modelKey,
-			BillingMode:           "fixed_request",
-			UnitPriceMicrocredits: mergedRes[r],
-		})
+		tier := ClientV1AIGCPriceTier{
+			Selector:         map[string]string{"imageResolution": r},
+			Resolution:       "*",
+			ProviderModelKey: modelKey,
+			BillingMode:      mode,
+		}
+		if maxInputMC > 0 {
+			tier.ImagePricing = &ClientV1AIGCImagePricing{
+				InputPriceMicrocredits: maxInputMC,
+				FreeInputImages:        0,
+				OutputTiers:            []ClientV1AIGCImagePriceTier{{MaxPixels: 0, UnitPriceMicrocredits: mergedRes[r]}},
+			}
+		} else {
+			tier.UnitPriceMicrocredits = mergedRes[r]
+		}
+		tiers = append(tiers, tier)
 	}
 	_ = schemaQuals
-	return tiers, allRes, nil
+	return mode, tiers, allRes, nil
 }
 
 type aigcVideoResSlot struct {
@@ -2930,7 +3382,8 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		if strings.Contains(lower, "max") {
 			resolutions = []string{"480p", "768p", "1080p", "2k", "4k"}
 		}
-		maxImages, maxVideos, maxAudios = 9, 3, 3
+		// kemei-video bills extra_images = max(0, images.length - 5) on MiniMax-H3 / MiniMax-H3-Max.
+		maxImages, maxVideos, maxAudios = 5, 3, 3
 		maxTotalVidDur, maxTotalAudDur = 15, 15
 	case strings.HasPrefix(lower, "pixverse-v7"):
 		minSec, maxSec, defaultSec = 4, 60, 5
@@ -2990,6 +3443,10 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		ops = []string{"text_to_video", "image_to_video", "reference_to_video", "audio_to_video"}
 	}
 
+	if lower == "minimax-h3" || lower == "minimax-h3-max" {
+		// kemei-video charges extra_images surcharge above 5 reference images.
+		maxImages = 5
+	}
 	// Overlay explicit duration ranges and ref counts from API description
 	if len(durationEnum) == 0 {
 		if m := reDurationRange.FindStringSubmatch(desc); len(m) == 3 {
