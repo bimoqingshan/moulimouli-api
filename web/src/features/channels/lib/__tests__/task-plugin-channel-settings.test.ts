@@ -83,7 +83,6 @@ describe('plugin channel settings', () => {
       transformFormDataToCreatePayload(
         pluginForm({
           upstream_model_update_check_enabled: true,
-          upstream_model_update_auto_sync_enabled: true,
           upstream_model_update_ignored_models: 'model-c, model-d,model-c',
         })
       ).channel
@@ -91,11 +90,31 @@ describe('plugin channel settings', () => {
 
     expect(settings).toMatchObject({
       upstream_model_update_check_enabled: true,
-      upstream_model_update_auto_sync_enabled: true,
       upstream_model_update_ignored_models: ['model-c', 'model-d'],
       upstream_model_update_last_detected_models: [],
       upstream_model_update_last_check_time: 0,
     })
+    expect(settings).not.toHaveProperty(
+      'upstream_model_update_auto_sync_enabled'
+    )
+  })
+
+  test('turning off periodic checks preserves candidates from price sync', () => {
+    const form = pluginForm({
+      upstream_model_update_check_enabled: false,
+      price_auto_sync_enabled: true,
+      settings: JSON.stringify({
+        upstream_model_update_auto_sync_enabled: true,
+        upstream_model_update_last_detected_models: ['model-new'],
+      }),
+    })
+    const settings = settingsOf(transformFormDataToUpdatePayload(form, 7))
+    expect(settings.upstream_model_update_last_detected_models).toEqual([
+      'model-new',
+    ])
+    expect(settings).not.toHaveProperty(
+      'upstream_model_update_auto_sync_enabled'
+    )
   })
 
   test('editing keeps saved plugin settings and model update detection unchanged', () => {

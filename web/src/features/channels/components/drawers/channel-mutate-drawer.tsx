@@ -354,7 +354,6 @@ const SENSITIVE_FORM_FIELDS = [
   'ollama_openai_chat',
   'disable_task_polling_sleep',
   'upstream_model_update_check_enabled',
-  'upstream_model_update_auto_sync_enabled',
   'upstream_model_update_ignored_models',
   'plugin_config',
   'plugin_routes',
@@ -650,8 +649,6 @@ export function ChannelMutateDrawer({
   const currentModelMapping = formValues.model_mapping
   const awsKeyType = formValues.aws_key_type
   const vertexKeyType = formValues.vertex_key_type
-  const upstreamModelUpdateCheckEnabled =
-    formValues.upstream_model_update_check_enabled
   const currentSettings = formValues.settings
   const currentAdvancedCustom = formValues.advanced_custom
   const currentHeaderOverride = formValues.header_override
@@ -2444,7 +2441,7 @@ export function ChannelMutateDrawer({
         disabled={sensitiveLocked}
         className='space-y-4 disabled:opacity-60'
       >
-        <div className='divide-border space-y-0 divide-y border-y'>
+        <div className='border-y'>
           <FormField
             control={form.control}
             name='upstream_model_update_check_enabled'
@@ -2453,7 +2450,9 @@ export function ChannelMutateDrawer({
                 <div className='space-y-0.5'>
                   <FormLabel>{t('Upstream Model Update Check')}</FormLabel>
                   <FormDescription>
-                    {t('Periodically check for upstream model changes')}
+                    {t(
+                      'Check upstream models periodically and queue new models for review.'
+                    )}
                   </FormDescription>
                   <FormMessage />
                 </div>
@@ -2461,31 +2460,6 @@ export function ChannelMutateDrawer({
                   <Switch
                     disabled={sensitiveLocked}
                     checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name='upstream_model_update_auto_sync_enabled'
-            render={({ field }) => (
-              <FormItem className='flex items-center justify-between px-4 py-3'>
-                <div className='space-y-0.5'>
-                  <FormLabel>{t('Auto Sync Upstream Models')}</FormLabel>
-                  <FormDescription>
-                    {t(
-                      'Automatically sync model list when upstream changes are detected'
-                    )}
-                  </FormDescription>
-                </div>
-                <FormControl>
-                  <Switch
-                    checked={field.value}
-                    disabled={
-                      sensitiveLocked || !upstreamModelUpdateCheckEnabled
-                    }
                     onCheckedChange={field.onChange}
                   />
                 </FormControl>
@@ -5052,7 +5026,7 @@ export function ChannelMutateDrawer({
                         <FormLabel>{t('Auto-sync prices')}</FormLabel>
                         <FormDescription>
                           {t(
-                            'Price sync adds new models once priced and removes models dropped upstream. Cost probes leave the list unchanged.'
+                            'Price sync queues new models for review and removes models dropped upstream. Cost probes leave the list unchanged.'
                           )}
                         </FormDescription>
                       </div>

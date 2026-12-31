@@ -20,12 +20,12 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
-	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -189,9 +189,12 @@ func scaleProbedCostPrice(cost dto.ChannelProbedCostPrice, factor float64) dto.C
 	return out
 }
 
+func validChannelMarkup(percent float64) bool {
+	return percent > minChannelMarkupPercent && percent <= maxChannelMarkupPercent
+}
+
 func validateChannelMaintenanceSettings(settings dto.ChannelOtherSettings) error {
-	if math.IsNaN(settings.PriceMarkupPercent) || math.IsInf(settings.PriceMarkupPercent, 0) ||
-		settings.PriceMarkupPercent <= minChannelMarkupPercent || settings.PriceMarkupPercent > maxChannelMarkupPercent {
+	if !validChannelMarkup(settings.PriceMarkupPercent) {
 		return fmt.Errorf("price_markup_percent must be greater than -100 and at most %d", maxChannelMarkupPercent)
 	}
 	switch strings.ToUpper(strings.TrimSpace(settings.UpstreamCurrency)) {
@@ -221,6 +224,14 @@ func preserveServerManagedMaintenanceSettings(target *dto.ChannelOtherSettings, 
 	if target == nil {
 		return
 	}
+	target.ListingHiddenModels = origin.ListingHiddenModels
+	target.ListingUnavailableModels = origin.ListingUnavailableModels
+	target.ListingPriceOverrides = origin.ListingPriceOverrides
+	target.ListingMarkupOverrides = origin.ListingMarkupOverrides
+	target.ListingUpstreamQuotes = origin.ListingUpstreamQuotes
+	target.UpstreamModelUpdateLastDetectedModels = origin.UpstreamModelUpdateLastDetectedModels
+	target.UpstreamModelUpdateLastRemovedModels = origin.UpstreamModelUpdateLastRemovedModels
+	target.UpstreamModelUpdateLastCheckTime = origin.UpstreamModelUpdateLastCheckTime
 	target.ProbedCostPrices = origin.ProbedCostPrices
 	target.PriceLastSyncTime = origin.PriceLastSyncTime
 	target.PriceLastError = origin.PriceLastError
@@ -270,8 +281,7 @@ func applyMarkupToCostPrice(cost dto.ChannelProbedCostPrice, markupPercent float
 }
 
 func applyMarkupToCostPriceWithSchema(cost dto.ChannelProbedCostPrice, markupPercent float64, taskSchema map[string]jsplugin.UsageFieldSchema) (string, error) {
-	if math.IsNaN(markupPercent) || math.IsInf(markupPercent, 0) ||
-		markupPercent <= minChannelMarkupPercent || markupPercent > maxChannelMarkupPercent {
+	if !validChannelMarkup(markupPercent) {
 		return "", fmt.Errorf("markup percentage must be greater than -100 and at most %d", maxChannelMarkupPercent)
 	}
 	factor := 1.0 + markupPercent/100.0
@@ -281,7 +291,10 @@ func applyMarkupToCostPriceWithSchema(cost dto.ChannelProbedCostPrice, markupPer
 
 	var expr string
 	if raw := strings.TrimSpace(cost.BillingExpr); raw != "" {
-		expr = scaleBillingExpr(raw, factor)
+		expr = raw
+		if factor != 1 {
+			expr = scaleBillingExpr(raw, factor)
+		}
 	} else {
 		if math.IsNaN(cost.InputPerM) || math.IsInf(cost.InputPerM, 0) || cost.InputPerM < 0 ||
 			math.IsNaN(cost.OutputPerM) || math.IsInf(cost.OutputPerM, 0) || cost.OutputPerM < 0 ||
@@ -419,21 +432,23 @@ type newAPIStructuredPrice struct {
 }
 
 type newAPIPricingItem struct {
-	Description       string                           `json:"description"`
-	ModelName         string                           `json:"model_name"`
-	QuotaType         int                              `json:"quota_type"`
-	ModelRatio        float64                          `json:"model_ratio"`
-	CompletionRatio   float64                          `json:"completion_ratio"`
-	CacheRatio        float64                          `json:"cache_ratio"`
-	CreateCacheRatio  float64                          `json:"create_cache_ratio"`
-	ModelPrice        float64                          `json:"model_price"`
-	BillingMode       string                           `json:"billing_mode"`
-	BillingUnit       string                           `json:"billing_unit"`
-	VideoSecondsBasis string                           `json:"video_seconds_basis"`
-	BillingExpr       string                           `json:"billing_expr"`
-	EnableGroups      []string                         `json:"enable_groups"`
-	Price             *newAPIStructuredPrice           `json:"price"`
-	GroupPrices       map[string]newAPIStructuredPrice `json:"group_prices"`
+	SupportedEndpointTypes []string                         `json:"supported_endpoint_types"`
+	Tags                   any                              `json:"tags"`
+	Description            string                           `json:"description"`
+	ModelName              string                           `json:"model_name"`
+	QuotaType              int                              `json:"quota_type"`
+	ModelRatio             float64                          `json:"model_ratio"`
+	CompletionRatio        float64                          `json:"completion_ratio"`
+	CacheRatio             float64                          `json:"cache_ratio"`
+	CreateCacheRatio       float64                          `json:"create_cache_ratio"`
+	ModelPrice             float64                          `json:"model_price"`
+	BillingMode            string                           `json:"billing_mode"`
+	BillingUnit            string                           `json:"billing_unit"`
+	VideoSecondsBasis      string                           `json:"video_seconds_basis"`
+	BillingExpr            string                           `json:"billing_expr"`
+	EnableGroups           []string                         `json:"enable_groups"`
+	Price                  *newAPIStructuredPrice           `json:"price"`
+	GroupPrices            map[string]newAPIStructuredPrice `json:"group_prices"`
 }
 
 var (
@@ -1536,7 +1551,7 @@ func convertTkeAPIItemToOrdinaryCost(item tkeAPIMarketplaceItem, cnyToUSD float6
 	return cost, nil
 }
 
-func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, []string, error) {
+func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channel, baseURL string, review *listingCatalog) (map[string]dto.ChannelProbedCostPrice, []string, error) {
 	if channel == nil {
 		return nil, nil, nil
 	}
@@ -1635,6 +1650,20 @@ func tryProbeTkeAPIMarketplacePricing(ctx context.Context, channel *model.Channe
 				item, found = itemsByLower[strings.ToLower(modelName)]
 			}
 			if !found {
+				continue
+			}
+			var kind string
+			switch strings.TrimSpace(item.TypeName) {
+			case "聊天", "向量":
+				kind = "text"
+			case "视频":
+				kind = "video"
+			case "音频":
+				kind = "audio"
+			case "图片":
+				kind = "image"
+			}
+			if !review.accept(modelName, kind) {
 				continue
 			}
 			cost, err := convertTkeAPIItemToOrdinaryCost(item, cnyToUSD, now, allowTier, allowSpeed)
@@ -1889,7 +1918,7 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 
 var errUpstreamPricingGroup = errors.New("upstream pricing group unavailable")
 
-func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL string) (map[string]dto.ChannelProbedCostPrice, []string, error) {
+func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL string, review *listingCatalog) (map[string]dto.ChannelProbedCostPrice, []string, error) {
 	endpoint := pricingAPIRootURL(baseURL) + "/api/pricing"
 	headers := http.Header{}
 	if strings.TrimSpace(channel.Key) != "" {
@@ -1935,6 +1964,7 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 			return nil, nil, errors.New("task plugin is not loaded for this channel")
 		}
 		matched := map[string]dto.ChannelProbedCostPrice{}
+		currency := channel.GetOtherSettings().UpstreamCurrency
 		for _, modelName := range channel.GetModels() {
 			target := resolveMappedModelName(modelName, modelMapping)
 			item, found := itemsByModel[target]
@@ -1975,9 +2005,11 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 					Source:      "api_pricing",
 					UpdatedAt:   now,
 				}
+			} else {
+				review.captureQuote(modelName, item.BillingExpr, currency)
 			}
 		}
-		if len(matched) == 0 {
+		if len(matched) == 0 && len(listed) == 0 {
 			return nil, nil, nil
 		}
 		return matched, listed, nil
@@ -1994,18 +2026,28 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 		if !found {
 			continue
 		}
+		if !review.accept(modelName, item.listingKind()) {
+			continue
+		}
 		if group != "" {
 			selected, ok := item.GroupPrices[group]
 			if group == "生图" && (target == "nano-banana" || target == "nano-banana-2-lite") {
 				selected, ok = item.GroupPrices["官转香蕉"]
 			}
 			if !ok {
+				if review.candidates[modelName] {
+					review.excluded[modelName] = true
+					continue
+				}
 				return nil, nil, fmt.Errorf("%w: %s has no %q price", errUpstreamPricingGroup, item.ModelName, group)
 			}
 			// Structured group prices already include the group's multiplier.
 			item.Price, item.ModelPrice = &selected, 0
 			cost, ok := buildNewAPIStructuredPriceCost(item, 1, now)
 			if !ok {
+				if review.candidates[modelName] {
+					continue
+				}
 				return nil, nil, fmt.Errorf("%w: %s has no usable group price", errUpstreamPricingGroup, item.ModelName)
 			}
 			matched[modelName] = cost
@@ -2022,6 +2064,8 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 					Source:      "api_pricing",
 					UpdatedAt:   now,
 				}
+			} else {
+				review.captureQuote(modelName, item.BillingExpr, channel.GetOtherSettings().UpstreamCurrency)
 			}
 			continue
 		}
@@ -2416,12 +2460,23 @@ func probeChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 	if channel == nil {
 		return probePricesResult{}, errors.New("channel is nil")
 	}
-	result, err := fetchChannelCostPrices(ctx, channel, activeProbe, nil)
 	settings := channel.GetOtherSettings()
+	probe := *channel
+	var pending []string
+	if !activeProbe {
+		pending = subtractModelNames(settings.UpstreamModelUpdateLastDetectedModels, channel.GetModels())
+		probe.Models = strings.Join(mergeModelNames(channel.GetModels(), pending), ",")
+	}
+	review := newListingCatalog(channel, pending)
+	result, err := fetchChannelCostPrices(ctx, &probe, activeProbe, nil, review)
+	if err == nil && len(pending) > 0 {
+		settings.UpstreamModelUpdateLastDetectedModels = review.pending(pending, &settings, result.ProbedPrices)
+	}
 	result.apply(&settings, err, channel.Key)
-	persistChannelOtherSettings(channel.Id, settings)
+	if saveErr := saveChannelSettingsAndModels(channel, settings, channel.GetModels()); saveErr != nil {
+		return result, errors.Join(err, saveErr)
+	}
 	if result.balanceUSD != nil {
-		channel.SetOtherSettings(settings)
 		channel.UpdateBalance(*result.balanceUSD)
 		checkChannelLowBalanceAlert(channel, *result.balanceUSD)
 	}
@@ -2449,7 +2504,7 @@ func (result *probePricesResult) apply(settings *dto.ChannelOtherSettings, probe
 
 // Only fresh costs are returned here. Previously saved costs must never be
 // taken as evidence that an upstream still offers a model.
-func fetchChannelCostPrices(ctx context.Context, channel *model.Channel, activeProbe bool, catalog *upstreamPricedModels) (probePricesResult, error) {
+func fetchChannelCostPrices(ctx context.Context, channel *model.Channel, activeProbe bool, catalog *upstreamPricedModels, review *listingCatalog) (probePricesResult, error) {
 	var result probePricesResult
 	baseURL := strings.TrimRight(strings.TrimSpace(channel.GetBaseURL()), "/")
 	if baseURL == "" {
@@ -2460,10 +2515,11 @@ func fetchChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 	}
 	settings := channel.GetOtherSettings()
 	factor := upstreamToInternalUSDFactor(settings)
-	prices, listed, probeErr := tryProbeNewAPIPricing(ctx, channel, baseURL)
+	prices, listed, probeErr := tryProbeNewAPIPricing(ctx, channel, baseURL, review)
 	if errors.Is(probeErr, errUpstreamPricingGroup) {
 		return result, probeErr
 	}
+	apiListed := listed
 	source := "api_pricing"
 	if len(prices) == 0 && channel.Type == constant.ChannelTypeTaskPlugin {
 		var err error
@@ -2475,13 +2531,16 @@ func fetchChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 	}
 	if len(prices) == 0 {
 		var err error
-		prices, listed, err = tryProbeTkeAPIMarketplacePricing(ctx, channel, baseURL)
+		prices, listed, err = tryProbeTkeAPIMarketplacePricing(ctx, channel, baseURL, review)
 		source = "tkeapi_marketplace"
 		if probeErr == nil {
 			probeErr = err
 		}
 	}
 	if len(prices) == 0 && channel.Type == constant.ChannelTypeTaskPlugin {
+		if len(apiListed) > 0 && len(review.quotes) > 0 && len(apiListed) == len(channel.GetModels()) {
+			return probePricesResult{Source: "api_pricing", listedPluginModels: apiListed}, nil
+		}
 		if probeErr == nil {
 			probeErr = errors.New("upstream /api/pricing did not return compatible task-plugin pricing")
 		}
@@ -2498,6 +2557,32 @@ func fetchChannelCostPrices(ctx context.Context, channel *model.Channel, activeP
 	if len(prices) == 0 {
 		prices, _, _ = tryProbeRatioConfig(ctx, channel, baseURL)
 		source = "ratio_config"
+	}
+	if source == "api_pricing" && channel.Type != constant.ChannelTypeTaskPlugin && len(review.candidates) > 0 && billing_setting.GetUpstreamPricingGroup(channel.Id) == "" {
+		// A partial pricing API may omit a new model whose rates are embedded
+		// directly in the listing. Never replace a live or group-specific cost.
+		var embedded map[string]dto.ChannelProbedCostPrice
+		for name := range review.candidates {
+			if _, ok := prices[name]; ok || review.excluded[name] || review.quotes[name] != "" {
+				continue
+			}
+			if catalog == nil {
+				payload, err := fetchPricedModels(ctx, channel, baseURL)
+				if err != nil {
+					break
+				}
+				catalog = &payload
+			}
+			if embedded == nil {
+				embedded = catalog.costs(channel)
+				if len(embedded) == 0 {
+					break
+				}
+			}
+			if cost, ok := embedded[name]; ok {
+				prices[name] = cost
+			}
+		}
 	}
 	if len(prices) > 0 {
 		if source != "tkeapi_marketplace" {
@@ -2671,12 +2756,12 @@ func syncChannelSellingPrices(ctx context.Context, onlyChannelID int) (channelSe
 	if err != nil {
 		return channelSellingPriceSyncSummary{}, err
 	}
-	return applyChannelSellingPrices(ctx, channels, onlyChannelID, nil)
+	return applyChannelSellingPrices(ctx, channels, onlyChannelID, nil, nil)
 }
 
 // Compute winners against the proposed model lists so new models receive a
 // price in this run and a removed high-priority route cannot win.
-func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, onlyChannelID int, updates []model.ChannelPriceUpdate) (channelSellingPriceSyncSummary, error) {
+func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, onlyChannelID int, updates []model.ChannelPriceUpdate, reviews []modelListing) (channelSellingPriceSyncSummary, error) {
 	summary := channelSellingPriceSyncSummary{
 		UpdatedModels: []string{},
 		SkippedLocked: []string{},
@@ -2706,6 +2791,17 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 		prepared[updates[i].Before.Id] = &updates[i]
 	}
 
+	// Multiple ordinary routes can inherit a single model-level price.
+	// Keep the current price of unselected routes when a winner changes.
+	reviewed := make(map[listingKey]string, len(reviews))
+	ordinaryNames := make(map[string]bool)
+	for _, row := range reviews {
+		reviewed[listingKey{row.ChannelID, row.ModelName}] = row.SellingExpr
+		if row.PluginKey == "" {
+			ordinaryNames[row.ModelName] = true
+		}
+	}
+
 	type winnerCandidate struct {
 		channel    *model.Channel
 		cost       dto.ChannelProbedCostPrice
@@ -2729,19 +2825,41 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 				locked[trimmed] = true
 			}
 		}
-		eligible := settings.PriceAutoSyncEnabled || (onlyChannelID > 0 && ch.Id == onlyChannelID)
-		if !eligible || len(settings.ProbedCostPrices) == 0 {
-			continue
-		}
+		eligible := settings.PriceAutoSyncEnabled || ch.Id == onlyChannelID
 		isPlugin := ch.Type == constant.ChannelTypeTaskPlugin
 		for _, modelName := range models {
 			cost, hasCost := settings.ProbedCostPrices[modelName]
-			if !hasCost {
+			markup, _ := listingMarkup(settings, modelName)
+			override := settings.ListingPriceOverrides[modelName]
+			if reviews != nil {
+				if expr, selected := reviewed[listingKey{ch.Id, modelName}]; selected {
+					override = expr
+				} else {
+					if isPlugin || !ordinaryNames[modelName] {
+						continue
+					}
+					override = currentListingExpr(ch, modelName)
+					if override == "" {
+						// Changing the model billing mode would also replace a
+						// sibling's legacy token or per-request price.
+						if _, _, configured := ratio_setting.GetModelRatioOrPrice(modelName); configured {
+							return summary, common.NewMessage("Price locked")
+						}
+						continue
+					}
+				}
+			}
+			if override != "" {
+				cost, markup = dto.ChannelProbedCostPrice{BillingExpr: override}, 0
+			} else if !eligible || !hasCost {
 				continue
 			}
 			if isPlugin {
 				pluginKey, schema, ok := taskPluginUsageSchemaForModel(ch, modelName)
 				if !ok || pluginKey == "" {
+					if reviews != nil {
+						return summary, common.NewMessage("This listing has changed. Refresh and review it again.")
+					}
 					continue
 				}
 				if pluginWinners[modelName] == nil {
@@ -2753,28 +2871,27 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 				pluginWinners[modelName][pluginKey] = winnerCandidate{
 					channel:    ch,
 					cost:       cost,
-					markup:     settings.PriceMarkupPercent,
+					markup:     markup,
 					pluginKey:  pluginKey,
 					taskSchema: schema,
 				}
 				continue
 			}
-			ordinaryRoutes[modelName] = append(ordinaryRoutes[modelName], winnerCandidate{channel: ch, cost: cost, markup: settings.PriceMarkupPercent})
+			ordinaryRoutes[modelName] = append(ordinaryRoutes[modelName], winnerCandidate{channel: ch, cost: cost, markup: markup})
 			if _, alreadyWon := ordinaryWinners[modelName]; alreadyWon {
 				continue
 			}
 			ordinaryWinners[modelName] = winnerCandidate{
 				channel: ch,
 				cost:    cost,
-				markup:  settings.PriceMarkupPercent,
+				markup:  markup,
 			}
 		}
 	}
 
 	// A shared ordinary ID retains its primary list price. Each route
 	// has its own validated tariff, including retries at equal group ratios.
-	routePrices := billing_setting.GetChannelBillingExprCopy()
-	routesChanged := false
+	routePrices := make(map[string]map[string]string)
 	for name, candidates := range ordinaryRoutes {
 		if locked[name] {
 			continue
@@ -2784,7 +2901,7 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 				continue
 			}
 			id := strconv.Itoa(cand.channel.Id)
-			previous, configured := routePrices[id][name]
+			previous, configured := billing_setting.GetChannelBillingExpr(cand.channel.Id, name)
 			if !configured && len(candidates) < 2 {
 				continue
 			}
@@ -2799,11 +2916,7 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 				routePrices[id] = map[string]string{}
 			}
 			routePrices[id][name] = price
-			routesChanged = true
 		}
-	}
-	if !routesChanged {
-		routePrices = nil
 	}
 
 	if onlyChannelID > 0 {
@@ -2918,13 +3031,19 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 		})
 	}
 
-	if len(changes) == 0 && len(updates) == 0 && !routesChanged {
+	if len(changes) == 0 && len(updates) == 0 && len(routePrices) == 0 {
 		return summary, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return summary, err
 	}
-	modelChanges := finalizeChannelListings(updates, changes, &summary)
+	if reviews != nil && len(summary.SkippedLocked) > 0 {
+		return summary, common.NewMessage("Price locked")
+	}
+	if reviews != nil && len(summary.Errors) > 0 {
+		return summary, errors.New(summary.Errors[0])
+	}
+	modelChanges := summarizeChannelListings(updates, &summary)
 	if err := model.UpdateModelPricingAndChannels(changes, updates, routePrices); err != nil {
 		return summary, err
 	}
@@ -2932,6 +3051,7 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 	for _, update := range updates {
 		if update.BalanceUSD != nil {
 			ch := *update.Before
+			ch.Models = strings.Join(update.Models, ",")
 			ch.SetOtherSettings(update.Settings)
 			checkChannelLowBalanceAlert(&ch, *update.BalanceUSD)
 		}
@@ -2946,55 +3066,22 @@ func applyChannelSellingPrices(ctx context.Context, channels []*model.Channel, o
 	return summary, nil
 }
 
-// A price lock only protects the selling price. A new route can still use
-// an existing price, including a price supplied by another eligible channel.
-func finalizeChannelListings(updates []model.ChannelPriceUpdate, changes []model.ModelPricingChange, summary *channelSellingPriceSyncSummary) []channelModelChange {
-	pricing := make(map[string]model.PricingValues, len(changes))
-	for _, change := range changes {
-		pricing[change.ModelName] = change.Pricing
-	}
+func summarizeChannelListings(updates []model.ChannelPriceUpdate, summary *channelSellingPriceSyncSummary) []channelModelChange {
 	var listings []channelModelChange
-	for i := range updates {
-		update := &updates[i]
-		ch := update.Before
-		original := ch.GetModels()
-		projected := update.Models
-		added := subtractModelNames(projected, original)
-		removed := subtractModelNames(original, projected)
-		var pending []string
-		for _, name := range added {
-			if _, priced := update.Settings.ProbedCostPrices[name]; !priced || !hasListingPrice(ch, name, pricing[name]) {
-				pending = append(pending, name)
+	for _, update := range updates {
+		original := update.Before.GetModels()
+		added := subtractModelNames(update.Models, original)
+		removed := subtractModelNames(original, update.Models)
+		for _, name := range update.Settings.UpstreamModelUpdateLastDetectedModels {
+			if _, priced := update.Settings.ProbedCostPrices[name]; !priced {
+				summary.SkippedNoCost = mergeModelNames(summary.SkippedNoCost, []string{name})
 			}
 		}
-		if len(pending) > 0 {
-			update.Models = subtractModelNames(projected, pending)
-			update.Settings.UpstreamModelUpdateLastDetectedModels = pending
-			summary.SkippedNoCost = mergeModelNames(summary.SkippedNoCost, pending)
-			added = subtractModelNames(added, pending)
-		}
 		if len(added)+len(removed) > 0 {
-			listings = append(listings, channelModelChange{ChannelID: ch.Id, Added: added, Removed: removed})
+			listings = append(listings, channelModelChange{ChannelID: update.Before.Id, Added: added, Removed: removed})
 		}
 	}
 	return listings
-}
-
-func hasListingPrice(ch *model.Channel, name string, draft model.PricingValues) bool {
-	if ch.Type != constant.ChannelTypeTaskPlugin {
-		return draft["billing_setting.billing_mode"] == billing_setting.BillingModeTieredExpr || helper.HasPriceOrRatioEntry(name)
-	}
-	plugin, ok := service.PluginOfChannel(ch)
-	if !ok {
-		return false
-	}
-	variants, _ := draft[billing_setting.PluginBillingExprOption].(map[string]any)
-	expr, overridden := variants[plugin.Meta.Key].(string)
-	if !overridden {
-		expr, overridden, _ = billing_setting.ResolveTaskBillingExpr(plugin.Meta.Key, name, "")
-	}
-	schema, _ := plugin.Meta.UsageForModel(name)
-	return billing_setting.TaskExprCompatible(expr, schema) && billing_setting.TaskPriceExpr(expr, overridden, plugin.Meta.RelaysModel(name))
 }
 
 func validateUpstreamModelList(names []string) error {
@@ -3009,7 +3096,7 @@ func validateUpstreamModelList(names []string) error {
 	return nil
 }
 
-func prepareChannelPriceSync(ctx context.Context, ch *model.Channel) (model.ChannelPriceUpdate, int, error) {
+func prepareChannelPriceSync(ctx context.Context, ch *model.Channel, detectOnly bool) (model.ChannelPriceUpdate, int, error) {
 	settings := ch.GetOtherSettings()
 	original := ch.GetModels()
 	probe := *ch
@@ -3045,33 +3132,61 @@ func prepareChannelPriceSync(ctx context.Context, ch *model.Channel) (model.Chan
 		if isPlugin {
 			added = intersectModelNames(added, plugin.Meta.Models)
 		}
-		next = applySelectedModelChanges(original, added, removed)
-		probe.Models = strings.Join(next, ",")
+		probe.Models = strings.Join(applySelectedModelChanges(original, added, removed), ",")
 	}
-	result, priceErr := fetchChannelCostPrices(ctx, &probe, false, catalog)
+	review := newListingCatalog(ch, added)
+	var result probePricesResult
+	var priceErr error
+	// A manual check can inspect supported catalogues without applying any
+	// changes to live prices, balances, or routes. Do not issue active probes.
+	probePrices := !detectOnly || (listErr == nil && (settings.PriceAutoSyncEnabled || catalog != nil || isPlugin))
+	if probePrices {
+		result, priceErr = fetchChannelCostPrices(ctx, &probe, false, catalog, review)
+	}
 	if isPlugin && listErr == nil {
 		// Without a live list route, plugin declarations are a capability
 		// limit. Only models actually listed in the provider catalogue exist.
 		if _, live := plugin.Meta.ModelListRoute(); !live {
 			if len(result.listedPluginModels) == 0 {
 				listErr = errors.New("upstream did not return a plugin model catalogue")
-				next = original
 			} else {
 				added, removed = collectPendingUpstreamModelChangesFromModels(original, result.listedPluginModels, settings.UpstreamModelUpdateIgnoredModels, mapping)
-				next = applySelectedModelChanges(original, added, removed)
+				upstream = result.listedPluginModels
 			}
 		}
 	}
 	if listErr == nil {
-		for _, name := range added {
-			delete(settings.ProbedCostPrices, name)
+		if priceErr != nil && review.scope != "" {
+			// A failed pricing endpoint cannot classify a mixed catalogue.
+			added = intersectModelNames(added, settings.UpstreamModelUpdateLastDetectedModels)
 		}
-		for _, name := range removed {
-			delete(settings.ProbedCostPrices, name)
+		if probePrices {
+			added = review.pending(added, &settings, result.ProbedPrices)
+			if result.Source == "tkeapi_marketplace" {
+				settings.UpstreamCurrency = "CNY"
+			}
 		}
 		settings.UpstreamModelUpdateLastCheckTime = common.GetTimestamp()
-		settings.UpstreamModelUpdateLastDetectedModels = nil
-		settings.UpstreamModelUpdateLastRemovedModels = nil
+		known := mergeModelNames(settings.ListingHiddenModels, settings.UpstreamModelUpdateLastDetectedModels)
+		_, missing := collectPendingUpstreamModelChangesFromModels(known, upstream, nil, mapping)
+		if detectOnly {
+			settings.UpstreamModelUpdateLastRemovedModels = removed
+		} else {
+			next = subtractModelNames(original, removed)
+			missing = mergeModelNames(removed, missing)
+			settings.UpstreamModelUpdateLastRemovedModels = nil
+		}
+		for _, name := range missing {
+			delete(settings.ProbedCostPrices, name)
+			delete(settings.ListingUpstreamQuotes, name)
+		}
+		setListingCandidates(&settings, added, missing)
+	}
+	if detectOnly {
+		if priceErr != nil {
+			settings.PriceLastError = balanceErrorText(priceErr, probe.Key)
+		}
+		return model.ChannelPriceUpdate{Before: ch, Models: original, Settings: settings}, result.ProbedCount, listErr
 	}
 	err := errors.Join(listErr, priceErr)
 	result.apply(&settings, err, probe.Key)
@@ -3099,7 +3214,7 @@ func runScheduledChannelPriceSync(ctx context.Context, report func(processed, to
 		if err := ctx.Err(); err != nil {
 			return channelSellingPriceSyncSummary{}, err
 		}
-		update, count, err := prepareChannelPriceSync(ctx, ch)
+		update, count, err := prepareChannelPriceSync(ctx, ch, false)
 		totalProbed += count
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("#%d(%s): %s", ch.Id, ch.Name, update.Settings.PriceLastError))
@@ -3109,7 +3224,7 @@ func runScheduledChannelPriceSync(ctx context.Context, report func(processed, to
 			report(i+1, len(targets))
 		}
 	}
-	summary, err := applyChannelSellingPrices(ctx, channels, 0, updates)
+	summary, err := applyChannelSellingPrices(ctx, channels, 0, updates, nil)
 	summary.ProbedCount = totalProbed
 	summary.Errors = append(errs, summary.Errors...)
 	return summary, err
@@ -3127,6 +3242,8 @@ type channelPriceMaintenanceModelRow struct {
 	WinnerName       string                      `json:"winner_name,omitempty"`
 	WinnerPriority   int64                       `json:"winner_priority,omitempty"`
 	MarkupError      string                      `json:"markup_error,omitempty"`
+	MarkupOverride   *float64                    `json:"markup_override,omitempty"`
+	CustomPrice      bool                        `json:"custom_price,omitempty"`
 }
 
 func buildChannelPriceMaintenanceResponse(channel *model.Channel) (gin.H, error) {
@@ -3212,18 +3329,19 @@ func buildChannelPriceMaintenanceResponse(channel *model.Channel) (gin.H, error)
 		if cost, ok := settings.ProbedCostPrices[modelName]; ok {
 			costCopy := cost
 			row.Cost = &costCopy
-			var sellingExpr string
-			var markupErr error
-			if isPlugin {
-				sellingExpr, markupErr = applyMarkupToCostPriceWithSchema(cost, settings.PriceMarkupPercent, taskSchema)
-			} else {
-				sellingExpr, markupErr = applyMarkupToCostPrice(cost, settings.PriceMarkupPercent)
+			markup, custom := listingMarkup(settings, modelName)
+			if custom {
+				row.MarkupOverride = &markup
 			}
+			sellingExpr, markupErr := applyMarkupToCostPriceWithSchema(cost, markup, taskSchema)
 			if markupErr != nil {
 				row.MarkupError = markupErr.Error()
 			} else {
 				row.SellingExpr = sellingExpr
 			}
+		}
+		if override := settings.ListingPriceOverrides[modelName]; override != "" {
+			row.SellingExpr, row.MarkupError, row.CustomPrice = override, "", true
 		}
 		if winner, ok := winnerByModel[modelName]; ok {
 			row.IsPriorityWinner = winner.Id == channel.Id
@@ -3350,8 +3468,10 @@ func UpdateChannelPriceMaintenance(c *gin.Context) {
 		}
 		settings.ProbedCostPrices = rescaled
 	}
-	persistChannelOtherSettings(channel.Id, settings)
-	channel.SetOtherSettings(settings)
+	if err := saveChannelSettingsAndModels(channel, settings, channel.GetModels()); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	model.InitChannelCache()
 
 	var syncSummary *channelSellingPriceSyncSummary

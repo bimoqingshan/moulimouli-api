@@ -1542,6 +1542,7 @@ func TestSharedModelPluginPricingDatabaseMatrix(t *testing.T) {
 
 			alpha := model.Channel{Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Models: name, Group: "default"}
 			alpha.SetSetting(dto.ChannelSettings{TaskPluginKey: "matrix-alpha"})
+			alpha.SetOtherSettings(dto.ChannelOtherSettings{ProbedCostPrices: map[string]dto.ChannelProbedCostPrice{name: {BillingExpr: base}}})
 			require.NoError(t, alpha.Insert())
 			issues, err := model.GetModelPricingIssues("")
 			require.NoError(t, err)
@@ -1659,6 +1660,16 @@ func TestSharedModelPluginPricingDatabaseMatrix(t *testing.T) {
 			final, err := model.GetModelPricingSnapshot([]string{name})
 			require.NoError(t, err)
 			assert.Equal(t, variant, final.Entries[0].PluginVariants[1].Effective)
+			alphaRow := readListing(t, alpha.Id, name)
+			require.Equal(t, base, alphaRow.SellingExpr)
+			changeListing(t, alphaRow, "set_price", variant, false)
+			const adjusted = `tier("base", u("seconds") * 0.75)`
+			changeListingMarkup(t, alphaRow, 87.5, true)
+			assert.Equal(t, adjusted, readListing(t, alpha.Id, name).SellingExpr)
+			otherExpr, ok := billing_setting.GetPluginBillingExpr("matrix-beta", name)
+			require.True(t, ok)
+			assert.Equal(t, variant, otherExpr)
+			require.NoError(t, model.UpdateModelPricingOptions(map[string]string{billing_setting.PluginBillingExprOption: string(raw)}))
 			// A provider may disappear without making every legacy price save fail.
 			require.NoError(t, jsplugin.DefaultRegistry.Unregister("matrix-beta"))
 			stale, err := model.GetModelPricingSnapshot([]string{name})

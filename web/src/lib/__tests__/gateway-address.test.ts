@@ -16,11 +16,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { getGatewayAddress } from '../gateway-address'
 
 describe('public gateway address', () => {
+  it('uses the configured gateway in browsers without URL.canParse', () => {
+    class BrowserURL extends URL {}
+    Object.defineProperty(BrowserURL, 'canParse', { value: undefined })
+    vi.stubGlobal('URL', BrowserURL)
+    try {
+      expect(URL.canParse).toBeUndefined()
+      expect(
+        getGatewayAddress({ server_address: 'https://gateway.example.net/v1' })
+      ).toBe('https://gateway.example.net')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('preserves a proxy prefix and appends the API version only once', () => {
     const root = getGatewayAddress({
       server_address: ' https://gateway.example.net/api/v1/// ',

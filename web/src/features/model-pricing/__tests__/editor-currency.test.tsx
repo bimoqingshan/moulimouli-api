@@ -27,6 +27,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { createRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -47,6 +48,7 @@ import {
 } from '@/stores/system-config-store'
 
 import { previewModelPricing } from '../api'
+import { formatPricingAmount } from '../currency'
 
 const clients: QueryClient[] = []
 
@@ -647,6 +649,70 @@ it('opens currency help by keyboard and restores focus after Escape', async () =
   ).toBeVisible()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(help).toHaveFocus())
+})
+
+it('hides conversion residue in previews and preserves the exact USD price when switching languages and currencies', async () => {
+  const price = '0.030357142858'
+  const editor = renderEditor({ billingMode: 'per-request', price })
+  expect(editor.dirty).toHaveBeenLastCalledWith(false)
+  editor.dirty.mockClear()
+  const fixed = screen.getByRole('textbox', { name: 'Fixed price' })
+  expect(fixed).toHaveValue('0.030357')
+  fireEvent.focus(fixed)
+  expect(fixed).toHaveValue(price)
+  fireEvent.blur(fixed)
+  expect(fixed).toHaveValue('0.030357')
+  await selectCurrency('Site currency (CNY)')
+  const original = i18next.language
+  try {
+    for (const language of [
+      'zhCN',
+      'zhTW',
+      'en',
+      'fr',
+      'ru',
+      'ja',
+      'vi',
+      'bad_locale!',
+    ]) {
+      await act(async () => {
+        await i18next.changeLanguage(language)
+      })
+      expect(fixed).toHaveValue('0.2125')
+    }
+  } finally {
+    await act(async () => {
+      await i18next.changeLanguage(original)
+    })
+  }
+  expect(await commit(editor.ref)).toMatchObject({ price })
+  expect(editor.dirty).not.toHaveBeenCalledWith(true)
+})
+
+it('keeps small prices distinct from zero and removes currency conversion tails', () => {
+  const cny = { symbol: '¥', label: 'CNY', exchangeRate: 7 }
+  expect(formatPricingAmount(0.042857142858, cny)).toBe('¥0.3')
+  expect(formatPricingAmount(0.001785714286, cny)).toBe('¥0.0125')
+  expect(formatPricingAmount(0.058035714286, cny)).toBe('¥0.40625')
+  expect(formatPricingAmount(0.000000123456)).toBe('$0.0000001235')
+  expect(formatPricingAmount(0)).toBe('$0')
+  expect(formatPricingAmount('')).toBe('')
+  expect(formatPricingAmount(Number.NaN)).toBe('—')
+})
+
+it('keeps a tiny saved rate visible on focus and shortens a valid draft only after blur', async () => {
+  const editor = renderEditor({
+    billingMode: 'per-request',
+    price: '0.0000000000001',
+  })
+  const fixed = screen.getByRole('textbox', { name: 'Fixed price' })
+  fireEvent.focus(fixed)
+  expect(fixed).toHaveValue('0.0000000000001')
+  fireEvent.change(fixed, { target: { value: '0.030357142858' } })
+  expect(fixed).toHaveValue('0.030357142858')
+  fireEvent.blur(fixed)
+  expect(fixed).toHaveValue('0.030357')
+  expect(await commit(editor.ref)).toMatchObject({ price: '0.030357142858' })
 })
 
 it('switches currencies and refreshes exchange rates without changing stored prices or dirty state', async () => {

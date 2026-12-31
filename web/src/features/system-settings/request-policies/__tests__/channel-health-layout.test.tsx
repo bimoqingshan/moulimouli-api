@@ -54,7 +54,7 @@ describe('channel health layout', () => {
     expect(
       screen.getByRole('switch', { name: 'Scheduled price sync' })
     ).toHaveAccessibleDescription(
-      /auto-sync enabled.*add new models once priced.*remove models.*unlocked prices/i
+      /auto-sync enabled.*new models for review.*remove models.*unlocked prices/i
     )
   })
 

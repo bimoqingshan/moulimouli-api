@@ -16,12 +16,14 @@ const REF_SECONDS_MODELS = [
   "seedance2.6-stable",
 ];
 
+const FLASH_MODEL = "seedance-2.6-flash";
+
 const REF_VIDEO_FLAG_MODELS = [
   "seedance2.0-Y",
   "seedance2.5-Y",
   "seedance2.6-Y",
   "seedance2.6-flash-Y",
-  "seedance-2.6-flash",
+  FLASH_MODEL,
   "seedance-2.0",
 ];
 
@@ -160,6 +162,20 @@ const PER_VIDEO_USAGE_SCHEMA = {
   },
 };
 
+const FLASH_USAGE_SCHEMA = {
+  count: PER_VIDEO_USAGE_SCHEMA.count,
+  reference_seconds: {
+    type: "number",
+    unit: "second",
+    description: { en: "Reference video input unit price", zh: "参考视频输入单价" },
+  },
+  reference_duration_source: REF_SECONDS_USAGE_SCHEMA.reference_duration_source,
+  // Keep the previous profile's fields for existing provider expressions.
+  reference_video: REF_VIDEO_FLAG_USAGE_SCHEMA.reference_video,
+  resolution: REF_VIDEO_FLAG_USAGE_SCHEMA.resolution,
+  seconds: REF_SECONDS_USAGE_SCHEMA.seconds,
+};
+
 const DEFAULT_USAGE_SCHEMA = {
   count: {
     type: "number",
@@ -187,7 +203,7 @@ export const meta = {
     en: "YuxiBox video generation via unified Video API",
     zh: "YuxiBox 视频生成统一协议适配",
   },
-  version: "2.0.2",
+  version: "2.1.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://yuxibox.xyz",
   models: ALL_VIDEO_MODELS,
@@ -197,7 +213,8 @@ export const meta = {
   usageProfiles: [
     { models: MINIMAX_H3_MODELS, schema: MINIMAX_H3_USAGE_SCHEMA },
     { models: REF_SECONDS_MODELS, schema: REF_SECONDS_USAGE_SCHEMA },
-    { models: REF_VIDEO_FLAG_MODELS, schema: REF_VIDEO_FLAG_USAGE_SCHEMA },
+    { models: REF_VIDEO_FLAG_MODELS.filter(name => name !== FLASH_MODEL), schema: REF_VIDEO_FLAG_USAGE_SCHEMA },
+    { models: [FLASH_MODEL], schema: FLASH_USAGE_SCHEMA },
     { models: SECONDS_ONLY_MODELS, schema: SECONDS_ONLY_USAGE_SCHEMA },
     { models: PER_VIDEO_MODELS, schema: PER_VIDEO_USAGE_SCHEMA },
   ],
@@ -217,6 +234,14 @@ function hasModel(list, model) {
 
 function currentModel(ctx) {
   return trimmed(ctx && (ctx.upstreamModel || ctx.model));
+}
+
+function isFlash(ctx) {
+  const target = currentModel(ctx).toLowerCase();
+  if (target === FLASH_MODEL) return true;
+  // Match the host's profile fallback when mapping to a vendor endpoint ID.
+  return trimmed(ctx.model).toLowerCase() === FLASH_MODEL &&
+    !ALL_VIDEO_MODELS.some(name => name.toLowerCase() === target);
 }
 
 function isMinimaxH3(model) {
@@ -315,6 +340,38 @@ function normalizeReferenceSeconds(req, model) {
     throw new Error("reference_seconds must be positive and at most " + limit);
   }
   return sum;
+}
+
+function positiveReferenceSeconds(raw) {
+  if (typeof raw !== "number" && !(typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim()))) return 0;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= 3600 ? seconds : 0;
+}
+
+// A single URL can use the request total. With several clips the total must
+// be accounted for by the duration of every URL sent to /v1/videos.
+function flashReferenceSeconds(req) {
+  if (req.videos == null) return 0;
+  if (!Array.isArray(req.videos)) throw new Error("videos must be an array");
+  if (!req.videos.length) return 0;
+  const totals = [req.reference_seconds, req.metadata?.reference_seconds].filter(value => value !== undefined);
+  let total = 0;
+  for (const clip of req.videos) {
+    const url = typeof clip === "string" ? clip : clip?.url;
+    if (typeof url !== "string" || !url.trim()) throw new Error("Each reference video requires a URL");
+    const raw = clip.duration === undefined && req.videos.length === 1 ? totals[0] : clip.duration;
+    const seconds = positiveReferenceSeconds(raw);
+    if (!seconds) throw new Error("Provide positive reference_seconds for one video or a positive duration for each reference video");
+    total += seconds;
+  }
+  if (total > 3600) throw new Error("Total reference_seconds must be at most 3600");
+  for (const raw of totals) {
+    const declared = positiveReferenceSeconds(raw);
+    if (!declared || Math.abs(declared - total) > Number.EPSILON * total * req.videos.length) {
+      throw new Error("reference_seconds must match the total duration of the reference videos");
+    }
+  }
+  return total;
 }
 
 function currentBeijingBillingPeriod() {
@@ -482,6 +539,12 @@ export function parseSubmitResponse(ctx, resp) {
   const taskId = trimmed(body.id || body.task_id || body.taskId || (body.data && body.data.id));
   if (!taskId) throw new Error(errorMessage(body));
   const model = currentModel(ctx);
+  if (isFlash(ctx)) {
+    // A poll replaces taskData. Preserve a measurement from the receipt if
+    // the final response omits it.
+    const reportedReferenceSeconds = positiveReferenceSeconds(body.reference_seconds);
+    if (reportedReferenceSeconds) return { taskId, taskData: body, state: { reportedReferenceSeconds } };
+  }
   if (isRefSeconds(model)) {
     const referenceSeconds = normalizeReferenceSeconds(ctx.requestBody || {}, model);
     if (referenceSeconds > 0) return { taskId: taskId, taskData: body, state: { referenceSeconds } };
@@ -494,6 +557,21 @@ export function extractUsage(ctx) {
   const model = currentModel(ctx);
   const resolution = normalizeResolution(req, model);
 
+  if (isFlash(ctx)) {
+    const reference = flashReferenceSeconds(req);
+    const facts = {
+      reference_video: reference ? "yes" : "no",
+      resolution,
+      seconds: normalizeSeconds(req, model),
+    };
+    // Legacy per-call pricing multiplies numeric fields. Only expressions
+    // add the reference charge to the single video this request generates.
+    if (ctx.usagePurpose === "billing_ratios") return facts;
+    facts.count = 1;
+    facts.reference_seconds = reference;
+    if (reference) facts.reference_duration_source = "declared";
+    return facts;
+  }
   if (isMinimaxH3(model)) {
     return {
       billing_period: currentBeijingBillingPeriod(),
@@ -599,7 +677,15 @@ export function extractUsageOnComplete(task, taskResult, body) {
   if (secondsRaw !== undefined && secondsRaw !== null && secondsRaw !== "" && Number.isFinite(seconds) && seconds > 0 && seconds <= 3600) {
     facts.seconds = Math.round(seconds);
   }
-  if (isRefSeconds(model)) {
+  if (isFlash(task)) {
+    // Missing or invalid measurements leave the frozen reference charge intact.
+    const measured = positiveReferenceSeconds(body?.reference_seconds) ||
+      positiveReferenceSeconds(task.state?.reportedReferenceSeconds);
+    if (measured) {
+      facts.reference_seconds = measured;
+      facts.reference_duration_source = "reported";
+    }
+  } else if (isRefSeconds(model)) {
     const declared = task.state && task.state.referenceSeconds;
     const raw = body && body.reference_seconds;
     const refSec = Number(raw);
@@ -623,6 +709,7 @@ export const protocols = {
       const draftTaskId = validateDraftOptions(req);
       if (!trimmed(req.prompt) && !draftTaskId) throw new Error("prompt is required");
       normalizeSeconds(req, ctx.model);
+      if (isFlash(ctx)) flashReferenceSeconds(req);
       if (isRefSeconds(ctx.model)) normalizeReferenceSeconds(req, ctx.model);
       const intent = {
         kind: "submit",

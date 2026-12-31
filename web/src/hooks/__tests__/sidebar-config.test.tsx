@@ -95,6 +95,23 @@ function sidebarFor(admin?: object, user?: object, canConfigure = true) {
 }
 
 describe('routing menu', () => {
+  it('places the root-only listing page next to Models and honors its visibility setting', () => {
+    const visible = sidebarFor()
+    const items =
+      visible.result.current.find((group) => group.id === 'admin')?.items ?? []
+    const index = items.findIndex((item) => item.url === '/models/metadata')
+    expect(items[index + 1]).toMatchObject({
+      url: '/model-listings',
+      requiredRole: ROLE.SUPER_ADMIN,
+    })
+    const hidden = sidebarFor({ admin: { enabled: true, models: false } })
+    expect(
+      hidden.result.current
+        .flatMap((group) => group.items)
+        .some((item) => item.url === '/model-listings')
+    ).toBe(false)
+  })
+
   it('places Smart Routing immediately after API Keys', () => {
     const { result } = sidebarFor(undefined, undefined)
     const items = result.current

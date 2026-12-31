@@ -259,7 +259,7 @@ export function ChannelsPrimaryButtons() {
                 onClick={() => upstream.applyAllUpdates()}
                 disabled={upstream.applyAllLoading}
               >
-                {t('Apply All Upstream Updates')}
+                {t('Apply all upstream removals')}
                 <DropdownMenuShortcut>
                   <ArrowUpFromLine className='h-4 w-4' />
                 </DropdownMenuShortcut>

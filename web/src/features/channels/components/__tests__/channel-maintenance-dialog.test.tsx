@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { ChannelMaintenanceDialog } from '../dialogs/channel-maintenance-dialog'
 import type { Channel } from '../../types'
+import { ChannelMaintenanceDialog } from '../dialogs/channel-maintenance-dialog'
 
 const mockGetMaintenance = vi.fn()
 
@@ -81,7 +81,8 @@ describe('ChannelMaintenanceDialog layout and currency', () => {
             cache_read_per_m: 0.0032 / 7,
             source: 'sub2api_probe',
           },
-          selling_expr: 'tier("standard", p * 0.022857 + cr * 0.000457 + c * 0.091429)',
+          selling_expr:
+            'tier("standard", p * 0.022857 + cr * 0.000457 + c * 0.091429)',
           is_priority_winner: true,
           winner_channel_id: 17,
           winner_name: 'xcmapi',
@@ -103,7 +104,7 @@ describe('ChannelMaintenanceDialog layout and currency', () => {
     })
   })
 
-  it('explains that price sync changes the model list while cost probes leave it unchanged', async () => {
+  it('explains that price sync stages new models for review and removes discontinued models', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -117,7 +118,7 @@ describe('ChannelMaintenanceDialog layout and currency', () => {
       name: 'Auto-sync prices',
     })
     expect(autoSync).toHaveAccessibleDescription(
-      /adds new models once priced.*removes models.*upstream.*cost probes.*unchanged/i
+      /new models for review.*removes models.*upstream.*cost probes.*unchanged/i
     )
   })
 
@@ -146,13 +147,68 @@ describe('ChannelMaintenanceDialog layout and currency', () => {
     expect(tableWrapper?.className).toContain('overflow-x-auto')
 
     expect(screen.getByText('¥7.98')).toBeInTheDocument()
-    expect(screen.getAllByText(/In ¥0\.16 \/ Out ¥0\.64/).length).toBeGreaterThanOrEqual(1)
+    expect(
+      screen.getAllByText(/In ¥0\.16 \/ Out ¥0\.64/).length
+    ).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Model')).toBeInTheDocument()
     expect(screen.getByText('Probed Cost')).toBeInTheDocument()
     expect(screen.getByText('Computed Selling Price')).toBeInTheDocument()
     expect(screen.getByText('Priority Status')).toBeInTheDocument()
     expect(screen.getByText('Manual Lock')).toBeInTheDocument()
     expect(screen.getByText('qwen4-max')).toBeInTheDocument()
+  })
+
+  it('uses precise token rates before applying a live markup and keeps tiny task prices visible', async () => {
+    mockGetMaintenance.mockResolvedValue({
+      channel_id: 17,
+      upstream_currency: 'CNY',
+      price_markup_percent: 25,
+      price_locked_models: [],
+      models: [
+        {
+          model_name: 'gpt-image-2-official',
+          cost: {
+            input_per_m: 2.714286,
+            output_per_m: 17.371429,
+            cache_read_per_m: 1.085714,
+            billing_expr:
+              'tier("token", p * 2.714285714286 + c * 17.371428571429 + cr * 1.085714285714 + img * 4.342857142857)',
+          },
+        },
+        {
+          model_name: 'tiny-audio',
+          cost: {
+            input_per_m: 0,
+            output_per_m: 0,
+            billing_expr: 'tier("base", u("seconds") * 0.0000001)',
+          },
+        },
+      ],
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <ChannelMaintenanceDialog channel={sampleChannel} onClose={() => {}} />
+      </QueryClientProvider>
+    )
+    expect(
+      await screen.findByText('In ¥19 / Out ¥121.6 / Cache ¥7.6 / 1M')
+    ).toBeVisible()
+    expect(
+      screen.getByText('In ¥23.75 / Out ¥152 / Cache ¥9.5 / 1M')
+    ).toBeVisible()
+    expect(screen.getByText('base: ¥0.0000007/s')).toBeVisible()
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: 'Selling price adjustment (%)' }),
+      {
+        target: { value: '10' },
+      }
+    )
+    expect(
+      screen.getByText('In ¥20.9 / Out ¥133.76 / Cache ¥8.36 / 1M')
+    ).toBeVisible()
   })
 
   it('scales Type-61 video expressions in CNY and hides Sub2API active probe', async () => {
@@ -177,6 +233,16 @@ describe('ChannelMaintenanceDialog layout and currency', () => {
       price_last_sync_time: 1798301767,
       price_last_error: '',
       models: [
+        {
+          model_name: 'seedance-2.6-flash',
+          markup_override: 60,
+          cost: {
+            input_per_m: 0,
+            output_per_m: 0,
+            billing_expr:
+              'tier("base", u("reference_seconds") * 0.018571428571 + u("count") * 0.542857142857)',
+          },
+        },
         {
           model_name: 'minimax-h3-fast',
           locked: false,
@@ -224,9 +290,22 @@ describe('ChannelMaintenanceDialog layout and currency', () => {
     })
 
     expect(screen.queryByText('Active Sub2API probe')).not.toBeInTheDocument()
-    expect(screen.getByText(/peak·480p: ¥0\.06\/s/)).toBeInTheDocument()
-    expect(screen.getByText(/peak·480p: ¥0\.087\/s/)).toBeInTheDocument()
-    expect(screen.getByText('¥0.01 / image')).toBeInTheDocument()
-    expect(screen.getByText('¥0.0145 / image')).toBeInTheDocument()
+    expect(screen.getByText(/peak·480p: ¥0\.059997\/s/)).toBeInTheDocument()
+    expect(screen.getByText(/peak·480p: ¥0\.086996\/s/)).toBeInTheDocument()
+    expect(screen.getByText('¥0.010003 / image')).toBeInTheDocument()
+    expect(screen.getByText('¥0.014504 / image')).toBeInTheDocument()
+    expect(
+      screen.getByText('¥3.8 per video + ¥0.13 per reference second')
+    ).toBeVisible()
+    expect(
+      screen.getByText('¥6.08 per video + ¥0.208 per reference second')
+    ).toBeVisible()
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: 'Selling price adjustment (%)' }),
+      { target: { value: '20' } }
+    )
+    expect(
+      screen.getByText('¥6.08 per video + ¥0.208 per reference second')
+    ).toBeVisible()
   })
 })

@@ -23,7 +23,11 @@ import { Input } from '@/components/ui/input'
 import { InputGroupInput } from '@/components/ui/input-group'
 import { formatPricingNumber } from '@/features/system-settings/models/pricing-format'
 
-import { USD_PRICING_CURRENCY, type PricingCurrency } from './currency'
+import {
+  formatPriceForDisplay,
+  USD_PRICING_CURRENCY,
+  type PricingCurrency,
+} from './currency'
 
 type PricingAmountInputProps = Omit<
   ComponentProps<'input'>,
@@ -46,6 +50,7 @@ export function PricingAmountInput({
   const { t } = useTranslation()
   const errorId = useId()
   const source = String(value)
+  const [focused, setFocused] = useState(false)
   const [draft, setDraft] = useState<{
     text: string
     source: string
@@ -56,13 +61,13 @@ export function PricingAmountInput({
   if (value !== '') {
     displayed = String(displayAmount)
     if (Number.isFinite(displayAmount)) {
-      displayed = Number(formatPricingNumber(displayAmount)).toLocaleString(
-        'en-US',
-        {
-          useGrouping: false,
-          maximumFractionDigits: 12,
-        }
-      )
+      displayed =
+        focused && Math.abs(displayAmount) >= 1e-12
+          ? displayAmount.toLocaleString('en-US', {
+              useGrouping: false,
+              maximumFractionDigits: 12,
+            })
+          : formatPriceForDisplay(displayAmount)
     }
   }
   const text =
@@ -121,10 +126,16 @@ export function PricingAmountInput({
           if (nextSource !== source) onChange(canonical)
         }}
         onFocus={(event) => {
+          setFocused(true)
           props.onFocus?.(event)
           if (Number(event.currentTarget.value) === 0) {
             event.currentTarget.select()
           }
+        }}
+        onBlur={(event) => {
+          setFocused(false)
+          if (!invalid) setDraft(null)
+          props.onBlur?.(event)
         }}
       />
       {invalid && (

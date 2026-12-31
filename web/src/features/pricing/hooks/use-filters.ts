@@ -30,7 +30,7 @@ import {
   VIEW_MODES,
   type ViewMode,
 } from '../constants'
-import { filterAndSortModels, extractAllTags } from '../lib/filters'
+import { filterAndSortModels } from '../lib/filters'
 import type { ModelOrder, PricingModel, TokenUnit } from '../types'
 
 type FilterState = {
@@ -134,21 +134,17 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     [updateFilters]
   )
 
-  const availableTags = useMemo(() => {
-    if (!models || models.length === 0) return []
-    return extractAllTags(models)
-  }, [models])
-
   const filteredModels = useMemo(() => {
     if (!models || models.length === 0) return []
 
+    // Vendor and tag narrow the results after the modality tabs are built.
     return filterAndSortModels(models, {
       search: debouncedSearchInput,
-      vendor: vendorFilter,
+      vendor: FILTER_ALL,
       group: FILTER_ALL,
       quotaType: quotaTypeFilter,
       endpointType: endpointTypeFilter,
-      tag: tagFilter,
+      tag: FILTER_ALL,
       sortBy,
       modelOrder,
     })
@@ -156,10 +152,8 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     models,
     modelOrder,
     debouncedSearchInput,
-    vendorFilter,
     quotaTypeFilter,
     endpointTypeFilter,
-    tagFilter,
     sortBy,
   ])
 
@@ -216,7 +210,6 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     filteredModels,
     hasActiveFilters,
     activeFilterCount,
-    availableTags,
     clearFilters,
     clearSearch,
   }

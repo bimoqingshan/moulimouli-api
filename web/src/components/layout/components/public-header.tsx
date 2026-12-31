@@ -203,9 +203,7 @@ export function PublicHeader(props: PublicHeaderProps) {
     <header
       className={cn(
         'fixed inset-x-0 top-0 z-50 transition-colors duration-300 motion-reduce:transition-none',
-        scrolled
-          ? 'orbis-glass border-border/75 border-b shadow-xs'
-          : 'border-b border-border/70 bg-background'
+        scrolled ? 'orbis-glass' : 'bg-background'
       )}
     >
       <div className='mx-auto max-w-[1400px] px-5 sm:px-8'>

@@ -37,7 +37,6 @@ const upstreamUpdateRequestConfig = {
 type UpstreamUpdateChannel = { id: number; name?: string }
 
 type UpstreamUpdateResult = {
-  addedModels: string[]
   removedModels: string[]
   remainingModels: string[]
   remainingRemoveModels: string[]
@@ -112,13 +111,7 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
   }, [])
 
   const applyUpdates = useCallback(
-    async ({
-      addModels: selectedAdd = [],
-      removeModels: selectedRemove = [],
-    }: {
-      addModels?: string[]
-      removeModels?: string[]
-    } = {}) => {
+    async (selectedRemove: string[]) => {
       if (
         applyRef.current ||
         detectLoading ||
@@ -129,19 +122,15 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
       ) {
         return
       }
-      const normSelectedAdd = normalizeModelList(selectedAdd).filter((model) =>
-        addModels.includes(model)
-      )
       const normSelectedRemove = normalizeModelList(selectedRemove).filter(
         (model) => removeModels.includes(model)
       )
-      if (!normSelectedAdd.length && !normSelectedRemove.length) return
+      if (!normSelectedRemove.length) return
       applyRef.current = true
       setApplyLoading(true)
       try {
         const res = await api.post<
           UpstreamUpdateResponse<{
-            added_models: string[] | null
             removed_models: string[] | null
             remaining_models: string[] | null
             remaining_remove_models: string[] | null
@@ -150,8 +139,6 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
           '/api/channel/upstream_updates/apply',
           {
             id: channel.id,
-            add_models: normSelectedAdd,
-            ignore_models: [],
             remove_models: normSelectedRemove,
           },
           upstreamUpdateRequestConfig
@@ -161,7 +148,6 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
         }
         const data = res.data.data
         setResult({
-          addedModels: normalizeModelList(data.added_models ?? []),
           removedModels: normalizeModelList(data.removed_models ?? []),
           remainingModels: normalizeModelList(data.remaining_models ?? []),
           remainingRemoveModels: normalizeModelList(
@@ -180,7 +166,6 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
     },
     [
       channel,
-      addModels,
       removeModels,
       detectLoading,
       detectError,
@@ -218,6 +203,9 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
           }
         )
       )
+      if (data?.review_channel_ids?.length) {
+        toast.info(t('Review new models on the Model listings page.'))
+      }
       await refresh()
     } catch (e: unknown) {
       handleServerError(e, t('Batch processing failed'))

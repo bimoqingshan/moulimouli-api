@@ -15,6 +15,7 @@ import (
 type ClientCloudConversation struct {
 	Id                 string `json:"id" gorm:"type:varchar(64);primaryKey"`
 	UserId             int    `json:"user_id" gorm:"not null;index:idx_cloud_conv_user_updated,priority:1"`
+	WorkspaceId        string `json:"workspace_id,omitempty" gorm:"type:varchar(64);not null;default:''"`
 	Title              string `json:"title" gorm:"type:varchar(255);not null;default:''"`
 	Model              string `json:"model" gorm:"type:varchar(128);not null;default:''"`
 	SystemPrompt       string `json:"system_prompt" gorm:"type:text"`
@@ -63,10 +64,10 @@ func truncateRunes(s string, maxRunes int) string {
 }
 
 func ListClientCloudConversations(userID, limit, offset int) ([]ClientCloudConversation, error) {
-	return SearchClientCloudConversations(userID, "", limit, offset)
+	return SearchClientCloudConversations(userID, "", "", limit, offset)
 }
 
-func SearchClientCloudConversations(userID int, query string, limit, offset int) ([]ClientCloudConversation, error) {
+func SearchClientCloudConversations(userID int, query, workspaceID string, limit, offset int) ([]ClientCloudConversation, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -77,6 +78,13 @@ func SearchClientCloudConversations(userID int, query string, limit, offset int)
 		offset = 0
 	}
 	tx := DB.Where("user_id = ?", userID)
+	if workspaceID != "" {
+		space, err := ownedWorkspace(DB, userID, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		tx = tx.Where("workspace_id = ?", space.Id)
+	}
 	if trimmed := strings.ToLower(strings.TrimSpace(query)); trimmed != "" {
 		like := "%" + trimmed + "%"
 		tx = tx.Where("LOWER(title) LIKE ? OR LOWER(last_message_preview) LIKE ?", like, like)
@@ -103,7 +111,17 @@ func CreateClientCloudConversation(conv *ClientCloudConversation) error {
 	if conv.UpdatedAt == 0 {
 		conv.UpdatedAt = now
 	}
-	return DB.Create(conv).Error
+	if conv.WorkspaceId == "" {
+		return DB.Create(conv).Error
+	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		space, err := ownedWorkspace(lockForUpdate(tx), conv.UserId, conv.WorkspaceId)
+		if err != nil {
+			return err
+		}
+		conv.WorkspaceId = space.Id
+		return tx.Create(conv).Error
+	})
 }
 
 func GetClientCloudConversationWithMessages(userID int, convID string) (*ClientCloudConversation, []ClientCloudMessage, error) {
@@ -199,6 +217,73 @@ func TruncateClientCloudMessages(userID int, convID, fromMessageID string) (*Cli
 		return nil, err
 	}
 	return &updatedConv, nil
+}
+
+// ForkClientCloudConversation creates a new conversation containing the history
+// before fromMessageID. The original conversation remains unchanged so an edit
+// or regeneration can be retried without destroying the old branch.
+func ForkClientCloudConversation(userID int, convID, fromMessageID string) (*ClientCloudConversation, []ClientCloudMessage, error) {
+	var fork ClientCloudConversation
+	var copied []ClientCloudMessage
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var source ClientCloudConversation
+		if err := tx.Where("id = ? AND user_id = ?", convID, userID).First(&source).Error; err != nil {
+			return err
+		}
+		if source.WorkspaceId != "" {
+			if _, err := ownedWorkspace(lockForUpdate(tx), userID, source.WorkspaceId); err != nil {
+				return err
+			}
+		}
+		var target ClientCloudMessage
+		if err := tx.Where("id = ? AND conversation_id = ? AND user_id = ?", fromMessageID, convID, userID).First(&target).Error; err != nil {
+			return err
+		}
+		var prefix []ClientCloudMessage
+		if err := tx.Where(
+			"conversation_id = ? AND user_id = ? AND (created_at < ? OR (created_at = ? AND id < ?))",
+			convID, userID, target.CreatedAt, target.CreatedAt, target.Id,
+		).Order("created_at asc, id asc").Find(&prefix).Error; err != nil {
+			return err
+		}
+		baseTime := time.Now().UnixMilli()
+		fork = ClientCloudConversation{
+			Id:           NewClientCloudID("cconv"),
+			UserId:       userID,
+			WorkspaceId:  source.WorkspaceId,
+			Title:        source.Title,
+			Model:        source.Model,
+			SystemPrompt: source.SystemPrompt,
+			Pinned:       false,
+			MessageCount: len(prefix),
+			CreatedAt:    baseTime,
+			UpdatedAt:    baseTime,
+		}
+		if len(prefix) > 0 {
+			fork.LastMessagePreview = truncateRunes(prefix[len(prefix)-1].Content, 120)
+		}
+		if err := tx.Create(&fork).Error; err != nil {
+			return err
+		}
+		copied = make([]ClientCloudMessage, 0, len(prefix))
+		for i, original := range prefix {
+			clone := original
+			clone.Id = NewClientCloudID("cmsg")
+			clone.ConversationId = fork.Id
+			clone.UserId = userID
+			// Leave the fork timestamp free for an immediate resend, even for long histories.
+			clone.CreatedAt = baseTime - int64(len(prefix)-i)
+			if err := tx.Create(&clone).Error; err != nil {
+				return err
+			}
+			copied = append(copied, clone)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &fork, copied, nil
 }
 
 func AppendClientCloudMessages(userID int, convID string, msgs []ClientCloudMessage) (*ClientCloudConversation, []ClientCloudMessage, error) {

@@ -31,7 +31,7 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
-function renderPricing(failed = false) {
+function renderPricing(failed = false, upstreamPrice = 2) {
   const channel = channelSchema.parse({
     id: 3,
     name: 'Channel',
@@ -60,24 +60,22 @@ function renderPricing(failed = false) {
       },
     },
   })
-  const post = vi
-    .spyOn(api, 'post')
-    .mockResolvedValue({
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: {
+      success: true,
       data: {
-        success: true,
-        data: {
-          test_results: failed
-            ? [{ name: 'Channel', status: 'error', error: 'HTTP 404' }]
-            : [{ name: 'Channel', status: 'success' }],
-          prices: {
-            'model-a': {
-              current: { model_price: 1 },
-              upstreams: { Channel: { model_price: 2 } },
-            },
+        test_results: failed
+          ? [{ name: 'Channel', status: 'error', error: 'HTTP 404' }]
+          : [{ name: 'Channel', status: 'success' }],
+        prices: {
+          'model-a': {
+            current: { model_price: 1 },
+            upstreams: { Channel: { model_price: upstreamPrice } },
           },
         },
       },
-    })
+    },
+  })
   const patch = vi
     .spyOn(api, 'patch')
     .mockResolvedValue({ data: { success: true } })
@@ -89,6 +87,14 @@ function renderPricing(failed = false) {
   )
   return { post, patch, onClose }
 }
+it('shows the exact change if the current and proposed prices round to the same amount', async () => {
+  renderPricing(false, 1.000000123456)
+  await screen.findByRole('checkbox', { name: /Select all/ })
+  expect(screen.getByText(/\$1\.000000123456/)).toHaveTextContent(
+    'Price after saving'
+  )
+})
+
 it('automatically quotes the chosen channel and only saves checked prices after confirmation', async () => {
   const user = userEvent.setup()
   const { post, patch, onClose } = renderPricing()

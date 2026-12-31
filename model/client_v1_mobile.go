@@ -172,14 +172,38 @@ func DeleteClientPushToken(userID int, deviceID, platform string) error {
 	return q.Delete(&ClientPushToken{}).Error
 }
 
-// PurgeClientV1UserMobileData removes user-owned client_v1 cloud chats, assets metadata,
+// PurgeClientV1UserMobileData removes user-owned client_v1 workspaces, chats, asset metadata,
 // synced memory, and push tokens during self-service account deletion.
 func PurgeClientV1UserMobileData(userID int) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
+		// Serialize with commits and file writes before removing their parent workspaces.
+		var workspaceIDs []string
+		if err := lockForUpdate(tx).Model(&ClientCloudWorkspace{}).Where("user_id = ?", userID).Order("id").Pluck("id", &workspaceIDs).Error; err != nil {
+			return err
+		}
+		// Settlement updates its schedule before inserting history, in this same order.
+		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudSchedule{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudScheduleRun{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudSchedulePush{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudGitCommit{}).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudMessage{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudConversation{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudWorkspaceFile{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudWorkspace{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("user_id = ?", userID).Delete(&ClientCloudAsset{}).Error; err != nil {

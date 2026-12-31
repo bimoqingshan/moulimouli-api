@@ -857,6 +857,11 @@ func AddChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if addChannelRequest.Channel.OtherSettings != "" {
+		settings := addChannelRequest.Channel.GetOtherSettings()
+		preserveServerManagedMaintenanceSettings(&settings, dto.ChannelOtherSettings{})
+		addChannelRequest.Channel.SetOtherSettings(settings)
+	}
 	if err := checkPluginChannelKeys(c, addChannelRequest.Channel, addChannelRequest.Channel.Key, ""); err != nil {
 		common.ApiError(c, err)
 		return
@@ -1270,6 +1275,10 @@ func UpdateChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if err := originChannel.ValidateModelAdditions(channel.Models); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	originProxy := originChannel.GetSetting().Proxy
 	proxyChanged := false
 	_, settingProvided := requestData["setting"]
@@ -1457,7 +1466,7 @@ func UpdateChannel(c *gin.Context) {
 		preserveServerManagedMaintenanceSettings(&updatedSettings, originSettings)
 		channel.SetOtherSettings(updatedSettings)
 	}
-	err = channel.Update()
+	err = channel.Update(originChannel)
 	if err != nil {
 		common.ApiError(c, err)
 		return

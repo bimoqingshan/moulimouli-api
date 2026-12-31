@@ -45,6 +45,12 @@ import { useDiscovery } from './hooks/use-discovery'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
 import {
+  extractAllTags,
+  filterByCategory,
+  filterByTag,
+  filterByVendor,
+} from './lib/filters'
+import {
   modelFamily,
   modelResolutions,
   getModelCategory,
@@ -97,7 +103,6 @@ export function Pricing() {
     filteredModels: matches,
     hasActiveFilters,
     activeFilterCount,
-    availableTags,
     clearFilters,
     clearSearch,
   } = useFilters(models || [], modelOrder)
@@ -105,6 +110,13 @@ export function Pricing() {
   const discovery = useDiscovery(matches, FILTER_ALL, models)
   const [category, setCategory] = useState<ModelCategory>()
   const catalog = useMemo(() => routeFamilies(models), [models])
+  const sidebar = useMemo(() => {
+    const scoped = filterByCategory(models, category)
+    return {
+      models: category ? routeFamilies(scoped) : catalog,
+      tags: extractAllTags(scoped),
+    }
+  }, [models, category, catalog])
   const displayedModels = [
     ...matchingFamilies(discovery.results, catalog).keys(),
   ]
@@ -116,17 +128,19 @@ export function Pricing() {
   }
   const [family, setFamily] = useState(FILTER_ALL)
   const [resolution, setResolution] = useState(FILTER_ALL)
-  const categoryModels = category
-    ? discovery.results.filter((model) => getModelCategory(model) === category)
-    : discovery.results
+  const categoryModels = filterByCategory(discovery.results, category)
+  const matchingModels = filterByTag(
+    filterByVendor(categoryModels, vendorFilter),
+    tagFilter
+  )
   const families = new Map<string, number>()
   const resolutions = new Set<string>()
-  for (const { model_name: name } of categoryModels) {
+  for (const { model_name: name } of matchingModels) {
     const key = modelFamily(name)
     families.set(key, (families.get(key) ?? 0) + 1)
     for (const size of modelResolutions(name)) resolutions.add(size)
   }
-  const filteredModels = categoryModels.filter(
+  const filteredModels = matchingModels.filter(
     ({ model_name: name }) =>
       (family === FILTER_ALL || modelFamily(name) === family) &&
       (resolution === FILTER_ALL || modelResolutions(name).includes(resolution))
@@ -141,6 +155,15 @@ export function Pricing() {
     setCategory(value)
     setFamily(FILTER_ALL)
     setResolution(FILTER_ALL)
+    if (!value || value === category) return
+
+    const nextModels = filterByCategory(discovery.results, value)
+    const vendorModels = filterByVendor(nextModels, vendorFilter)
+    if (!vendorModels.length) setVendorFilter(FILTER_ALL)
+    const tagCandidates = vendorModels.length ? vendorModels : nextModels
+    if (!filterByTag(tagCandidates, tagFilter).length) {
+      setTagFilter(FILTER_ALL)
+    }
   }
   const [initialChannel, setInitialChannel] = useState<ChannelRoute>()
   const handleModelClick = useCallback(
@@ -272,8 +295,8 @@ export function Pricing() {
     onVendorChange: setVendorFilter,
     onTagChange: setTagFilter,
     vendors,
-    tags: availableTags,
-    models: catalog,
+    tags: sidebar.tags,
+    models: sidebar.models,
     hasActiveFilters:
       hasActiveFilters ||
       extraCount > 0 ||

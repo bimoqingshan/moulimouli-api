@@ -145,6 +145,13 @@ async function deleteRow(
   await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
 }
 
+it('keeps a small change visible in the comparison while shortening the table price', async () => {
+  await renderForm({ draft: { ModelPrice: '{"gpt-image-2":0.040000123456}' } })
+  const row = within(screen.getByRole('row', { name: /gpt-image-2/ }))
+  expect(row.getByText('$0.04 / request')).toBeVisible()
+  expect(row.getByText('$0.040000123456')).toBeVisible()
+})
+
 it('keeps a deleted saved price listed as pending deletion with an undo action', async () => {
   const user = userEvent.setup()
   const { onSave } = await renderForm()

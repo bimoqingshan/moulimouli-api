@@ -24,7 +24,13 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen, within, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  within,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 
@@ -59,6 +65,22 @@ function renderPublicHeader(inlineToolbox = false) {
   )
   return router
 }
+
+it('keeps the public header free of a bottom divider before and after scrolling', async () => {
+  renderPublicHeader()
+  const header = await screen.findByRole('banner')
+  expect(header).not.toHaveClass('border-b')
+
+  try {
+    vi.stubGlobal('scrollY', 100)
+    fireEvent.scroll(window)
+    expect(header).toHaveClass('orbis-glass')
+    expect(header).not.toHaveClass('border-b')
+    expect(header).not.toHaveClass('shadow-xs')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 it('keeps a home link next to the inline toolbox and restores keyboard focus', async () => {
   const user = userEvent.setup()

@@ -294,7 +294,6 @@ export const channelFormSchema = z
     disable_task_polling_sleep: z.boolean().optional(),
     // Upstream model update settings (stored in settings JSON)
     upstream_model_update_check_enabled: z.boolean().optional(),
-    upstream_model_update_auto_sync_enabled: z.boolean().optional(),
     upstream_model_update_ignored_models: z.string().optional(),
     // Channel price & balance maintenance settings (stored in settings JSON)
     upstream_currency: z.enum(['USD', 'CNY']).optional(),
@@ -503,7 +502,6 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   ollama_openai_chat: false,
   disable_task_polling_sleep: false,
   upstream_model_update_check_enabled: false,
-  upstream_model_update_auto_sync_enabled: false,
   upstream_model_update_ignored_models: '',
   upstream_currency: 'USD',
   price_auto_sync_enabled: false,
@@ -593,7 +591,6 @@ export function transformChannelToFormDefaults(
   let ollamaOpenAIChat = false
   let disableTaskPollingSleep = false
   let upstreamModelUpdateCheckEnabled = false
-  let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
   let upstreamCurrency: 'USD' | 'CNY' = 'USD'
   let priceAutoSyncEnabled = false
@@ -625,8 +622,6 @@ export function transformChannelToFormDefaults(
       disableTaskPollingSleep = parsed.disable_task_polling_sleep === true
       upstreamModelUpdateCheckEnabled =
         parsed.upstream_model_update_check_enabled === true
-      upstreamModelUpdateAutoSyncEnabled =
-        parsed.upstream_model_update_auto_sync_enabled === true
       upstreamModelUpdateIgnoredModels = Array.isArray(
         parsed.upstream_model_update_ignored_models
       )
@@ -712,7 +707,6 @@ export function transformChannelToFormDefaults(
     disable_task_polling_sleep: disableTaskPollingSleep,
     allow_safety_identifier: allowSafetyIdentifier,
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
-    upstream_model_update_auto_sync_enabled: upstreamModelUpdateAutoSyncEnabled,
     upstream_model_update_ignored_models: upstreamModelUpdateIgnoredModels,
     upstream_currency: upstreamCurrency,
     price_auto_sync_enabled: priceAutoSyncEnabled,
@@ -889,6 +883,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   settingsObj.disable_task_polling_sleep =
     formData.disable_task_polling_sleep === true
 
+  delete settingsObj.upstream_model_update_auto_sync_enabled
   // Upstream model update settings (for model-fetchable channel types; a
   // plugin channel shows them when its plugin can list models)
   if (
@@ -897,9 +892,6 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   ) {
     settingsObj.upstream_model_update_check_enabled =
       formData.upstream_model_update_check_enabled === true
-    settingsObj.upstream_model_update_auto_sync_enabled =
-      settingsObj.upstream_model_update_check_enabled === true &&
-      formData.upstream_model_update_auto_sync_enabled === true
     settingsObj.upstream_model_update_ignored_models = [
       ...new Set(
         String(formData.upstream_model_update_ignored_models || '')
@@ -909,8 +901,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       ),
     ]
     if (
-      !Array.isArray(settingsObj.upstream_model_update_last_detected_models) ||
-      settingsObj.upstream_model_update_check_enabled !== true
+      !Array.isArray(settingsObj.upstream_model_update_last_detected_models)
     ) {
       settingsObj.upstream_model_update_last_detected_models = []
     }

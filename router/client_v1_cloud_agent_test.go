@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/controller"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/service"
@@ -33,6 +35,7 @@ type fakeAgentBackend struct {
 	chatRounds       int
 	failToolsWith400 bool
 	completionFn     func(round int, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error)
+	completionCtxFn  func(ctx context.Context, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error)
 }
 
 type savedFakeAsset struct {
@@ -44,10 +47,29 @@ type savedFakeAsset struct {
 	Data     []byte
 }
 
+func startCloudAgentRequest(t *testing.T, handler http.Handler, bearer string, body map[string]any) <-chan *httptest.ResponseRecorder {
+	t.Helper()
+	raw, err := common.Marshal(body)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/cloud-agent/runs", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	result := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		result <- rec
+	}()
+	return result
+}
+
 func (f *fakeAgentBackend) ChatCompletion(ctx context.Context, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error) {
 	f.chatRounds++
 	if f.failToolsWith400 && len(req.Tools) > 0 {
 		return nil, &service.ClientV1AgentHTTPError{StatusCode: http.StatusBadRequest, Message: "model does not support tools"}
+	}
+	if f.completionCtxFn != nil {
+		return f.completionCtxFn(ctx, req)
 	}
 	if f.completionFn != nil {
 		return f.completionFn(f.chatRounds, req)
@@ -118,10 +140,11 @@ func (f *fakeAgentBackend) ListCatalogModels(userID int) ([]string, []string) {
 
 func setupCloudAgentTestEnv(t *testing.T) (*gin.Engine, string, string) {
 	t.Helper()
+	require.NoError(t, i18n.Init())
 	t.Setenv("CLIENT_V1_ASSET_DIR", t.TempDir())
 	service.DefaultClientV1RemoteDeviceHub = service.NewClientV1RemoteDeviceHub()
 	engine := setupClientV1TestEngine(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.ClientCloudConversation{}, &model.ClientCloudMessage{}, &model.ClientCloudAsset{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.ClientCloudWorkspace{}, &model.ClientCloudConversation{}, &model.ClientCloudMessage{}, &model.ClientCloudWorkspaceFile{}, &model.ClientCloudGitCommit{}, &model.ClientCloudSchedule{}, &model.ClientCloudScheduleRun{}, &model.ClientCloudSchedulePush{}, &model.ClientCloudAsset{}))
 	tokenA, _ := registerClientV1User(t, engine, "agent_user_a", "Pass123456!")
 	tokenB, _ := registerClientV1User(t, engine, "agent_user_b", "Pass123456!")
 	t.Cleanup(func() {
@@ -718,4 +741,420 @@ func TestClientV1CloudDocumentTurn(t *testing.T) {
 	require.Equal(t, http.StatusOK, history.Code)
 	assert.Contains(t, history.Body.String(), `"text_status":"read"`)
 	assert.Contains(t, history.Body.String(), `"text_content":"Budget €145"`)
+}
+
+func TestClientV1CloudWorkspaceLifecycle(t *testing.T) {
+	engine, owner, other := setupCloudAgentTestEnv(t)
+	const spaces = "/api/v1/cloud-workspaces"
+	const chats = "/api/v1/cloud-chats"
+	const runs = "/api/v1/cloud-agent/runs"
+	post := func(path string, data map[string]any) *httptest.ResponseRecorder {
+		return doClientV1JSON(t, engine, http.MethodPost, path, owner, data)
+	}
+	var created struct {
+		Data struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			Revision int    `json:"revision"`
+		} `json:"data"`
+	}
+	res := post(spaces, map[string]any{"name": "  Release  ", "instructions": "Use past tense."})
+	require.Equal(t, http.StatusOK, res.Code)
+	require.NoError(t, common.Unmarshal(res.Body.Bytes(), &created))
+	id := created.Data.ID
+	require.NotEmpty(t, id)
+	assert.Equal(t, "Release", created.Data.Name)
+	require.Equal(t, 1, created.Data.Revision)
+	spacePath := spaces + "/" + id
+	change := map[string]any{"name": "Review", "instructions": "Use short sentences.", "revision": 1}
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodPatch, spacePath, other, change).Code)
+	require.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodPatch, spacePath, owner, change).Code)
+	require.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodPatch, spacePath, owner, change).Code)
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodPost, chats, other, map[string]any{"workspace_id": id}).Code)
+	createChat := func(title, space string) string {
+		w := post(chats, map[string]any{"title": title, "workspace_id": space})
+		require.Equal(t, http.StatusOK, w.Code)
+		var obj struct {
+			Data model.ClientCloudConversation `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &obj))
+		require.NotEmpty(t, obj.Data.Id)
+		return obj.Data.Id
+	}
+	first := createChat("First", id)
+	second := createChat("Second", "")
+	unrelated := createChat("Unrelated", "")
+	move := map[string]any{"workspace_id": id, "previous_workspace_id": ""}
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodPatch, chats+"/"+second, other, move).Code)
+	require.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodPatch, chats+"/"+second, owner, move).Code)
+	require.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodPatch, chats+"/"+second, owner, move).Code)
+	filter := chats + "?include_workspaces=1&workspace_id=" + id
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodGet, filter, other, nil).Code)
+	page := doClientV1JSON(t, engine, http.MethodGet, filter, owner, nil)
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), first)
+	assert.Contains(t, page.Body.String(), second)
+	assert.Contains(t, page.Body.String(), `"instructions":"Use short sentences."`)
+	assert.NotContains(t, page.Body.String(), unrelated)
+	next := doClientV1JSON(t, engine, http.MethodGet, filter+"&limit=1&offset=1", owner, nil)
+	var rows struct {
+		Data struct {
+			Conversations []model.ClientCloudConversation `json:"conversations"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(next.Body.Bytes(), &rows))
+	require.Len(t, rows.Data.Conversations, 1)
+	assert.Contains(t, []string{first, second}, rows.Data.Conversations[0].Id)
+	old := doClientV1JSON(t, engine, http.MethodGet, chats, owner, nil)
+	assert.NotContains(t, old.Body.String(), `"workspaces"`)
+	assert.Contains(t, old.Body.String(), unrelated)
+	require.Equal(t, http.StatusBadRequest, doClientV1JSON(t, engine, http.MethodPatch, spacePath, owner, map[string]any{"name": "Review", "revision": 2}).Code)
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodPatch, chats+"/"+second, owner, map[string]any{"workspace_id": "missing", "previous_workspace_id": id}).Code)
+	var prompts []string
+	controller.ClientV1CloudAgentBackendFactory = func(*gin.Context, string, string) service.ClientV1AgentBackend {
+		return &fakeAgentBackend{completionFn: func(_ int, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error) {
+			prompt, _ := req.Messages[0]["content"].(string)
+			prompts = append(prompts, prompt)
+			req.OnText("Review complete")
+			return &service.ClientV1AgentCompletionResult{Content: "Review complete", FinishReason: "stop"}, nil
+		}}
+	}
+	run := map[string]any{"model": "test", "mode": "agent", "conversation_id": first, "workspace_id": id, "system_prompt": "Personal preference.", "assistant_message_id": model.NewClientCloudID("a"), "messages": []map[string]any{{"role": "user", "content": "Review"}}}
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodPost, runs, other, run).Code)
+	delete(run, "workspace_id")
+	require.Equal(t, http.StatusConflict, post(runs, run).Code)
+	run["workspace_id"] = id
+	run["conversation_id"] = unrelated
+	require.Equal(t, http.StatusConflict, post(runs, run).Code)
+	run["conversation_id"] = first
+	start := post(runs, run)
+	require.Equal(t, http.StatusOK, start.Code)
+	require.Contains(t, start.Body.String(), "event: done")
+	require.Len(t, prompts, 1)
+	assert.Equal(t, 1, strings.Count(prompts[0], "Use short sentences."))
+	assert.Contains(t, prompts[0], "Personal preference.")
+	assert.NotContains(t, prompts[0], "Use past tense.")
+	source := doClientV1JSON(t, engine, http.MethodGet, chats+"/"+first, owner, nil)
+	require.Equal(t, http.StatusOK, source.Code)
+	var historyData struct {
+		Data struct {
+			Messages     []model.ClientCloudMessage
+			Conversation model.ClientCloudConversation
+		}
+	}
+	require.NoError(t, common.Unmarshal(source.Body.Bytes(), &historyData))
+	require.Len(t, historyData.Data.Messages, 2)
+	fork := post(chats+"/"+first+"/fork", map[string]any{"from_message_id": historyData.Data.Messages[0].Id})
+	require.Equal(t, http.StatusOK, fork.Code)
+	require.NoError(t, common.Unmarshal(fork.Body.Bytes(), &historyData))
+	assert.Empty(t, historyData.Data.Messages)
+	assert.Equal(t, id, historyData.Data.Conversation.WorkspaceId)
+	branch := historyData.Data.Conversation.Id
+	require.NotEqual(t, first, branch)
+	out := map[string]any{"workspace_id": "", "previous_workspace_id": id}
+	require.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodPatch, chats+"/"+second, owner, out).Code)
+	require.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodDelete, spacePath+"?revision=1", owner, nil).Code)
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodDelete, spacePath+"?revision=2", other, nil).Code)
+	require.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodDelete, spacePath+"?revision=2", owner, nil).Code)
+	require.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodGet, filter, owner, nil).Code)
+	history := doClientV1JSON(t, engine, http.MethodGet, chats+"/"+first, owner, nil)
+	require.Equal(t, http.StatusOK, history.Code)
+	assert.Contains(t, history.Body.String(), "Review complete")
+	assert.NotContains(t, history.Body.String(), id)
+	branchHistory := doClientV1JSON(t, engine, http.MethodGet, chats+"/"+branch, owner, nil)
+	require.Equal(t, http.StatusOK, branchHistory.Code)
+	assert.NotContains(t, branchHistory.Body.String(), id)
+	require.Equal(t, http.StatusConflict, post(runs, run).Code)
+	delete(run, "workspace_id")
+	run["assistant_message_id"] = model.NewClientCloudID("a")
+	require.Equal(t, http.StatusOK, post(runs, run).Code)
+	require.Len(t, prompts, 2)
+	assert.NotContains(t, prompts[1], "Use short sentences.")
+}
+
+func TestClientV1CloudAgentCancelDetachedRun(t *testing.T) {
+	engine, owner, other := setupCloudAgentTestEnv(t)
+	started := make(chan struct{})
+	controller.ClientV1CloudAgentBackendFactory = func(_ *gin.Context, _, _ string) service.ClientV1AgentBackend {
+		return &fakeAgentBackend{completionCtxFn: func(ctx context.Context, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error) {
+			req.OnText("partial output")
+			close(started)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}}
+	}
+
+	conversation := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-chats", owner, map[string]any{"model": "gpt-4o"})
+	var created struct {
+		Data model.ClientCloudConversation `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(conversation.Body.Bytes(), &created))
+	assistantID := model.NewClientCloudID("a")
+	runRequest := startCloudAgentRequest(t, engine, owner, map[string]any{
+		"conversation_id":      created.Data.Id,
+		"assistant_message_id": assistantID,
+		"model":                "gpt-4o",
+		"messages":             []map[string]any{{"role": "user", "content": "stop me"}},
+	})
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cloud agent did not start")
+	}
+	duplicate := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs", owner, map[string]any{
+		"conversation_id": created.Data.Id, "assistant_message_id": assistantID, "model": "gpt-4o",
+		"messages": []map[string]any{{"role": "user", "content": "duplicate"}},
+	})
+	require.Equal(t, http.StatusConflict, duplicate.Code)
+	// A different account cannot cancel the owner's run.
+	otherCancel := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs/"+assistantID+"/cancel", other, nil)
+	require.Equal(t, http.StatusOK, otherCancel.Code)
+	assert.Contains(t, otherCancel.Body.String(), `"status":"already_finished"`)
+
+	cancel := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs/"+assistantID+"/cancel", owner, nil)
+	require.Equal(t, http.StatusOK, cancel.Code)
+	assert.Contains(t, cancel.Body.String(), `"status":"cancelled"`)
+
+	run := <-runRequest
+	require.Equal(t, http.StatusOK, run.Code)
+	assert.Contains(t, run.Body.String(), `"finish_reason":"cancelled"`)
+	assert.Equal(t, 1, strings.Count(run.Body.String(), "event: done"))
+	assert.NotContains(t, run.Body.String(), "event: error")
+	history := doClientV1JSON(t, engine, http.MethodGet, "/api/v1/cloud-chats/"+created.Data.Id, owner, nil)
+	require.Equal(t, http.StatusOK, history.Code)
+	var saved struct {
+		Data struct {
+			Messages []model.ClientCloudMessage `json:"messages"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(history.Body.Bytes(), &saved))
+	require.Len(t, saved.Data.Messages, 2)
+	assert.Equal(t, assistantID, saved.Data.Messages[1].Id)
+	assert.Equal(t, "partial output", saved.Data.Messages[1].Content)
+	again := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs/"+assistantID+"/cancel", owner, nil)
+	require.Equal(t, http.StatusOK, again.Code)
+	assert.Contains(t, again.Body.String(), `"status":"already_finished"`)
+}
+
+func TestClientV1CloudAgentCancelBeforeUpstreamHeaders(t *testing.T) {
+	engine, owner, _ := setupCloudAgentTestEnv(t)
+	started := make(chan struct{}, 1)
+	disconnected := make(chan struct{}, 1)
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		started <- struct{}{}
+		select {
+		case <-r.Context().Done():
+			disconnected <- struct{}{}
+		case <-release:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer upstream.Close()
+	defer close(release)
+	seedOpenAIChannelAndPricing(t, upstream.URL, "gpt-4o-mini")
+	require.NoError(t, model.DB.Model(&model.User{}).Where("username = ?", "agent_user_a").Update("quota", 500000).Error)
+	chat := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-chats", owner, map[string]any{"model": "gpt-4o-mini"})
+	require.Equal(t, http.StatusOK, chat.Code)
+	var created struct{ Data model.ClientCloudConversation }
+	require.NoError(t, common.Unmarshal(chat.Body.Bytes(), &created))
+	assistantID := model.NewClientCloudID("a")
+	result := startCloudAgentRequest(t, engine, owner, map[string]any{
+		"conversation_id": created.Data.Id, "assistant_message_id": assistantID, "model": "gpt-4o-mini",
+		"messages": []map[string]any{{"role": "user", "content": "stop before first token"}},
+	})
+	select {
+	case <-started:
+	case early := <-result:
+		t.Fatalf("agent finished before reaching the local upstream (%d)", early.Code)
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not reach the local upstream")
+	}
+	cancel := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs/"+assistantID+"/cancel", owner, nil)
+	require.Equal(t, http.StatusOK, cancel.Code)
+	require.Contains(t, cancel.Body.String(), `"status":"cancelled"`)
+	select {
+	case <-disconnected:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the upstream connection stayed open after cancellation")
+	}
+	run := <-result
+	require.Contains(t, run.Body.String(), `"finish_reason":"cancelled"`)
+	assert.NotContains(t, run.Body.String(), "event: error")
+}
+
+func TestClientV1CloudAgentCancelAfterNaturalCompletion(t *testing.T) {
+	engine, owner, _ := setupCloudAgentTestEnv(t)
+	controller.ClientV1CloudAgentBackendFactory = func(_ *gin.Context, _, _ string) service.ClientV1AgentBackend {
+		return &fakeAgentBackend{completionFn: func(_ int, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error) {
+			return &service.ClientV1AgentCompletionResult{Content: "finished", FinishReason: "stop"}, nil
+		}}
+	}
+
+	conversation := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-chats", owner, map[string]any{"model": "gpt-4o"})
+	var created struct {
+		Data model.ClientCloudConversation `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(conversation.Body.Bytes(), &created))
+	assistantID := model.NewClientCloudID("a")
+	run := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs", owner, map[string]any{
+		"conversation_id":      created.Data.Id,
+		"assistant_message_id": assistantID,
+		"model":                "gpt-4o",
+		"messages":             []map[string]any{{"role": "user", "content": "finish me"}},
+	})
+	require.Equal(t, http.StatusOK, run.Code)
+	assert.Contains(t, run.Body.String(), "event: done")
+
+	cancel := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs/"+assistantID+"/cancel", owner, nil)
+	require.Equal(t, http.StatusOK, cancel.Code)
+	assert.Contains(t, cancel.Body.String(), `"status":"already_finished"`)
+}
+
+func TestClientV1CloudWorkspaceValidation(t *testing.T) {
+	engine, owner, _ := setupCloudAgentTestEnv(t)
+	const path = "/api/v1/cloud-workspaces"
+	require.Equal(t, http.StatusUnauthorized, doClientV1JSON(t, engine, http.MethodPost, path, "", nil).Code)
+	for _, data := range []map[string]any{
+		{"name": "   ", "instructions": ""},
+		{"name": strings.Repeat("项", 81), "instructions": ""},
+		{"name": "项目", "instructions": strings.Repeat("项", 8001)},
+	} {
+		assert.Equal(t, http.StatusBadRequest, doClientV1JSON(t, engine, http.MethodPost, path, owner, data).Code)
+	}
+	limit := map[string]any{"name": strings.Repeat("项", 80), "instructions": strings.Repeat("项", 8000)}
+	require.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodPost, path, owner, limit).Code)
+	assert.Equal(t, http.StatusBadRequest, doClientV1JSON(t, engine, http.MethodDelete, path+"/missing", owner, nil).Code)
+	assert.Equal(t, http.StatusBadRequest, doClientV1JSON(t, engine, http.MethodPatch, "/api/v1/cloud-chats/id", owner, map[string]any{"workspace_id": ""}).Code)
+}
+
+func TestClientV1CloudWorkspaceFiles(t *testing.T) {
+	engine, owner, other := setupCloudAgentTestEnv(t)
+	const spaces = "/api/v1/cloud-workspaces"
+	res := doClientV1JSON(t, engine, http.MethodPost, spaces, owner, map[string]any{"name": "Project"})
+	var space struct{ Data model.ClientCloudWorkspace }
+	require.NoError(t, common.Unmarshal(res.Body.Bytes(), &space))
+	require.NotEmpty(t, space.Data.Id)
+	base := spaces + "/" + space.Data.Id
+	files := base + "/files"
+	post := func(body map[string]any) *httptest.ResponseRecorder {
+		return doClientV1JSON(t, engine, http.MethodPost, files, owner, body)
+	}
+	res = post(map[string]any{"path": "docs/需求.md", "content": "  中文\n"})
+	require.Equal(t, http.StatusOK, res.Code)
+	var row struct {
+		Data struct {
+			ID       string
+			Revision int
+			Size     int `json:"size_bytes"`
+		}
+	}
+	require.NoError(t, common.Unmarshal(res.Body.Bytes(), &row))
+	require.NotEmpty(t, row.Data.ID)
+	assert.Equal(t, 1, row.Data.Revision)
+	assert.Equal(t, 9, row.Data.Size)
+	file := files + "/" + row.Data.ID
+	for _, url := range []string{files, file} {
+		assert.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodGet, url, other, nil).Code)
+	}
+	res = doClientV1JSON(t, engine, http.MethodGet, files, owner, nil)
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.Contains(t, res.Body.String(), "docs/需求.md")
+	assert.NotContains(t, res.Body.String(), "content")
+	res = doClientV1JSON(t, engine, http.MethodGet, file, owner, nil)
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.Contains(t, res.Body.String(), `"content":"  中文\n"`)
+	for _, bad := range []string{"", "..", "./foo", "/foo", "foo/", "foo//bar", "foo/..", "a\\b", "x/ y", "x/\n", strings.Repeat("名", 41), strings.Repeat("a", 120) + "/" + strings.Repeat("b", 120)} {
+		assert.Equal(t, http.StatusBadRequest, post(map[string]any{"path": bad, "content": ""}).Code)
+	}
+	for _, bad := range []map[string]any{{"path": "a"}, {"path": "a", "asset_id": "x", "content": ""}, {"path": "a", "content": "\x00"}, {"path": "a", "content": strings.Repeat("中", 40001)}} {
+		assert.Equal(t, http.StatusBadRequest, post(bad).Code)
+	}
+	assert.Equal(t, http.StatusConflict, post(map[string]any{"path": "docs", "content": ""}).Code)
+	patch := map[string]any{"revision": 1, "path": "empty.txt", "content": ""}
+	assert.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodPatch, file, other, patch).Code)
+	require.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodPatch, file, owner, patch).Code)
+	assert.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodPatch, file, owner, patch).Code)
+	assert.Contains(t, doClientV1JSON(t, engine, http.MethodGet, file, owner, nil).Body.String(), `"content":""`)
+	assert.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodDelete, file+"?revision=1", owner, nil).Code)
+	assert.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodDelete, file+"?revision=2", other, nil).Code)
+	assert.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodDelete, base+"?revision=1", owner, nil).Code)
+	require.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodDelete, file+"?revision=2", owner, nil).Code)
+	assert.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodGet, file, owner, nil).Code)
+	assert.Equal(t, http.StatusOK, doClientV1JSON(t, engine, http.MethodDelete, base+"?revision=1", owner, nil).Code)
+}
+
+func TestClientV1CloudWorkspaceAssetReference(t *testing.T) {
+	engine, owner, other := setupCloudAgentTestEnv(t)
+	const assets = "/api/v1/cloud-assets"
+	const spaces = "/api/v1/cloud-workspaces"
+	call := func(method, url, user string, body map[string]any) map[string]any {
+		t.Helper()
+		res := doClientV1JSON(t, engine, method, url, user, body)
+		require.Equal(t, http.StatusOK, res.Code)
+		var data struct{ Data map[string]any }
+		require.NoError(t, common.Unmarshal(res.Body.Bytes(), &data))
+		return data.Data
+	}
+	assert.Equal(t, true, call(http.MethodGet, "/api/v1/cloud-chats?include_workspaces=1", owner, nil)["workspace_files"])
+	assert.NotContains(t, call(http.MethodGet, "/api/v1/cloud-chats", owner, nil), "workspace_files")
+	spaceID := call(http.MethodPost, spaces, owner, map[string]any{"name": "Drafts"})["id"].(string)
+	space := spaces + "/" + spaceID
+	second := spaces + "/" + call(http.MethodPost, spaces, other, map[string]any{"name": "Other"})["id"].(string)
+	asset := call(http.MethodPost, assets, owner, map[string]any{"kind": "file", "name": "notes.txt", "text_content": "Final budget"})
+	id := asset["id"].(string)
+	link := map[string]any{"path": "docs/budget.txt", "asset_id": id}
+	assert.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodPost, second+"/files", other, link).Code)
+	row := call(http.MethodPost, space+"/files", owner, link)
+	assert.Equal(t, id, row["asset_id"])
+	file := space + "/files/" + row["id"].(string)
+	assert.Equal(t, http.StatusBadRequest, doClientV1JSON(t, engine, http.MethodPatch, file, owner, map[string]any{"revision": 1, "content": ""}).Code)
+	call(http.MethodPatch, file, owner, map[string]any{"revision": 1, "path": "docs/approved.txt"})
+	detail := call(http.MethodGet, file, owner, nil)
+	attachment := detail["attachment"].(map[string]any)
+	assert.Equal(t, "Final budget", attachment["text_content"])
+	assert.Equal(t, "docs/approved.txt", attachment["name"])
+	assert.Equal(t, id, attachment["asset_id"])
+	assert.Equal(t, "read", attachment["text_status"])
+	assert.True(t, strings.HasPrefix(attachment["asset_url"].(string), "http://"))
+	assert.NotContains(t, attachment, "storage_path")
+	checkDelete := func(want bool) {
+		t.Helper()
+		rows := call(http.MethodGet, assets, owner, nil)["assets"].([]any)
+		require.Len(t, rows, 1)
+		assert.Equal(t, want, rows[0].(map[string]any)["deletable"])
+	}
+	checkDelete(false)
+	call(http.MethodPost, space+"/files", owner, map[string]any{"path": "private.txt", "content": "not attached"})
+	chat := call(http.MethodPost, "/api/v1/cloud-chats", owner, map[string]any{"workspace_id": spaceID, "model": "test"})
+	var sent string
+	controller.ClientV1CloudAgentBackendFactory = func(*gin.Context, string, string) service.ClientV1AgentBackend {
+		return &fakeAgentBackend{completionFn: func(_ int, req service.ClientV1AgentLLMRequest) (*service.ClientV1AgentCompletionResult, error) {
+			for _, message := range req.Messages {
+				text, _ := message["content"].(string)
+				sent += text
+			}
+			req.OnText("Read budget")
+			return &service.ClientV1AgentCompletionResult{Content: "Read budget", FinishReason: "stop"}, nil
+		}}
+	}
+	run := doClientV1JSON(t, engine, http.MethodPost, "/api/v1/cloud-agent/runs", owner, map[string]any{
+		"conversation_id": chat["id"], "workspace_id": spaceID, "assistant_message_id": model.NewClientCloudID("a"), "mode": "agent", "model": "test",
+		"messages": []map[string]any{{"role": "user", "content": "Review", "attachments": []map[string]any{attachment}}},
+	})
+	require.Equal(t, http.StatusOK, run.Code)
+	require.Contains(t, run.Body.String(), "event: done")
+	assert.Contains(t, sent, "Final budget")
+	assert.NotContains(t, sent, "not attached")
+	assert.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodDelete, assets+"/"+id, owner, nil).Code)
+	assert.Equal(t, http.StatusConflict, doClientV1JSON(t, engine, http.MethodDelete, space+"?revision=1", owner, nil).Code)
+	call(http.MethodDelete, space+"?revision=1&delete_files=true", owner, nil)
+	assert.Equal(t, http.StatusNotFound, doClientV1JSON(t, engine, http.MethodGet, file, owner, nil).Code)
+	history := doClientV1JSON(t, engine, http.MethodGet, "/api/v1/cloud-chats/"+chat["id"].(string), owner, nil)
+	require.Equal(t, http.StatusOK, history.Code)
+	assert.Contains(t, history.Body.String(), "Final budget")
+	assert.NotContains(t, history.Body.String(), "not attached")
+	checkDelete(true)
+	call(http.MethodDelete, assets+"/"+id, owner, nil)
 }

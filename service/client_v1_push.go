@@ -18,6 +18,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/oauth2"
 	googlejwt "golang.org/x/oauth2/jwt"
+	"golang.org/x/sync/singleflight"
 )
 
 // The only phone-visible attributes a desktop may select. No prompt, action arguments,
@@ -113,6 +114,7 @@ type ClientV1PushService struct {
 	http    *http.Client
 	apple   *applePushAuth
 	google  oauth2.TokenSource
+	refresh singleflight.Group
 	project string
 }
 
@@ -176,7 +178,18 @@ func (s *ClientV1PushService) Deliver(ctx context.Context, userID int, alert Cli
 	if !s.Supports(alert.Platform, target.Provider) {
 		return ErrClientV1PushUnavailable
 	}
-	err = s.send(ctx, alert, target.Token)
+	collapse := alert.SessionID
+	if collapse == "" {
+		collapse = "approvals"
+	}
+	req, err := s.prepare(ctx, alert.Platform, target.Token, mobilePush{
+		collapse: collapse, field: "remote", body: alert.body(),
+		data: map[string]string{"route": alert.DeviceID, "kind": alert.Kind, "sessionId": alert.SessionID},
+	})
+	if err != nil {
+		return err
+	}
+	err = s.send(req, alert.Platform)
 	if errors.Is(err, ErrClientV1PushExpired) {
 		if retireErr := model.RetireClientPushTarget(target); retireErr != nil {
 			return ErrClientV1PushUnavailable
@@ -185,52 +198,60 @@ func (s *ClientV1PushService) Deliver(ctx context.Context, userID int, alert Cli
 	return err
 }
 
-func (s *ClientV1PushService) send(ctx context.Context, alert ClientV1RemoteAlert, token string) error {
+// Only typed, server-constructed notifications reach the provider transport.
+type mobilePush struct {
+	field, collapse, body string
+	data                  map[string]string
+}
+
+func (s *ClientV1PushService) prepare(ctx context.Context, platform, token string, msg mobilePush) (*http.Request, error) {
 	var url, auth string
 	var payload map[string]any
 	headers := make(http.Header)
 	headers.Set("Content-Type", "application/json")
 	now := time.Now()
-	collapse := alert.SessionID
-	if collapse == "" {
-		collapse = "approvals"
-	}
-	data := map[string]string{"route": alert.DeviceID, "kind": alert.Kind, "sessionId": alert.SessionID}
-	if alert.Platform == "ios" {
+	if platform == "ios" {
 		if !apnsTokenPattern.MatchString(token) {
-			return ErrClientV1PushRejected
+			return nil, ErrClientV1PushRejected
 		}
 		signed, err := s.apple.bearer(now)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		url = s.apple.endpoint + "/3/device/" + token
 		auth = "bearer " + signed
 		headers.Set("apns-push-type", "alert")
 		headers.Set("apns-topic", s.apple.bundleID)
 		headers.Set("apns-expiration", strconv.FormatInt(now.Add(15*time.Minute).Unix(), 10))
-		headers.Set("apns-collapse-id", collapse)
-		payload = map[string]any{"aps": map[string]any{"alert": map[string]string{"title": "MouliMouli", "body": alert.body()}, "sound": "default", "thread-id": collapse}, "remote": data}
+		headers.Set("apns-collapse-id", msg.collapse)
+		payload = map[string]any{"aps": map[string]any{"alert": map[string]string{"title": "MouliMouli", "body": msg.body}, "sound": "default", "thread-id": msg.collapse}, msg.field: msg.data}
 	} else {
-		access, err := s.google.Token()
+		// The provider serializes refreshes but does not cache failures.
+		// Share an in-flight attempt across devices instead of retrying per recipient.
+		result, err, _ := s.refresh.Do("fcm", func() (any, error) { return s.google.Token() })
 		if err != nil {
-			return ErrClientV1PushUnavailable
+			return nil, ErrClientV1PushUnavailable
 		}
+		access := result.(*oauth2.Token)
 		url = "https://fcm.googleapis.com/v1/projects/" + s.project + "/messages:send"
 		auth = access.Type() + " " + access.AccessToken
 		// A data message lets Android apply the user's project mutes and quiet hours locally.
-		payload = map[string]any{"message": map[string]any{"token": token, "data": data, "android": map[string]string{"priority": "high", "ttl": "900s", "collapse_key": collapse}}}
+		payload = map[string]any{"message": map[string]any{"token": token, "data": msg.data, "android": map[string]string{"priority": "high", "ttl": "900s", "collapse_key": msg.collapse}}}
 	}
 	body, err := common.Marshal(payload)
 	if err != nil {
-		return ErrClientV1PushRejected
+		return nil, ErrClientV1PushRejected
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return ErrClientV1PushRejected
+		return nil, ErrClientV1PushRejected
 	}
 	req.Header = headers
 	req.Header.Set("Authorization", auth)
+	return req, nil
+}
+
+func (s *ClientV1PushService) send(req *http.Request, platform string) error {
 	res, err := s.http.Do(req)
 	if err != nil {
 		return ErrClientV1PushUnavailable
@@ -243,10 +264,10 @@ func (s *ClientV1PushService) send(ctx context.Context, alert ClientV1RemoteAler
 	if res.StatusCode == http.StatusOK {
 		return nil
 	}
-	if alert.Platform == "ios" && res.StatusCode == http.StatusGone {
+	if platform == "ios" && res.StatusCode == http.StatusGone {
 		return ErrClientV1PushExpired
 	}
-	if alert.Platform == "android" && res.StatusCode == http.StatusNotFound {
+	if platform == "android" && res.StatusCode == http.StatusNotFound {
 		var failure struct {
 			Error struct {
 				Details []struct {

@@ -34,6 +34,85 @@ var ClientV1CloudAgentBackendFactory func(c *gin.Context, jwt, origin string) se
 // dispatch /llm/v1/* in-process through the full native relay, auth, and billing pipeline.
 var ClientV1CloudAgentEngine http.Handler
 
+// cloudAgentRunHandle tracks cancellation of a detached run. A
+// run is keyed by the authenticated user and client supplied assistant id so a
+// cancellation request cannot affect another account's run. Entries live only
+// while the run is executing. Older clients that do not send an assistant id
+// continue to receive the original detached behaviour and cannot be cancelled
+// through this endpoint.
+type cloudAgentRunHandle struct {
+	mu        sync.Mutex
+	cancel    context.CancelFunc
+	done      chan struct{}
+	cancelled bool
+	finished  bool
+}
+
+// Claim the terminal event before publishing it, so a concurrent stop cannot
+// replace an already visible completion, or publish a second terminal event.
+func (h *cloudAgentRunHandle) finish() (cancelled bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.finished = true
+	return h.cancelled
+}
+
+var cloudAgentRuns = struct {
+	sync.Mutex
+	items map[string]*cloudAgentRunHandle
+}{items: make(map[string]*cloudAgentRunHandle)}
+
+func cloudAgentRunKey(userID int, assistantID string) string {
+	return fmt.Sprintf("%d:%s", userID, strings.TrimSpace(assistantID))
+}
+
+func registerCloudAgentRun(userID int, assistantID string, handle *cloudAgentRunHandle) bool {
+	assistantID = strings.TrimSpace(assistantID)
+	if assistantID == "" {
+		return false
+	}
+	cloudAgentRuns.Lock()
+	defer cloudAgentRuns.Unlock()
+	key := cloudAgentRunKey(userID, assistantID)
+	if _, exists := cloudAgentRuns.items[key]; exists {
+		return false
+	}
+	cloudAgentRuns.items[key] = handle
+	return true
+}
+
+func unregisterCloudAgentRun(userID int, assistantID string, handle *cloudAgentRunHandle) {
+	cloudAgentRuns.Lock()
+	defer cloudAgentRuns.Unlock()
+	key := cloudAgentRunKey(userID, assistantID)
+	if cloudAgentRuns.items[key] == handle {
+		delete(cloudAgentRuns.items, key)
+	}
+}
+
+func cancelCloudAgentRun(userID int, assistantID string) string {
+	cloudAgentRuns.Lock()
+	handle := cloudAgentRuns.items[cloudAgentRunKey(userID, assistantID)]
+	cloudAgentRuns.Unlock()
+	if handle == nil {
+		return "already_finished"
+	}
+	handle.mu.Lock()
+	if handle.finished || handle.cancelled {
+		handle.mu.Unlock()
+		return "already_finished"
+	}
+	handle.cancelled = true
+	handle.mu.Unlock()
+	handle.cancel()
+	select {
+	case <-handle.done:
+		return "cancelled"
+	case <-time.After(2 * time.Second):
+		return "cancelling"
+	}
+}
+
 const (
 	defaultImagePollInterval = 1500 * time.Millisecond
 	defaultImagePollTimeout  = 180 * time.Second
@@ -930,13 +1009,17 @@ func (b *ginClientV1AgentBackend) LoadUserAsset(userID int, assetID string) ([]b
 	if err != nil {
 		return nil, "", err
 	}
+	return readClientCloudAsset(context.Background(), asset)
+}
+
+func readClientCloudAsset(ctx context.Context, asset *model.ClientCloudAsset) ([]byte, string, error) {
 	if strings.HasPrefix(asset.StoragePath, "s3:") {
 		s3Cfg := service.LoadClientV1S3ConfigFromEnv()
 		if !s3Cfg.IsConfigured() {
 			return nil, "", errors.New("S3 storage is not configured")
 		}
 		s3Client := service.NewClientV1S3Client(s3Cfg)
-		resp, err := s3Client.GetObject(context.Background(), strings.TrimPrefix(asset.StoragePath, "s3:"), "")
+		resp, err := s3Client.GetObject(ctx, strings.TrimPrefix(asset.StoragePath, "s3:"), "")
 		if err != nil {
 			return nil, "", err
 		}
@@ -950,7 +1033,7 @@ func (b *ginClientV1AgentBackend) LoadUserAsset(userID int, assetID string) ([]b
 		}
 		return data, asset.MimeType, nil
 	}
-	fullPath, err := resolveSafeAssetFilePath(clientV1AssetRootDir(), userID, asset.Id)
+	fullPath, err := resolveSafeAssetFilePath(clientV1AssetRootDir(), asset.UserId, asset.Id)
 	if err != nil {
 		return nil, "", err
 	}
@@ -1441,29 +1524,46 @@ func updatePersistedMediaTaskAttachment(userID int, convID, taskID, status, erro
 // ClientV1CloudAgentRun handles POST /api/v1/cloud-agent/runs (SSE stream).
 func ClientV1CloudAgentRun(c *gin.Context) {
 	userID := c.GetInt(clientV1CtxUserID)
-	var req service.ClientV1AgentRequest
-	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+	var input struct {
+		service.ClientV1AgentRequest
+		WorkspaceID string `json:"workspace_id"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &input); err != nil {
 		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "invalid request body")
 		return
 	}
+	req := input.ClientV1AgentRequest
 	if len(req.Messages) == 0 {
 		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "messages is required")
 		return
 	}
 	req.UserID = userID
+	req.ConversationID = strings.TrimSpace(req.ConversationID)
+	if input.WorkspaceID != "" && (req.ConversationID == "" || model.DB == nil) {
+		invalidWorkspace(c)
+		return
+	}
+	if req.ConversationID != "" && model.DB != nil {
+		instructions, err := model.ClientCloudRunInstructions(userID, req.ConversationID, input.WorkspaceID)
+		if err != nil {
+			cloudWorkspaceFailure(c, err)
+			return
+		}
+		if instructions != "" {
+			req.SystemPrompt = strings.TrimSpace(req.SystemPrompt + "\n\nWorkspace instructions:\n" + instructions)
+		}
+	}
 	origin := resolveClientV1Origin(c)
 	jwt := clientV1BearerToken(c)
 	backend := defaultAgentBackend(c, jwt, origin)
 
-	c.Header("Content-Type", "text/event-stream; charset=utf-8")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("X-Accel-Buffering", "no")
-	c.Status(http.StatusOK)
-
-	flusher, _ := c.Writer.(http.Flusher)
-
 	// When no conversation_id or DB is configured, stream synchronously inline.
 	if strings.TrimSpace(req.ConversationID) == "" || model.DB == nil {
+		c.Header("Content-Type", "text/event-stream; charset=utf-8")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("X-Accel-Buffering", "no")
+		c.Status(http.StatusOK)
+		flusher, _ := c.Writer.(http.Flusher)
 		writeEvent := func(ev service.ClientV1AgentEvent) {
 			data, err := json.Marshal(ev.Data)
 			if err != nil {
@@ -1490,6 +1590,22 @@ func ClientV1CloudAgentRun(c *gin.Context) {
 	)
 	notifyCh := make(chan struct{}, 1)
 	runDone := make(chan struct{})
+	runCtx, runCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	var runHandle *cloudAgentRunHandle
+	if hasExplicitMsgID {
+		runCtx = context.WithValue(runCtx, service.ClientV1CloudAgentRunKey{}, true)
+		runHandle = &cloudAgentRunHandle{cancel: runCancel, done: runDone}
+		if !registerCloudAgentRun(userID, req.AssistantMessageID, runHandle) {
+			runCancel()
+			clientV1Fail(c, http.StatusConflict, clientV1ErrConflict, "cloud agent run is already active")
+			return
+		}
+	}
+	c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+	flusher, _ := c.Writer.(http.Flusher)
 
 	enqueue := func(ev service.ClientV1AgentEvent) {
 		if clientGone.Load() {
@@ -1531,17 +1647,27 @@ func ClientV1CloudAgentRun(c *gin.Context) {
 	}
 
 	go func() {
+		if runHandle != nil {
+			defer unregisterCloudAgentRun(userID, req.AssistantMessageID, runHandle)
+		}
 		defer close(runDone)
-		runCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
+		defer runCancel()
 		_ = service.RunClientV1CloudAgent(runCtx, backend, req, func(ev service.ClientV1AgentEvent) {
+			if runHandle != nil && (ev.Event == "done" || ev.Event == "error") && runHandle.finish() {
+				return
+			}
 			if acc.apply(ev) {
 				acc.persist()
 			}
 			enqueue(ev)
 		})
+		// Cancellation can also cause the service to return without any terminal event.
+		wasCancelled := runHandle != nil && runHandle.finish()
 		if hasExplicitMsgID || (clientGone.Load() && acc.hasOutput()) || acc.asyncVideoStarted() {
 			acc.persist()
+		}
+		if wasCancelled {
+			enqueue(service.ClientV1AgentEvent{Event: "done", Data: map[string]any{"finish_reason": "cancelled"}})
 		}
 	}()
 
@@ -1558,6 +1684,20 @@ func ClientV1CloudAgentRun(c *gin.Context) {
 			return
 		}
 	}
+}
+
+// ClientV1CloudAgentCancel cancels a detached run created by the authenticated
+// caller. It is intentionally idempotent: a completed or unknown run is
+// reported as already_finished, so old clients can ignore the endpoint when
+// they have already closed their local stream.
+func ClientV1CloudAgentCancel(c *gin.Context) {
+	userID := c.GetInt(clientV1CtxUserID)
+	assistantID := strings.TrimSpace(c.Param("assistant_message_id"))
+	if assistantID == "" {
+		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "assistant_message_id is required")
+		return
+	}
+	clientV1OK(c, map[string]any{"status": cancelCloudAgentRun(userID, assistantID)})
 }
 
 // ClientV1CloudAgentPollMediaTask handles GET /api/v1/cloud-agent/media-tasks/:task_id.

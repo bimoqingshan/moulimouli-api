@@ -214,6 +214,461 @@ func TestChannelPriceMaintenancePriorityAndLock(t *testing.T) {
 	assert.Equal(t, `tier("standard", p * 1 + c * 2)`, secondary)
 }
 
+func readListing(t *testing.T, id int, name string) modelListing {
+	t.Helper()
+	var response struct {
+		Success bool
+		Data    []modelListing
+	}
+	recorder := modelManagementRequest(t, GetModelListings, http.MethodGet, "/api/option/model_listings", nil, &response)
+	require.True(t, response.Success, recorder.Body.String())
+	for _, row := range response.Data {
+		if row.ChannelID == id && row.ModelName == name {
+			return row
+		}
+	}
+	t.Fatalf("missing listing for channel %d model %s", id, name)
+	return modelListing{}
+}
+
+func changeListing(t *testing.T, row modelListing, action, price string, success bool) {
+	t.Helper()
+	var response struct{ Success bool }
+	recorder := modelManagementRequest(t, UpdateModelListing, http.MethodPatch, "/api/option/model_listings", listingChange{
+		ChannelID: row.ChannelID, ModelName: row.ModelName, Version: row.Version, Action: action, BillingExpr: price,
+	}, &response)
+	require.Equal(t, success, response.Success, recorder.Body.String())
+}
+
+func changeListingMarkup(t *testing.T, row modelListing, percent float64, success bool) {
+	t.Helper()
+	var response struct{ Success bool }
+	recorder := modelManagementRequest(t, UpdateModelListing, http.MethodPatch, "/api/option/model_listings", listingChange{
+		ChannelID: row.ChannelID, ModelName: row.ModelName, Version: row.Version, Action: "set_markup", MarkupPercent: &percent,
+	}, &response)
+	require.Equal(t, success, response.Success, recorder.Body.String())
+}
+
+func batchListingMarkup(t *testing.T, method string, change listingChange, success bool) []modelListing {
+	t.Helper()
+	path := "/api/option/model_listings/batch"
+	if method == http.MethodPost {
+		path += "/preview"
+	}
+	var response struct {
+		Success bool
+		Data    []modelListing
+	}
+	recorder := modelManagementRequest(t, BatchModelListings, method, path, change, &response)
+	require.Equal(t, success, response.Success, recorder.Body.String())
+	return response.Data
+}
+
+func TestModelListingBatchMarkup(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+			previous, err := common.Marshal(billing_setting.GetChannelBillingExprCopy())
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.channel_billing_expr": string(previous)}))
+			})
+			const shared = "markup-shared"
+			const other = "markup-fixed"
+			var ids []int
+			for i, pct := range []float64{60, 20, 35} {
+				ch := &model.Channel{Type: constant.ChannelTypeOpenAI, Name: "rates", Models: shared, Key: "test", Group: "default"}
+				settings := dto.ChannelOtherSettings{PriceAutoSyncEnabled: true, PriceMarkupPercent: pct,
+					ProbedCostPrices: map[string]dto.ChannelProbedCostPrice{shared: {InputPerM: float64(i + 1), OutputPerM: 4}},
+				}
+				if i == 0 {
+					ch.Models += "," + other + ",no-cost,locked"
+					settings.ProbedCostPrices[other] = dto.ChannelProbedCostPrice{InputPerM: 4, OutputPerM: 8}
+					settings.ProbedCostPrices["locked"] = dto.ChannelProbedCostPrice{InputPerM: 1, OutputPerM: 2}
+					settings.PriceLockedModels = []string{"locked"}
+					settings.ListingPriceOverrides = map[string]string{other: `tier("manual", p * 7 + c * 9)`}
+					settings.UpstreamModelUpdateLastDetectedModels = []string{"pending"}
+					settings.ProbedCostPrices["pending"] = dto.ChannelProbedCostPrice{InputPerM: 1, OutputPerM: 2}
+				}
+				ch.SetOtherSettings(settings)
+				require.NoError(t, ch.Insert())
+				ids = append(ids, ch.Id)
+			}
+			_, err = syncChannelSellingPrices(t.Context(), 0)
+			require.NoError(t, err)
+			target := func(index int, name string) listingTarget {
+				row := readListing(t, ids[index], name)
+				return listingTarget{ChannelID: row.ChannelID, ModelName: name, Version: row.Version}
+			}
+			original := target(0, shared)
+			legacy := target(0, other)
+			untouched := target(2, shared)
+			require.True(t, readListing(t, ids[0], other).CustomPrice)
+			markup := 12.5
+			change := listingChange{Action: "set_markup", MarkupPercent: &markup, Items: []listingTarget{target(1, shared), legacy, original}}
+			proposed := batchListingMarkup(t, http.MethodPost, change, true)
+			require.Len(t, proposed, 3)
+			for i, want := range []string{`tier("standard", p * 2.25 + c * 4.5)`, `tier("standard", p * 4.5 + c * 9)`, `tier("standard", p * 1.125 + c * 4.5)`} {
+				assert.Equal(t, want, proposed[i].SellingExpr)
+				assert.Equal(t, change.Items[i].ChannelID, proposed[i].ChannelID)
+				assert.False(t, proposed[i].CustomPrice)
+			}
+			assert.Equal(t, original, target(0, shared))
+			assert.Equal(t, legacy, target(0, other))
+			for _, bad := range []listingTarget{original, target(0, "no-cost"), target(0, "locked"), target(0, "pending"), {ChannelID: ids[1], ModelName: shared, Version: "outdated"}} {
+				invalid := change
+				invalid.Items = []listingTarget{original, bad}
+				batchListingMarkup(t, http.MethodPatch, invalid, false)
+				assert.Equal(t, original, target(0, shared))
+			}
+			for _, invalid := range []listingChange{
+				{Action: "set_markup", Items: change.Items},
+				{Action: "set_markup", MarkupPercent: &markup},
+				{Action: "reset_markup", MarkupPercent: &markup, Items: change.Items},
+				{Action: "delist", Items: change.Items},
+			} {
+				batchListingMarkup(t, http.MethodPatch, invalid, false)
+			}
+			batchListingMarkup(t, http.MethodPatch, change, true)
+			_, err = syncChannelSellingPrices(t.Context(), 0)
+			require.NoError(t, err)
+			for _, item := range proposed {
+				row := readListing(t, item.ChannelID, item.ModelName)
+				assert.Equal(t, item.SellingExpr, row.SellingExpr)
+				assert.True(t, row.CustomMarkup)
+				assert.False(t, row.CustomPrice)
+			}
+			assert.Equal(t, untouched, target(2, shared))
+			batchListingMarkup(t, http.MethodPatch, change, false)
+			reset := listingChange{Action: "reset_markup", Items: []listingTarget{target(0, other), target(1, shared)}}
+			preview := batchListingMarkup(t, http.MethodPost, reset, true)
+			require.Len(t, preview, 2)
+			assert.Equal(t, 60., preview[0].MarkupPercent)
+			assert.Equal(t, 20., preview[1].MarkupPercent)
+			batchListingMarkup(t, http.MethodPatch, reset, true)
+			for _, row := range preview {
+				actual := readListing(t, row.ChannelID, row.ModelName)
+				assert.False(t, actual.CustomMarkup)
+				assert.Equal(t, row.SellingExpr, actual.SellingExpr)
+			}
+			assert.Equal(t, `tier("standard", p * 6.4 + c * 12.8)`, readListing(t, ids[0], other).SellingExpr)
+			assert.Equal(t, `tier("standard", p * 2.4 + c * 4.8)`, readListing(t, ids[1], shared).SellingExpr)
+			assert.Equal(t, proposed[2].SellingExpr, readListing(t, ids[0], shared).SellingExpr)
+			assert.Equal(t, untouched, target(2, shared))
+		})
+	}
+}
+
+func TestModelListingSharedPrices(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+			previous, err := common.Marshal(billing_setting.GetChannelBillingExprCopy())
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.channel_billing_expr": string(previous)}))
+			})
+			const name = "dual-route"
+			ids := []int{}
+			for i := range 2 {
+				channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Name: "dual", Key: "test", Models: name, Group: "default"}
+				channel.SetOtherSettings(dto.ChannelOtherSettings{PriceAutoSyncEnabled: true, ProbedCostPrices: map[string]dto.ChannelProbedCostPrice{name: {InputPerM: float64(i + 1), OutputPerM: 4}}})
+				require.NoError(t, channel.Insert())
+				ids = append(ids, channel.Id)
+			}
+			_, err = syncChannelSellingPrices(t.Context(), 0)
+			require.NoError(t, err)
+			primary := readListing(t, ids[0], name)
+			second := readListing(t, ids[1], name)
+			const special = `tier("standard", p * 3 + c * 6)`
+			changeListing(t, second, "set_price", special, false)
+			changeListingMarkup(t, second, 50, true)
+			assert.Equal(t, special, readListing(t, ids[1], name).SellingExpr)
+			assert.Equal(t, primary.SellingExpr, readListing(t, ids[0], name).SellingExpr)
+			_, err = syncChannelSellingPrices(t.Context(), 0)
+			require.NoError(t, err)
+			assert.Equal(t, special, readListing(t, ids[1], name).SellingExpr)
+			changeListing(t, primary, "delist", "", true)
+			assert.Equal(t, []string{name}, model.GetGroupEnabledModels("default"))
+			expr, ok := billing_setting.GetBillingExpr(name)
+			require.True(t, ok)
+			assert.Equal(t, special, expr)
+			changeListing(t, readListing(t, ids[1], name), "delist", "", true)
+			assert.Empty(t, model.GetGroupEnabledModels("default"))
+		})
+	}
+}
+
+func TestModelListingCostMarkup(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+			previous, err := common.Marshal(billing_setting.GetChannelBillingExprCopy())
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.channel_billing_expr": string(previous)}))
+			})
+			const name = "rate-test"
+			var price atomic.Value
+			price.Store(`{"data":[{"model_name":"rate-test","model_ratio":1,"completion_ratio":2}]}`)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/models":
+					_, _ = w.Write([]byte(`{"data":[{"id":"kept"},{"id":"rate-test"}]}`))
+				case "/api/pricing":
+					_, _ = w.Write([]byte(price.Load().(string)))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			ch := &model.Channel{Type: constant.ChannelTypeNewAPI, Name: "rates", Models: "kept", Key: "test", BaseURL: &server.URL, Group: "default"}
+			ch.SetOtherSettings(dto.ChannelOtherSettings{PriceAutoSyncEnabled: true, PriceMarkupPercent: 60})
+			require.NoError(t, ch.Insert())
+			_, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			pending := readListing(t, ch.Id, name)
+			require.Equal(t, "pending", pending.Status)
+			assert.Equal(t, `tier("standard", p * 3.2 + c * 6.4)`, pending.SellingExpr)
+			assert.Equal(t, 60., pending.ChannelMarkupPercent)
+			changeListing(t, pending, "set_price", `tier("custom",p * 2)`, false)
+			changeListing(t, pending, "list", `tier("custom",p * 2)`, false)
+			var response struct {
+				Success bool
+				Data    modelListing
+			}
+			const endpoint = "/api/option/model_listings"
+			pct := 12.5
+			change := listingChange{ChannelID: ch.Id, ModelName: name, Version: pending.Version, MarkupPercent: &pct}
+			rec := modelManagementRequest(t, PreviewModelListing, http.MethodPost, endpoint+"/preview", change, &response)
+			require.True(t, response.Success, rec.Body.String())
+			assert.Equal(t, `tier("standard", p * 2.25 + c * 4.5)`, response.Data.SellingExpr)
+			assert.Equal(t, pending.Version, readListing(t, ch.Id, name).Version)
+			change.Action = "set_markup"
+			for _, bad := range []float64{-100, 10001} {
+				pct = bad
+				modelManagementRequest(t, UpdateModelListing, http.MethodPatch, endpoint, change, &response)
+				assert.False(t, response.Success)
+			}
+			pct = 0
+			rec = modelManagementRequest(t, UpdateModelListing, http.MethodPatch, endpoint, change, &response)
+			require.True(t, response.Success, rec.Body.String())
+			zero := readListing(t, ch.Id, name)
+			assert.True(t, zero.CustomMarkup)
+			assert.Equal(t, zero.CostExpr, zero.SellingExpr)
+			assert.NotContains(t, model.GetGroupEnabledModels("default"), name)
+			changeListing(t, zero, "reset_markup", "", true)
+			restored := readListing(t, ch.Id, name)
+			assert.Equal(t, pending.SellingExpr, restored.SellingExpr)
+			assert.False(t, restored.CustomMarkup)
+
+			// An intervening probe invalidates both the preview and the approval.
+			price.Store(`{"data":[{"model_name":"rate-test","model_ratio":2,"completion_ratio":2}]}`)
+			_, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			change.Action = "list"
+			pct = 12.5
+			modelManagementRequest(t, UpdateModelListing, http.MethodPatch, endpoint, change, &response)
+			require.False(t, response.Success)
+			change.Version = readListing(t, ch.Id, name).Version
+			rec = modelManagementRequest(t, UpdateModelListing, http.MethodPatch, endpoint, change, &response)
+			require.True(t, response.Success, rec.Body.String())
+			listed := readListing(t, ch.Id, name)
+			require.Equal(t, "listed", listed.Status)
+			assert.True(t, listed.CustomMarkup)
+			assert.False(t, listed.CustomPrice)
+			assert.Equal(t, `tier("standard", p * 4.5 + c * 9)`, listed.SellingExpr)
+			price.Store(`{"data":[{"model_name":"rate-test","model_ratio":4,"completion_ratio":2}]}`)
+			_, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			listed = readListing(t, ch.Id, name)
+			assert.Equal(t, `tier("standard", p * 9 + c * 18)`, listed.SellingExpr)
+			refreshed, err := model.GetChannelById(ch.Id, true)
+			require.NoError(t, err)
+			maintenance, err := buildChannelPriceMaintenanceResponse(refreshed)
+			require.NoError(t, err)
+			var shown *channelPriceMaintenanceModelRow
+			for _, route := range maintenance["models"].([]channelPriceMaintenanceModelRow) {
+				if route.ModelName == name {
+					shown = &route
+				}
+			}
+			require.NotNil(t, shown)
+			require.NotNil(t, shown.MarkupOverride)
+			assert.Equal(t, 12.5, *shown.MarkupOverride)
+			assert.Equal(t, listed.SellingExpr, shown.SellingExpr)
+			changeListing(t, listed, "reset_markup", "", true)
+			assert.Equal(t, `tier("standard", p * 12.8 + c * 25.6)`, readListing(t, ch.Id, name).SellingExpr)
+		})
+	}
+}
+
+func TestModelListingSeedanceCompositeQuote(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+	previousRegistry, previousRate := jsplugin.DefaultRegistry, operation_setting.USDExchangeRate
+	jsplugin.DefaultRegistry = jsplugin.NewRegistry()
+	operation_setting.USDExchangeRate = 7
+	t.Cleanup(func() { jsplugin.DefaultRegistry, operation_setting.USDExchangeRate = previousRegistry, previousRate })
+	const pluginKey = "yuxibox-video"
+	const name = "seedance-2.6-flash"
+	source, err := os.ReadFile("../plugins/suppliers/yuxibox-video/plugin.js")
+	require.NoError(t, err)
+	_, err = jsplugin.DefaultRegistry.Register(string(source), jsplugin.Options{Key: pluginKey})
+	require.NoError(t, err)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/pricing" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"group_ratio":{"default":1},"data":[{"model_name":"seedance-2.6-flash","billing_mode":"tiered_expr","billing_expr":"tier(\"base\", u(\"reference_seconds\") * 0.13 + u(\"video_count\") * 3.8)"}]}`))
+	}))
+	defer server.Close()
+	ch := &model.Channel{Type: constant.ChannelTypeTaskPlugin, Name: "YuxiBox · 视频", Key: "test", BaseURL: &server.URL, Group: "default", Status: common.ChannelStatusEnabled}
+	ch.SetSetting(dto.ChannelSettings{TaskPluginKey: pluginKey})
+	ch.SetOtherSettings(dto.ChannelOtherSettings{PriceAutoSyncEnabled: true, PriceMarkupPercent: 60, UpstreamCurrency: "CNY", UpstreamModelUpdateLastDetectedModels: []string{name}, ListingUpstreamQuotes: map[string]string{name: "prior incompatible quote"}})
+	require.NoError(t, ch.Insert())
+	_, err = probeChannelCostPrices(t.Context(), ch, false)
+	require.NoError(t, err)
+	pending := readListing(t, ch.Id, name)
+	require.Equal(t, "pending", pending.Status)
+	assert.Empty(t, pending.UpstreamQuote)
+	require.True(t, pending.Priced)
+	for _, tc := range []struct {
+		expr         string
+		seconds, cny float64
+	}{
+		{pending.CostExpr, 0, 3.8}, {pending.CostExpr, 5, 4.45},
+		{pending.SellingExpr, 0, 6.08}, {pending.SellingExpr, 5, 7.12},
+	} {
+		usd, _, err := billingexpr.RunExprWithRequest(tc.expr, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: map[string]any{"count": 1., "reference_seconds": tc.seconds}})
+		require.NoError(t, err)
+		assert.InDelta(t, tc.cny, usd*7, 1e-9)
+	}
+	assert.NotContains(t, model.GetGroupEnabledModels("default"), name)
+	changeListing(t, pending, "list", "", true)
+	expr, ok := billing_setting.GetPluginBillingExpr(pluginKey, name)
+	require.True(t, ok)
+	assert.Equal(t, pending.SellingExpr, expr)
+	assert.Contains(t, model.GetGroupEnabledModels("default"), name)
+
+	listed := readListing(t, ch.Id, name)
+	percent := 10.
+	change := listingChange{Action: "set_markup", MarkupPercent: &percent, Items: []listingTarget{{ChannelID: ch.Id, ModelName: name, Version: listed.Version}}}
+	preview := batchListingMarkup(t, http.MethodPost, change, true)
+	require.Len(t, preview, 1)
+	batchListingMarkup(t, http.MethodPatch, change, true)
+	listed = readListing(t, ch.Id, name)
+	require.Equal(t, preview[0].SellingExpr, listed.SellingExpr)
+	usd, _, err := billingexpr.RunExprWithRequest(listed.SellingExpr, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: map[string]any{"count": 1., "reference_seconds": 5.}})
+	require.NoError(t, err)
+	assert.InDelta(t, 4.895, usd*7, 1e-9)
+	changeListing(t, listed, "reset_markup", "", true)
+	assert.Equal(t, expr, readListing(t, ch.Id, name).SellingExpr)
+
+	mapping := `{"alias":"seedance-2.6-flash"}`
+	alias := &model.Channel{Type: constant.ChannelTypeTaskPlugin, Name: "Mapped", Key: "test", Group: "default", Status: common.ChannelStatusEnabled, Models: "alias", ModelMapping: &mapping}
+	alias.SetSetting(dto.ChannelSettings{TaskPluginKey: pluginKey})
+	require.NoError(t, alias.Insert())
+	shared := readListing(t, ch.Id, name)
+	require.True(t, shared.SharedPrice)
+	change.Items[0].Version = shared.Version
+	batchListingMarkup(t, http.MethodPatch, change, false)
+	assert.Equal(t, expr, readListing(t, alias.Id, "alias").SellingExpr)
+}
+
+func TestListingCatalogPendingPrices(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+			var pricing atomic.Value
+			pricing.Store(`{"data":[{"model_name":"kept","model_ratio":1},{"model_name":"movie","supported_endpoint_types":["openai","video"],"model_ratio":1},{"model_name":"art","tags":["image"],"model_ratio":3},{"model_name":"fresh","tags":"text","model_ratio":2}]}`)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/models":
+					_, _ = w.Write([]byte(`{"data":[{"id":"kept"},{"id":"movie"},{"id":"art"},{"id":"fresh"},{"id":"fresh"},{"id":"seedance-2.6-flash"},{"id":"embedded","pricing":{"prompt":"0.000002","completion":"0.000003"}}]}`))
+				case "/api/pricing":
+					_, _ = w.Write([]byte(pricing.Load().(string)))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			ch := &model.Channel{Type: constant.ChannelTypeNewAPI, Name: "test · 文本", Key: "test", BaseURL: &server.URL, Models: "kept,art", Group: "default"}
+			ch.SetOtherSettings(dto.ChannelOtherSettings{PriceAutoSyncEnabled: true, PriceMarkupPercent: 60, UpstreamModelUpdateLastDetectedModels: []string{"movie"}, ProbedCostPrices: map[string]dto.ChannelProbedCostPrice{"kept": {InputPerM: 99}}})
+			require.NoError(t, ch.Insert())
+			settings := ch.GetOtherSettings()
+			require.NoError(t, checkAndPersistChannelUpstreamModelUpdates(t.Context(), ch, &settings, true))
+			saved, err := model.GetChannelById(ch.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, "kept,art", saved.Models)
+			settings = saved.GetOtherSettings()
+			assert.ElementsMatch(t, []string{"fresh", "embedded"}, settings.UpstreamModelUpdateLastDetectedModels)
+			assert.Empty(t, settings.UpstreamModelUpdateLastRemovedModels)
+			assert.Equal(t, 99., settings.ProbedCostPrices["kept"].InputPerM)
+			assert.Equal(t, 4., settings.ProbedCostPrices["fresh"].InputPerM)
+			assert.Equal(t, 2., settings.ProbedCostPrices["embedded"].InputPerM)
+			assert.NotContains(t, settings.ProbedCostPrices, "movie")
+			pricing.Store(`{"data":[{"model_name":"kept","model_ratio":1},{"model_name":"movie","tags":"video,seedance","model_ratio":2},{"model_name":"fresh","model_ratio":3}]}`)
+			_, err = probeChannelCostPrices(t.Context(), saved, false)
+			require.NoError(t, err)
+			saved, err = model.GetChannelById(ch.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, 6., saved.GetOtherSettings().ProbedCostPrices["fresh"].InputPerM)
+			assert.Equal(t, 2., saved.GetOtherSettings().ProbedCostPrices["embedded"].InputPerM)
+			update, _, err := prepareChannelPriceSync(t.Context(), saved, false)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, []string{"kept", "art"}, update.Models)
+			assert.ElementsMatch(t, []string{"fresh", "embedded"}, update.Settings.UpstreamModelUpdateLastDetectedModels)
+			assert.NotContains(t, update.Settings.ProbedCostPrices, "movie")
+		})
+	}
+}
+
+func TestListingCatalogMarketplaceModalities(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"live"},{"id":"mixed"},{"id":"new-chat"},{"id":"opaque-1"},{"id":"opaque-2"},{"id":"opaque-3"}]}`))
+		case "/api/v1/marketplace/public":
+			_, _ = w.Write([]byte(`{"models":[
+				{"model_id":"live","type_name":"聊天","billing":{"billing_type":"tokens","billing_rule":"standard","prompt_rate":1,"completion_rate":4}},
+				{"model_id":"mixed","type_name":"图片"},
+				{"model_id":"new-chat","type_name":"聊天","billing":{"billing_type":"tokens","billing_rule":"standard","prompt_rate":7,"completion_rate":14}},
+				{"model_id":"opaque-1","type_name":"视频","billing":{"billing_type":"tokens","billing_rule":"standard","prompt_rate":1,"completion_rate":4}},
+				{"model_id":"opaque-2","type_name":"图片"},
+				{"model_id":"opaque-3","type_name":"音频"}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ch := &model.Channel{Type: constant.ChannelTypeNewAPI, Name: "test · 文本", Key: "test", BaseURL: &server.URL, Models: "live,mixed"}
+	update, _, err := prepareChannelPriceSync(t.Context(), ch, true)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"live", "mixed"}, update.Models)
+	assert.Equal(t, []string{"new-chat"}, update.Settings.UpstreamModelUpdateLastDetectedModels)
+	assert.Positive(t, update.Settings.ProbedCostPrices["new-chat"].InputPerM)
+	assert.Empty(t, update.Settings.UpstreamModelUpdateLastRemovedModels)
+}
+
 func TestScheduledChannelPriceSyncModels(t *testing.T) {
 	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
 		t.Run(dialect.kind, func(t *testing.T) {
@@ -260,20 +715,30 @@ func TestScheduledChannelPriceSyncModels(t *testing.T) {
 			summary, err := runScheduledChannelPriceSync(t.Context(), nil)
 			require.NoError(t, err)
 			require.Empty(t, summary.Errors)
-			assert.Equal(t, []channelModelChange{{ChannelID: ch.Id, Added: []string{"new"}, Removed: []string{"removed"}}}, summary.ModelChanges)
-			assert.Equal(t, []string{"new"}, summary.UpdatedModels)
+			assert.Equal(t, []channelModelChange{{ChannelID: ch.Id, Added: []string{}, Removed: []string{"removed"}}}, summary.ModelChanges)
+			assert.Empty(t, summary.UpdatedModels)
 			assert.Equal(t, []string{"alias"}, summary.SkippedLocked)
 			assert.Equal(t, []string{"unpriced"}, summary.SkippedNoCost)
 			stored, err := model.GetChannelById(ch.Id, true)
 			require.NoError(t, err)
-			require.Equal(t, "kept,alias,new", stored.Models)
+			require.Equal(t, "kept,alias", stored.Models)
 			settings := stored.GetOtherSettings()
 			assert.NotZero(t, settings.UpstreamModelUpdateLastCheckTime)
-			assert.Equal(t, []string{"unpriced"}, settings.UpstreamModelUpdateLastDetectedModels)
+			assert.Equal(t, []string{"new", "unpriced"}, settings.UpstreamModelUpdateLastDetectedModels)
 			assert.Empty(t, settings.UpstreamModelUpdateLastRemovedModels)
 			assert.NotContains(t, settings.ProbedCostPrices, "removed")
 			assert.NotContains(t, settings.ProbedCostPrices, "unpriced")
 			assert.Equal(t, 4.0, settings.ProbedCostPrices["new"].InputPerM)
+			_, active := billing_setting.GetBillingExpr("new")
+			require.False(t, active)
+			assert.ElementsMatch(t, []string{"kept", "alias"}, model.GetGroupEnabledModels("vip"))
+			pending := readListing(t, ch.Id, "new")
+			assert.Equal(t, "pending", pending.Status)
+			assert.Equal(t, `tier("standard", p * 5 + c * 15)`, pending.SellingExpr)
+			changeListing(t, readListing(t, ch.Id, "unpriced"), "list", "", false)
+			changeListing(t, readListing(t, ch.Id, "removed"), "list", `tier("bad", p * 1)`, false)
+			changeListing(t, pending, "list", "", true)
+			changeListing(t, pending, "reject", "", false)
 			expr, ok := billing_setting.GetBillingExpr("new")
 			require.True(t, ok)
 			assert.Equal(t, `tier("standard", p * 5 + c * 15)`, expr)
@@ -286,7 +751,7 @@ func TestScheduledChannelPriceSyncModels(t *testing.T) {
 			assert.Empty(t, summary.ModelChanges)
 			var bumps int64
 			require.NoError(t, db.Model(&model.SystemTask{}).Where("type = ? AND id > ?", model.SyncTaskType(model.SyncTopicChannels), revisions[model.SyncTopicChannels]).Count(&bumps).Error)
-			assert.Equal(t, int64(1), bumps)
+			assert.Equal(t, int64(2), bumps)
 			for _, invalid := range []string{`{"data":[]}`, `{"has_more":true,"data":[{"id":"new"}]}`, `{"data":[{"id":"a,b"}]}`} {
 				catalog.Store(invalid)
 				summary, err = runScheduledChannelPriceSync(t.Context(), nil)
@@ -297,6 +762,43 @@ func TestScheduledChannelPriceSyncModels(t *testing.T) {
 				assert.Equal(t, "kept,alias,new", stored.Models)
 				assert.NotEmpty(t, stored.GetOtherSettings().PriceLastError)
 			}
+			changeListing(t, readListing(t, ch.Id, "alias"), "set_price", `tier("bad", p * 1)`, false)
+			changeListing(t, readListing(t, ch.Id, "unpriced"), "reject", "", true)
+			listed := readListing(t, ch.Id, "new")
+			changeListing(t, listed, "set_price", `tier("invalid", p * -1)`, false)
+			const custom = `tier("standard", p * 8 + c * 24)`
+			changeListing(t, listed, "set_price", custom, false)
+			changeListingMarkup(t, listed, 100, true)
+			changeListing(t, listed, "delist", "", false)
+			_, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			assert.Equal(t, "delisted", readListing(t, ch.Id, "unpriced").Status)
+			updated := readListing(t, ch.Id, "new")
+			assert.True(t, updated.CustomMarkup)
+			assert.Equal(t, custom, updated.SellingExpr)
+			changeListing(t, updated, "reset_markup", "", true)
+			restored := readListing(t, ch.Id, "new")
+			assert.False(t, restored.CustomMarkup)
+			assert.Equal(t, expr, restored.SellingExpr)
+			changeListing(t, restored, "delist", "", true)
+			_, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			assert.NotContains(t, model.GetGroupEnabledModels("vip"), "new")
+			hidden := readListing(t, ch.Id, "new")
+			assert.Equal(t, "delisted", hidden.Status)
+			changeListing(t, hidden, "list", "", true)
+			catalog.Store(`{"data":[{"id":"kept"},{"id":"target"}]}`)
+			_, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			assert.Equal(t, "unavailable", readListing(t, ch.Id, "new").Status)
+			catalog.Store(`{"data":[{"id":"kept"},{"id":"target"},{"id":"new"},{"id":"unpriced"}]}`)
+			_, err = runScheduledChannelPriceSync(t.Context(), nil)
+			require.NoError(t, err)
+			assert.NotContains(t, model.GetGroupEnabledModels("vip"), "new")
+			reappeared := readListing(t, ch.Id, "new")
+			assert.Equal(t, "pending", reappeared.Status)
+			assert.Equal(t, "pending", readListing(t, ch.Id, "unpriced").Status)
+			changeListing(t, reappeared, "list", "", true)
 			catalog.Store(`{"data":[{"id":"kept"},{"id":"target"},{"id":"removed"}]}`)
 			_, err = runScheduledChannelPriceSync(t.Context(), func(done, total int) {
 				if done == total {
@@ -335,14 +837,23 @@ func TestScheduledChannelPriceSyncEmbeddedPricing(t *testing.T) {
 	monitor.PriceAutoSyncEnabled = true
 	t.Cleanup(func() { monitor.PriceAutoSyncEnabled = previous })
 
-	runChannelUpstreamModelUpdateTaskOnce(t.Context(), false, true, nil)
+	runChannelUpstreamModelUpdateTaskOnce(t.Context(), false, nil)
 	summary, err := runScheduledChannelPriceSync(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Empty(t, summary.Errors)
 	assert.Equal(t, int32(1), lists.Load())
-	assert.Equal(t, []string{"available"}, summary.UpdatedModels)
+	assert.Empty(t, summary.UpdatedModels)
 	assert.Equal(t, []string{"no-price"}, summary.SkippedNoCost)
-	assert.Equal(t, []string{"available"}, model.GetGroupEnabledModels("default"))
+	assert.Empty(t, model.GetGroupEnabledModels("default"))
+	pending := readListing(t, channel.Id, "no-price")
+	changeListing(t, pending, "set_price", `tier("draft", p * 3 + c * 4)`, false)
+	assert.Empty(t, model.GetGroupEnabledModels("default"))
+	_, billed := billing_setting.GetBillingExpr("no-price")
+	assert.False(t, billed)
+	changeListing(t, pending, "list", `tier("draft", p * 3 + c * 4)`, false)
+	changeListing(t, pending, "list", "", false)
+	assert.Empty(t, model.GetGroupEnabledModels("default"))
+	assert.Equal(t, "pending", readListing(t, channel.Id, "available").Status)
 }
 
 func TestScheduledChannelPriceSyncDelistingWithoutPriceChanges(t *testing.T) {
@@ -388,15 +899,17 @@ func TestChannelPriceMaintenanceValidationAndPreserve(t *testing.T) {
 	}))
 
 	origin := dto.ChannelOtherSettings{
-		ProbedCostPrices:     map[string]dto.ChannelProbedCostPrice{"m1": {InputPerM: 0.2, OutputPerM: 0.8}},
-		PriceLastSyncTime:    12345,
-		PriceLastError:       "prev error",
-		BalanceLastAlertTime: 67890,
-		PriceLockedModels:    []string{"m1"},
+		ProbedCostPrices:       map[string]dto.ChannelProbedCostPrice{"m1": {InputPerM: 0.2, OutputPerM: 0.8}},
+		PriceLastSyncTime:      12345,
+		ListingMarkupOverrides: map[string]float64{"m1": 0},
+		PriceLastError:         "prev error",
+		BalanceLastAlertTime:   67890,
+		PriceLockedModels:      []string{"m1"},
 	}
 	target := dto.ChannelOtherSettings{PriceMarkupPercent: 25}
 	preserveServerManagedMaintenanceSettings(&target, origin)
 	assert.Equal(t, origin.ProbedCostPrices, target.ProbedCostPrices)
+	assert.Equal(t, origin.ListingMarkupOverrides, target.ListingMarkupOverrides)
 	assert.Equal(t, origin.PriceLastSyncTime, target.PriceLastSyncTime)
 	assert.Equal(t, origin.PriceLastError, target.PriceLastError)
 	assert.Equal(t, origin.BalanceLastAlertTime, target.BalanceLastAlertTime)
@@ -684,6 +1197,36 @@ export const protocols = { openai_video: { decodeRequest: () => ({ kind: "submit
 	require.True(t, ok)
 	assert.Equal(t, `tier("image", fixed(0.01)) * image_count`, ordExpr)
 
+	t.Run("unsupported usage is quoted but cannot silently set a price", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/pricing" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[
+				{"model_name":"vid-count","billing_mode":"tiered_expr","billing_expr":"tier(\"base\", u(\"reference_seconds\") * 0.13 + u(\"video_count\") * 3.8)"},
+				{"model_name":"vid-sec","billing_mode":"tiered_expr","billing_expr":"tier(\"base\", u(\"seconds\") * 2)"}
+			]}`))
+		}))
+		defer server.Close()
+		ch := &model.Channel{Type: constant.ChannelTypeTaskPlugin, Name: "video", Status: common.ChannelStatusEnabled, Key: "test", BaseURL: &server.URL, Models: "vid-sec", Group: "default"}
+		ch.SetSetting(dto.ChannelSettings{TaskPluginKey: "test-video"})
+		ch.SetOtherSettings(dto.ChannelOtherSettings{UpstreamCurrency: "CNY", PriceAutoSyncEnabled: true})
+		update, _, err := prepareChannelPriceSync(t.Context(), ch, false)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"vid-count"}, update.Settings.UpstreamModelUpdateLastDetectedModels)
+		assert.NotContains(t, update.Settings.ProbedCostPrices, "vid-count")
+		ch.SetOtherSettings(update.Settings)
+		change := listingChange{ChannelID: ch.Id, ModelName: "vid-count", Action: "list"}
+		rows, err := modelListings([]*model.Channel{ch}, map[listingKey]int{{ch.Id, change.ModelName}: 0})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, `CNY · tier("base", u("reference_seconds") * 0.13 + u("video_count") * 3.8)`, rows[0].UpstreamQuote)
+		assert.False(t, rows[0].Priced)
+		err = prepareListingChange(&model.ChannelPriceUpdate{Before: ch, Settings: ch.GetOtherSettings(), Models: ch.GetModels()}, &rows[0], change)
+		require.Error(t, err)
+	})
+
 	// OpenRouter-style /v1/models pricing fallback
 	orSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -918,7 +1461,7 @@ func TestChannelPriceMaintenanceStructuredNewAPIPricing(t *testing.T) {
 		t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{key: previous})) })
 		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{key: `{"24":"生图","25":"未开通"}`}))
 		groupChannel := &model.Channel{Id: 24, Type: constant.ChannelTypeNewAPI, Models: "nano-banana,nano-banana-2", BaseURL: &baseURL}
-		prices, _, err := tryProbeNewAPIPricing(t.Context(), groupChannel, baseURL)
+		prices, _, err := tryProbeNewAPIPricing(t.Context(), groupChannel, baseURL, newListingCatalog(groupChannel, nil))
 		require.NoError(t, err)
 		for _, tc := range []struct {
 			model string
@@ -934,7 +1477,7 @@ func TestChannelPriceMaintenanceStructuredNewAPIPricing(t *testing.T) {
 			assert.InDelta(t, tc.total, value/1e6, 1e-9)
 		}
 		groupChannel.Id = 25
-		_, err = fetchChannelCostPrices(t.Context(), groupChannel, false, nil)
+		_, err = fetchChannelCostPrices(t.Context(), groupChannel, false, nil, newListingCatalog(groupChannel, nil))
 		require.ErrorIs(t, err, errUpstreamPricingGroup)
 	})
 }
@@ -1111,7 +1654,19 @@ export const protocols = { openai_video: { decodeRequest: () => ({ kind: "submit
 	syncRes, err = runScheduledChannelPriceSync(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Empty(t, syncRes.Errors)
-	assert.Equal(t, []channelModelChange{{ChannelID: ch.Id, Added: []string{"veo-req"}, Removed: []string{"topaz-starlight2.6"}}}, syncRes.ModelChanges)
+	assert.Equal(t, []channelModelChange{{ChannelID: ch.Id, Added: []string{}, Removed: []string{"topaz-starlight2.6"}}}, syncRes.ModelChanges)
+	assert.Equal(t, []string{"happywan"}, model.GetGroupEnabledModels("default"))
+	candidate := readListing(t, ch.Id, "veo-req")
+	assert.Equal(t, "pending", candidate.Status)
+	assert.Equal(t, `tier("request", u("count") * 0.087)`, candidate.SuggestedExpr)
+	previous, ok := billing_setting.GetPluginBillingExpr("mkt-test", "veo-req")
+	require.True(t, ok)
+	assert.Equal(t, veoSell, previous)
+	originalLogDB := model.LOG_DB
+	model.LOG_DB = model.DB
+	t.Cleanup(func() { model.LOG_DB = originalLogDB })
+	require.NoError(t, model.DB.AutoMigrate(&model.AuditLog{}, &model.SystemTask{}))
+	changeListing(t, candidate, "list", "", true)
 	assert.ElementsMatch(t, []string{"happywan", "veo-req"}, model.GetGroupEnabledModels("default"))
 	veoSell, ok = billing_setting.GetPluginBillingExpr("mkt-test", "veo-req")
 	require.True(t, ok)

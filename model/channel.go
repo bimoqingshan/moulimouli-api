@@ -616,10 +616,37 @@ func (channel *Channel) Insert() error {
 	return err
 }
 
+// ValidateModelAdditions keeps discovered and delisted routes in listing
+// review. Existing routes and unrelated custom aliases remain editable.
+func (channel *Channel) ValidateModelAdditions(models string) error {
+	if models == "" || models == channel.Models || channel.OtherSettings == "" {
+		return nil
+	}
+	var settings dto.ChannelOtherSettings
+	if err := common.UnmarshalJsonStr(channel.OtherSettings, &settings); err != nil {
+		return err
+	}
+	review := make(map[string]bool)
+	for _, names := range [][]string{settings.UpstreamModelUpdateLastDetectedModels, settings.ListingHiddenModels, settings.ListingUnavailableModels} {
+		for _, name := range names {
+			review[strings.TrimSpace(name)] = true
+		}
+	}
+	for _, name := range channel.GetModels() {
+		delete(review, strings.TrimSpace(name))
+	}
+	for name := range strings.SplitSeq(models, ",") {
+		if review[strings.TrimSpace(name)] {
+			return common.NewMessage("Review new models on the Model listings page.")
+		}
+	}
+	return nil
+}
+
 // Update writes an edited channel, all but its key: a key changes only through
 // UpdateChannelLocked, so an edit never writes back a key a refresh replaced
 // after the edit read it.
-func (channel *Channel) Update() error {
+func (channel *Channel) Update(origin *Channel) error {
 	// If this is a multi-key channel, recalculate MultiKeySize based on the stored key list to avoid inconsistency after editing keys
 	if channel.ChannelInfo.IsMultiKey {
 		var keyStr string
@@ -653,15 +680,29 @@ func (channel *Channel) Update() error {
 			}
 		}
 	}
-	var err error
-	err = DB.Model(channel).Omit("key").Updates(channel).Error
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if channel.Models != "" || channel.OtherSettings != "" {
+			var current Channel
+			if err := lockForUpdate(tx).Select("id", "models", "settings").First(&current, channel.Id).Error; err != nil {
+				return err
+			}
+			if current.Models != origin.Models || current.OtherSettings != origin.OtherSettings {
+				return common.NewMessage("This listing has changed. Refresh and review it again.")
+			}
+		}
+		if err := tx.Model(channel).Omit("key").Updates(channel).Error; err != nil {
+			return err
+		}
+		if err := tx.First(channel, channel.Id).Error; err != nil {
+			return err
+		}
+		return channel.UpdateAbilities(tx)
+	})
 	if err != nil {
 		return err
 	}
-	defer BumpSyncTopic(SyncTopicChannels)
-	DB.Model(channel).First(channel, "id = ?", channel.Id)
-	err = channel.UpdateAbilities(nil)
-	return err
+	BumpSyncTopic(SyncTopicChannels)
+	return nil
 }
 
 func (channel *Channel) UpdateResponseTime(responseTime int64) {
@@ -1016,11 +1057,9 @@ func DisableChannelByTag(tag string) error {
 func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *string, group *string, priority *int64, weight *uint, paramOverride *string, headerOverride *string) error {
 	updateData := Channel{}
 	shouldReCreateAbilities := false
-	updatedTag := tag
 	// 如果 newTag 不为空且不等于 tag，则更新 tag
 	if newTag != nil && *newTag != tag {
 		updateData.Tag = newTag
-		updatedTag = *newTag
 	}
 	if modelMapping != nil {
 		updateData.ModelMapping = modelMapping
@@ -1046,27 +1085,46 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 		updateData.HeaderOverride = headerOverride
 	}
 
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Updates(updateData).Error
-	if err != nil {
-		return err
+	if !shouldReCreateAbilities {
+		if err := DB.Model(&Channel{}).Where("tag = ?", tag).Updates(updateData).Error; err != nil {
+			return err
+		}
+		defer BumpSyncTopic(SyncTopicChannels)
+		return UpdateAbilityByTag(tag, newTag, priority, weight)
 	}
-	defer BumpSyncTopic(SyncTopicChannels)
-	if shouldReCreateAbilities {
-		channels, err := GetChannelsByTag(updatedTag, false, false)
-		if err == nil {
-			for _, channel := range channels {
-				err = channel.UpdateAbilities(nil)
-				if err != nil {
-					common.SysLog(common.LogText("failed to update abilities: channel_id=%d, tag=%s, error=%v", channel.Id, channel.GetTag(), err))
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		// Write only the channels checked here, even if tag membership changes.
+		var channels []Channel
+		if err := lockForUpdate(tx).Select("id", "models", "settings").Where("tag = ?", tag).Order("id").Find(&channels).Error; err != nil {
+			return err
+		}
+		ids := make([]int, len(channels))
+		for i := range channels {
+			if err := channels[i].ValidateModelAdditions(updateData.Models); err != nil {
+				return err
+			}
+			ids[i] = channels[i].Id
+		}
+		for batch := range slices.Chunk(ids, 100) {
+			if err := tx.Model(&Channel{}).Where("id IN ?", batch).Updates(updateData).Error; err != nil {
+				return err
+			}
+			var updated []Channel
+			if err := tx.Select("id", "models", "group", "status", "priority", "weight", "tag").Where("id IN ?", batch).Find(&updated).Error; err != nil {
+				return err
+			}
+			for i := range updated {
+				if err := updated[i].UpdateAbilities(tx); err != nil {
+					return err
 				}
 			}
 		}
-	} else {
-		err := UpdateAbilityByTag(tag, newTag, priority, weight)
-		if err != nil {
-			return err
-		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
+	BumpSyncTopic(SyncTopicChannels)
 	return nil
 }
 

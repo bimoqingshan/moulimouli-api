@@ -1270,13 +1270,14 @@ test('quick options and detailed settings share changes across tabs and save the
     name: 'Upstream Model Update Check',
   })
   expect(modelCheck).not.toBeChecked()
-  expect(
-    screen.getByRole('switch', { name: 'Auto Sync Upstream Models' })
-  ).toHaveAttribute('aria-disabled', 'true')
   await user.click(modelCheck)
+  expect(modelCheck).toHaveAccessibleDescription(/new models for review/i)
   expect(
-    screen.getByRole('switch', { name: 'Auto Sync Upstream Models' })
-  ).toBeChecked()
+    screen.queryByRole('switch', { name: 'Auto Sync Upstream Models' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('switch', { name: 'Auto-sync prices' })
+  ).toHaveAccessibleDescription(/new models for review.*removes models/i)
 
   await user.click(screen.getByRole('tab', { name: /Routing & Mapping/ }))
   expect(screen.getByRole('switch', { name: 'Auto Ban' })).toBeChecked()
@@ -1304,10 +1305,9 @@ test('quick options and detailed settings share changes across tabs and save the
     pass_through_body_enabled: true,
     responses_websocket_enabled: false,
   })
-  expect(JSON.parse(payload.settings)).toMatchObject({
-    upstream_model_update_check_enabled: true,
-    upstream_model_update_auto_sync_enabled: true,
-  })
+  const settings = JSON.parse(payload.settings)
+  expect(settings.upstream_model_update_check_enabled).toBe(true)
+  expect(settings).not.toHaveProperty('upstream_model_update_auto_sync_enabled')
 })
 
 test.each(['stacked', 'inline'])(

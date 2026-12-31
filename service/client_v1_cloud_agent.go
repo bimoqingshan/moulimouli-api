@@ -28,6 +28,10 @@ const (
 	defaultVideoMaxPollWindow = 180 * time.Second
 )
 
+// ClientV1CloudAgentRunKey marks in-process relay requests whose lifetime
+// belongs to the detached agent, independent of the mobile SSE connection.
+type ClientV1CloudAgentRunKey struct{}
+
 // ClientV1AgentMediaOptions carries explicit media generation preferences from mobile clients.
 type ClientV1AgentMediaOptions struct {
 	ImageModel      string `json:"image_model,omitempty"`

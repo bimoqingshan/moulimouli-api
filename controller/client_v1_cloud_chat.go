@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -115,16 +116,19 @@ type clientV1CloudChatTruncateRequest struct {
 }
 
 type clientV1CloudChatCreateRequest struct {
+	WorkspaceID  string `json:"workspace_id"`
 	Title        string `json:"title"`
 	Model        string `json:"model"`
 	SystemPrompt string `json:"system_prompt"`
 }
 
 type clientV1CloudChatUpdateRequest struct {
-	Title        *string `json:"title"`
-	Model        *string `json:"model"`
-	SystemPrompt *string `json:"system_prompt"`
-	Pinned       *bool   `json:"pinned"`
+	WorkspaceID         *string `json:"workspace_id"`
+	PreviousWorkspaceID *string `json:"previous_workspace_id"`
+	Title               *string `json:"title"`
+	Model               *string `json:"model"`
+	SystemPrompt        *string `json:"system_prompt"`
+	Pinned              *bool   `json:"pinned"`
 }
 
 type clientV1CloudMessageInput struct {
@@ -141,6 +145,10 @@ type clientV1CloudChatAppendRequest struct {
 	Messages []clientV1CloudMessageInput `json:"messages"`
 }
 
+type clientV1CloudChatForkRequest struct {
+	FromMessageID string `json:"from_message_id"`
+}
+
 func isAllowedCloudMessageRole(role string) bool {
 	return role == "user" || role == "assistant" || role == "system"
 }
@@ -151,12 +159,31 @@ func ClientV1CloudChatList(c *gin.Context) {
 	query := strings.TrimSpace(c.Query("q"))
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	offset, _ := strconv.Atoi(c.Query("offset"))
-	rows, err := model.SearchClientCloudConversations(userID, query, limit, offset)
+	rows, err := model.SearchClientCloudConversations(userID, query, c.Query("workspace_id"), limit, offset)
 	if err != nil {
-		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to list conversations")
+		cloudWorkspaceFailure(c, err)
 		return
 	}
-	clientV1OK(c, gin.H{"conversations": rows})
+	data := gin.H{"conversations": rows}
+	if c.Query("include_workspaces") == "1" {
+		spaces, err := model.ListClientCloudWorkspaces(userID)
+		if err != nil {
+			cloudWorkspaceFailure(c, err)
+			return
+		}
+		data["workspaces"] = spaces
+		data["workspace_files"] = true
+		data["workspace_git"] = true
+		data["workspace_schedule_push"] = true
+		if err := cloudScheduleDirectory(userID, data); err != nil {
+			cloudWorkspaceFailure(c, err)
+			return
+		}
+		if service.ClientCloudRunnerEnabled() {
+			data["workspace_run"] = true
+		}
+	}
+	clientV1OK(c, data)
 }
 
 // ClientV1CloudChatCreate handles POST /api/v1/cloud-chats.
@@ -172,13 +199,14 @@ func ClientV1CloudChatCreate(c *gin.Context) {
 		title = string([]rune(title)[:120])
 	}
 	conv := &model.ClientCloudConversation{
+		WorkspaceId:  req.WorkspaceID,
 		UserId:       userID,
 		Title:        title,
 		Model:        strings.TrimSpace(req.Model),
 		SystemPrompt: req.SystemPrompt,
 	}
 	if err := model.CreateClientCloudConversation(conv); err != nil {
-		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to create conversation")
+		cloudWorkspaceFailure(c, err)
 		return
 	}
 	clientV1OK(c, conv)
@@ -236,6 +264,19 @@ func ClientV1CloudChatUpdate(c *gin.Context) {
 	}
 	if req.Pinned != nil {
 		updates["pinned"] = *req.Pinned
+	}
+	if req.WorkspaceID != nil || req.PreviousWorkspaceID != nil {
+		if req.WorkspaceID == nil || req.PreviousWorkspaceID == nil || len(updates) > 0 {
+			invalidWorkspace(c)
+			return
+		}
+		moved, err := model.MoveClientCloudConversation(userID, convID, *req.PreviousWorkspaceID, *req.WorkspaceID)
+		if err != nil {
+			cloudWorkspaceFailure(c, err)
+			return
+		}
+		clientV1OK(c, moved)
+		return
 	}
 	if len(updates) == 0 {
 		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "no fields to update")
@@ -387,4 +428,38 @@ func ClientV1CloudChatTruncate(c *gin.Context) {
 		return
 	}
 	clientV1OK(c, gin.H{"conversation": conv})
+}
+
+// ClientV1CloudChatFork creates a branch containing the messages before the
+// selected user message. The source conversation is left untouched.
+func ClientV1CloudChatFork(c *gin.Context) {
+	userID := c.GetInt(clientV1CtxUserID)
+	convID := strings.TrimSpace(c.Param("id"))
+	if convID == "" {
+		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "invalid conversation id")
+		return
+	}
+	var req clientV1CloudChatForkRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "invalid request body")
+		return
+	}
+	fromID := strings.TrimSpace(req.FromMessageID)
+	if fromID == "" {
+		clientV1Fail(c, http.StatusBadRequest, clientV1ErrBadRequest, "from_message_id is required")
+		return
+	}
+	conv, msgs, err := model.ForkClientCloudConversation(userID, convID, fromID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			clientV1Fail(c, http.StatusNotFound, clientV1ErrNotFound, "conversation or message not found")
+			return
+		}
+		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to fork conversation")
+		return
+	}
+	clientV1OK(c, gin.H{
+		"conversation": conv,
+		"messages":     toCloudMessageViews(resolveClientV1Origin(c), msgs),
+	})
 }

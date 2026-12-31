@@ -81,8 +81,15 @@ func ListClientCloudAssetsForUser(userID int, conversationID string, limit, offs
 func DeleteClientCloudAssetForUser(userID int, assetID string) (*ClientCloudAsset, error) {
 	var asset ClientCloudAsset
 	err := DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("id = ? AND user_id = ?", assetID, userID).First(&asset).Error; err != nil {
+		if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", assetID, userID).First(&asset).Error; err != nil {
 			return err
+		}
+		var count int64
+		if err := tx.Model(&ClientCloudWorkspaceFile{}).Where("user_id = ? AND asset_id = ?", userID, asset.Id).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrCloudAssetReferenced
 		}
 		if err := tx.Where("id = ? AND user_id = ?", assetID, userID).Delete(&ClientCloudAsset{}).Error; err != nil {
 			return err

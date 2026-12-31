@@ -16,11 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { formatPricingAmount } from '@/features/model-pricing/currency'
 import { splitBillingExprAndRequestRules } from '@/features/pricing/lib/billing-expr'
 import { splitPluginBillingExprKey } from '@/features/pricing/lib/plugin-pricing'
 
 import { safeJsonParse } from '../utils/json-parser'
-import { formatPricingNumber } from './pricing-format'
 
 export type ModelPricingSnapshotInput = {
   modelPrice: string
@@ -76,11 +76,9 @@ const toNumberOrNull = (value?: string) => {
   return Number.isFinite(num) ? num : null
 }
 
-const ratioToPrice = (ratio?: string, denominator?: string) => {
+const ratioToPrice = (ratio?: string, denominator = 2) => {
   const ratioNumber = toNumberOrNull(ratio)
-  const denominatorNumber = denominator ? toNumberOrNull(denominator) : 2
-  if (ratioNumber === null || denominatorNumber === null) return ''
-  return formatPricingNumber(ratioNumber * denominatorNumber)
+  return ratioNumber === null ? null : ratioNumber * denominator
 }
 
 export const getModeLabel = (mode?: string) => {
@@ -108,13 +106,15 @@ export const getPriceSummary = (
     return getExpressionSummary(row, t)
   }
   if (row.billingMode === 'per-request') {
-    return row.price ? `$${row.price} / ${t('request')}` : t('Unset price')
+    return row.price
+      ? `${formatPricingAmount(row.price)} / ${t('request')}`
+      : t('Unset price')
   }
 
   const inputPrice = ratioToPrice(row.ratio)
-  if (!inputPrice) return t('Unset price')
+  if (inputPrice === null) return t('Unset price')
 
-  return `${t('Input')} $${inputPrice}`
+  return `${t('Input')} ${formatPricingAmount(inputPrice)}`
 }
 
 export const getPriceDetail = (
@@ -131,17 +131,17 @@ export const getPriceDetail = (
   }
 
   const inputPrice = ratioToPrice(row.ratio)
-  if (!inputPrice) return t('No base input price')
+  if (inputPrice === null) return t('No base input price')
 
   const details = [
-    row.completionRatio &&
-      `${t('Output')} $${ratioToPrice(row.completionRatio, inputPrice)}`,
-    row.cacheRatio &&
-      `${t('Cache')} $${ratioToPrice(row.cacheRatio, inputPrice)}`,
-    row.createCacheRatio &&
-      `${t('Cache write')} $${ratioToPrice(row.createCacheRatio, inputPrice)}`,
+    [t('Output'), row.completionRatio],
+    [t('Cache'), row.cacheRatio],
+    [t('Cache write'), row.createCacheRatio],
   ]
-    .filter(Boolean)
+    .flatMap(([label, ratio]) => {
+      const price = ratioToPrice(ratio, inputPrice)
+      return price === null ? [] : [`${label} ${formatPricingAmount(price)}`]
+    })
     .slice(0, 2)
 
   return details.length > 0 ? details.join(' · ') : t('Base input price only')

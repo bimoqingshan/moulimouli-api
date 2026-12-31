@@ -6,7 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -217,7 +220,7 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 
 	t.Run("yuxibox-video v2 usage profiles cover all 47 models", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "yuxibox-video")
-		assert.Equal(t, "2.0.2", plugin.Meta.Version)
+		assert.Equal(t, "2.1.0", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 47)
 		assert.Contains(t, plugin.Meta.Models, "MiniMax-H3")
 		h3, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
@@ -330,6 +333,106 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 			assert.NotEmpty(t, usage, "model %s returned empty usage", m)
 		}
 	})
+}
+
+func TestYuxiBoxFlashReferenceBilling(t *testing.T) {
+	const model = "seedance-2.6-flash"
+	const url = "https://cdn.example/r.mp4"
+	const expression = `tier("base", u("reference_seconds") * 0.13 + u("count") * 3.8)`
+	plugin := loadSupplierPlugin(t, "yuxibox-video")
+	schema, _ := plugin.Meta.UsageForModel(model)
+	require.NoError(t, billing_setting.SmokeTestTaskExpr(expression, schema))
+	require.NoError(t, billing_setting.SmokeTestTaskExpr(`u("reference_video") == "yes" ? tier("ref", u("seconds") * 2) : tier("base", u("seconds") * 1)`, schema))
+
+	clips := []any{map[string]any{"url": url, "duration": 2.5}, map[string]any{"url": url + "?alt", "duration": "1.5"}}
+	request, err := decodeVideoRequest(t, plugin, model, map[string]any{
+		"prompt": "clip", "videos": clips, "reference_seconds": 4, "seconds": 8, "video_count": 9, "n": 2,
+	})
+	require.NoError(t, err)
+	ctx := map[string]any{"model": "alias", "upstreamModel": model, "requestBody": request["requestBody"]}
+	descriptor, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
+	require.NoError(t, err)
+	body := descriptor.(map[string]any)["body"].(map[string]any)
+	assert.Equal(t, []any{url, url + "?alt"}, body["videos"])
+	assert.NotContains(t, body, "n")
+	assert.NotContains(t, body, "video_count")
+	facts, err := plugin.CallUsage(t.Context(), "extractUsage", ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), facts["count"])
+	assert.Equal(t, int64(4), facts["reference_seconds"])
+	assert.Equal(t, "declared", facts["reference_duration_source"])
+	assert.Equal(t, "yes", facts["reference_video"])
+	assert.Equal(t, int64(8), facts["seconds"])
+	reserved, _, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: facts})
+	require.NoError(t, err)
+	assert.InDelta(t, 4.32, reserved, 1e-9)
+	snap := &billingexpr.BillingSnapshot{
+		ExprString: expression, ExprHash: billingexpr.ExprHashString(expression), UsageFacts: facts,
+		TaskUsageBilling: true, GroupRatio: 1, QuotaPerUnit: 500000,
+	}
+	for _, tc := range []struct {
+		reported any
+		quota    int
+		source   string
+	}{
+		{nil, 2160000, "declared"}, {0, 2160000, "declared"}, {-1, 2160000, "declared"},
+		{true, 2160000, "declared"}, {3601, 2160000, "declared"},
+		{"2.5", 2062500, "reported"}, {5.5, 2257500, "reported"},
+	} {
+		reply := map[string]any{"status": "completed", "seconds": 10}
+		if tc.reported != nil {
+			reply["reference_seconds"] = tc.reported
+		}
+		actual, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", map[string]any{"model": "alias", "upstreamModel": model}, map[string]any{}, reply)
+		require.NoError(t, err)
+		settlement, final, err := service.EvaluateTaskCompletionUsage(snap, actual)
+		require.NoError(t, err)
+		assert.Equal(t, tc.quota, settlement.ActualQuotaAfterGroup, "reported %v", tc.reported)
+		assert.Equal(t, tc.source, final["reference_duration_source"])
+		assert.Equal(t, int64(10), final["seconds"])
+	}
+
+	receipt, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{
+		"body": map[string]any{"id": "vid", "reference_seconds": 6},
+	})
+	require.NoError(t, err)
+	task := map[string]any{"model": "alias", "upstreamModel": model, "state": receipt.(map[string]any)["state"]}
+	measured, err := plugin.CallUsage(t.Context(), "extractUsageOnComplete", task, map[string]any{}, map[string]any{"seconds": 12})
+	require.NoError(t, err)
+	assert.Equal(t, int64(6), measured["reference_seconds"])
+	measured, err = plugin.CallUsage(t.Context(), "extractUsageOnComplete", task, map[string]any{}, map[string]any{"reference_seconds": 5})
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), measured["reference_seconds"])
+
+	legacy, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{"model": model, "requestBody": request["requestBody"], "usagePurpose": "billing_ratios"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"reference_video": "yes", "seconds": int64(8), "resolution": "720p"}, legacy)
+	for _, tc := range []struct {
+		req  map[string]any
+		want any
+	}{
+		{map[string]any{"reference_seconds": 7}, int64(0)},
+		{map[string]any{"videos": []any{url}, "metadata": map[string]any{"reference_seconds": "3.5"}}, 3.5},
+		{map[string]any{"videos": []any{url}, "reference_seconds": 3600}, int64(3600)},
+	} {
+		usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{"model": model, "upstreamModel": "endpoint-id", "requestBody": tc.req})
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, usage["reference_seconds"])
+		assert.Equal(t, int64(1), usage["count"])
+	}
+	for _, invalid := range []map[string]any{
+		{"videos": []any{url}}, {"videos": []any{url}, "reference_seconds": 0},
+		{"videos": []any{url}, "metadata": map[string]any{"reference_seconds": true}},
+		{"videos": clips, "reference_seconds": 1}, {"videos": clips, "reference_seconds": 4, "metadata": map[string]any{"reference_seconds": 0}},
+		{"videos": []any{clips[0], url}, "reference_seconds": 4},
+		{"videos": []any{clips[0], map[string]any{"url": url, "duration": 3599}}},
+	} {
+		invalid["prompt"] = "clip"
+		_, err = decodeVideoRequest(t, plugin, model, invalid)
+		require.ErrorContains(t, err, "reference_seconds")
+		_, err = plugin.CallUsage(t.Context(), "extractUsage", map[string]any{"model": "alias", "upstreamModel": model, "requestBody": invalid})
+		require.Error(t, err)
+	}
 }
 
 func loadBuiltInPlugin(t *testing.T, key string) *jsplugin.LoadedPlugin {

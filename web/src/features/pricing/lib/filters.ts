@@ -35,7 +35,11 @@ import {
   hasTaskUsageSchema,
   isUnconfiguredTaskUsageModel,
 } from './dynamic-price'
-import { modelFamily } from './model-category'
+import {
+  getModelCategory,
+  modelFamily,
+  type ModelCategory,
+} from './model-category'
 import { isTokenBasedModel } from './model-helpers'
 import { withBasePricing } from './plugin-pricing'
 import { calculateTokenPrice } from './price'
@@ -66,6 +70,14 @@ export function filterBySearch(
       m.tags?.toLowerCase().includes(lowerQuery) ||
       m.vendor_name?.toLowerCase().includes(lowerQuery)
   )
+}
+
+export function filterByCategory(
+  models: PricingModel[],
+  category?: ModelCategory
+): PricingModel[] {
+  if (!category) return models
+  return models.filter((model) => getModelCategory(model) === category)
 }
 
 /**

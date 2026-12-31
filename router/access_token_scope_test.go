@@ -148,6 +148,67 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 	}
 }
 
+func TestModelListingsRequireRootSession(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserSession{}, &model.UserAccessToken{}, &model.AuditLog{}, &model.Channel{}, &model.Option{}))
+	engine := gin.New()
+	SetApiRouter(engine)
+	for _, tc := range []struct {
+		name string
+		role int
+		want int
+	}{
+		{"guest", 0, http.StatusUnauthorized},
+		{"admin", common.RoleAdminUser, http.StatusForbidden},
+		{"access-token", common.RoleRootUser, http.StatusForbidden},
+		{"root", common.RoleRootUser, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var credential string
+			if tc.role != 0 {
+				user := model.User{Username: tc.name, AffCode: tc.name, Role: tc.role, Group: "default", Status: common.UserStatusEnabled, AuthVersion: 1}
+				require.NoError(t, model.DB.Create(&user).Error)
+				if tc.name == "access-token" {
+					suffix, err := common.GenerateRandomCharsKey(43)
+					require.NoError(t, err)
+					credential = model.AccessTokenPrefix + suffix
+					token := model.UserAccessToken{Name: tc.name, TokenHash: model.AccessTokenFingerprint(credential), TokenHint: model.AccessTokenHint(credential)}
+					require.NoError(t, token.SetScopes([]string{"option:read", "option:write"}))
+					require.NoError(t, model.CreateUserAccessToken(user.Id, &token, service.AccessTokenMaxPerUser))
+				} else {
+					session, err := service.CreateLoginSession(user.Id, "password", "127.0.0.1", "listing-review-test")
+					require.NoError(t, err)
+					credential = session.AccessToken
+				}
+			}
+			for _, route := range []struct{ method, path string }{
+				{http.MethodGet, ""}, {http.MethodPatch, ""}, {http.MethodPost, "/preview"},
+				{http.MethodPatch, "/batch"}, {http.MethodPost, "/batch/preview"},
+			} {
+				req := httptest.NewRequest(route.method, "/api/option/model_listings"+route.path, strings.NewReader("{}"))
+				if credential != "" {
+					req.Header.Set("Authorization", "Bearer "+credential)
+				}
+				recorder := httptest.NewRecorder()
+				engine.ServeHTTP(recorder, req)
+				assert.Equal(t, tc.want, recorder.Code)
+				if tc.name == "access-token" {
+					assert.Contains(t, recorder.Body.String(), "AUTH_SESSION_REQUIRED")
+				}
+				if tc.name == "root" {
+					if route.method == http.MethodGet {
+						assert.Contains(t, recorder.Body.String(), `"success":true`)
+					} else if strings.HasPrefix(route.path, "/batch") {
+						assert.Contains(t, recorder.Body.String(), "Select at least one listed model.")
+					} else {
+						assert.Contains(t, recorder.Body.String(), "Invalid listing action")
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestDashboardPerfMetricsRequiresAdminReadAccess(t *testing.T) {
 	setupRelayRouterTestDB(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.PerfMetric{}))

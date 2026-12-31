@@ -74,6 +74,7 @@ import {
 } from './upstream-price-adjustment'
 import {
   describeSyncPrice,
+  describeSyncPriceChange,
   getSyncExpressionPricing,
   getUpstreamDisplayName,
   type PricingSourceSelection,
@@ -341,8 +342,7 @@ export function UpstreamRatioSync() {
       conflicts.push({
         model,
         channel: getUpstreamDisplayName(entry.source, t),
-        current: describeSyncPrice(row.current, t),
-        newVal: describeSyncPrice(selected, t),
+        ...describeSyncPriceChange(row.current, selected, t),
         adjustment,
         siteVal:
           isValidPricingCurrency(currency) &&

@@ -27,8 +27,13 @@ export function getGatewayAddress(status: SystemStatus | null): string {
     status?.data?.serverAddress,
   ]
   for (const value of candidates) {
-    if (typeof value !== 'string' || !URL.canParse(value)) continue
-    const url = new URL(value)
+    if (typeof value !== 'string') continue
+    let url: URL
+    try {
+      url = new URL(value)
+    } catch {
+      continue
+    }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') continue
     if (url.username || url.password) continue
 

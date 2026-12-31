@@ -34,6 +34,7 @@ import {
   ServerCog,
   Settings,
   ShieldCheck,
+  Store,
   Ticket,
   User,
   Users,
@@ -149,6 +150,13 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Models'),
             url: '/models/metadata',
             icon: Box,
+          },
+          {
+            title: t('Model listings'),
+            url: '/model-listings',
+            configUrls: ['/models'],
+            icon: Store,
+            requiredRole: ROLE.SUPER_ADMIN,
           },
           {
             title: t('Users'),

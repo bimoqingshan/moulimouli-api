@@ -14,6 +14,7 @@ import (
 // All handlers live in isolated client_v1_* files to keep upstream sync clean.
 func SetClientV1Router(router *gin.Engine) {
 	controller.ClientV1CloudAgentEngine = router
+	service.StartClientCloudScheduler()
 	model.SetClientV1SubscriptionChangedHook(func(userID int) {
 		service.DefaultClientV1SseHub.EmitToUser(userID, "subscription:changed", map[string]any{})
 	})
@@ -107,6 +108,34 @@ func SetClientV1Router(router *gin.Engine) {
 			authed.GET("/providers/models.json", controller.ClientV1ProvidersModels)
 
 			// Cloud direct chat sync
+			authed.POST("/cloud-workspaces", controller.ClientV1SaveCloudWorkspace)
+			authed.PATCH("/cloud-workspaces/:id", controller.ClientV1SaveCloudWorkspace)
+			authed.DELETE("/cloud-workspaces/:id", controller.ClientV1DeleteCloudWorkspace)
+			files := authed.Group("/cloud-workspaces/:id/files")
+			files.GET("", controller.ClientV1CloudWorkspaceFileList)
+			files.POST("", controller.ClientV1SaveCloudWorkspaceFile)
+			files.GET("/:fid", controller.ClientV1CloudWorkspaceFileDetail)
+			files.PATCH("/:fid", controller.ClientV1SaveCloudWorkspaceFile)
+			files.DELETE("/:fid", controller.ClientV1DeleteCloudWorkspaceFile)
+			files.POST("/:fid/run", middleware.UserCriticalRateLimit("workspace-run"), controller.ClientV1CloudWorkspaceRun)
+			authed.GET("/cloud-schedule-reminders", controller.ClientV1CloudScheduleReminders)
+			const schedulePush = "/cloud-schedule-push/:route/:platform"
+			authed.GET(schedulePush, controller.ClientV1CloudSchedulePush)
+			authed.PUT(schedulePush, middleware.UserCriticalRateLimit("schedule-push"), controller.ClientV1CloudSchedulePush)
+			authed.DELETE(schedulePush, controller.ClientV1CloudSchedulePush)
+			schedules := authed.Group("/cloud-workspaces/:id/schedules")
+			schedules.GET("", controller.ClientV1CloudScheduleList)
+			schedules.POST("", middleware.UserCriticalRateLimit("workspace-schedule"), controller.ClientV1CloudScheduleCreate)
+			schedules.PATCH("/:sid", controller.ClientV1CloudScheduleUpdate)
+			schedules.DELETE("/:sid", controller.ClientV1CloudScheduleDelete)
+			schedules.GET("/:sid/runs", controller.ClientV1CloudScheduleHistory)
+			schedules.POST("/:sid/runs/:rid/read", controller.ClientV1CloudScheduleRead)
+			git := authed.Group("/cloud-workspaces/:id/git")
+			git.GET("", controller.ClientV1CloudGitStatus)
+			git.GET("/change", controller.ClientV1CloudGitChange)
+			git.POST("/commits", controller.ClientV1CloudGitCommit)
+			git.GET("/commits/:oid", controller.ClientV1CloudGitRevision)
+			git.GET("/bundle", controller.ClientV1CloudGitBundle)
 			authed.GET("/cloud-chats", controller.ClientV1CloudChatList)
 			authed.POST("/cloud-chats", controller.ClientV1CloudChatCreate)
 			authed.GET("/cloud-chats/:id", controller.ClientV1CloudChatGet)
@@ -114,6 +143,7 @@ func SetClientV1Router(router *gin.Engine) {
 			authed.DELETE("/cloud-chats/:id", controller.ClientV1CloudChatDelete)
 			authed.POST("/cloud-chats/:id/messages", controller.ClientV1CloudChatAppendMessages)
 			authed.POST("/cloud-chats/:id/truncate", controller.ClientV1CloudChatTruncate)
+			authed.POST("/cloud-chats/:id/fork", controller.ClientV1CloudChatFork)
 
 			// Cloud asset storage & L1 Cloud Agent runs
 			authed.GET("/cloud-assets", controller.ClientV1CloudAssetList)
@@ -121,6 +151,7 @@ func SetClientV1Router(router *gin.Engine) {
 			authed.DELETE("/cloud-assets/:id", controller.ClientV1CloudAssetDelete)
 			authed.POST("/cloud-assets/:id/ticket", controller.ClientV1CloudAssetTicket)
 			authed.POST("/cloud-agent/runs", controller.ClientV1CloudAgentRun)
+			authed.POST("/cloud-agent/runs/:assistant_message_id/cancel", controller.ClientV1CloudAgentCancel)
 			authed.GET("/cloud-agent/media-tasks/:task_id", controller.ClientV1CloudAgentPollMediaTask)
 
 			// Same-account online desktop discovery & pairing signaling

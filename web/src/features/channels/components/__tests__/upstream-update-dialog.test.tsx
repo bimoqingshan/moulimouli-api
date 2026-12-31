@@ -17,6 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from '@tanstack/react-router'
+import {
   act,
   render,
   renderHook,
@@ -25,10 +31,13 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { describe, expect, test, vi } from 'vitest'
 
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { useChannelUpstreamUpdates } from '../../hooks/use-channel-upstream-updates'
 import { UpstreamUpdateDialog } from '../dialogs/upstream-update-dialog'
@@ -43,9 +52,9 @@ const applyResponse = {
   data: {
     success: true,
     data: {
-      added_models: ['gpt-new'],
+      added_models: [],
       removed_models: ['gpt-old'],
-      remaining_models: ['gpt-extra'],
+      remaining_models: ['gpt-new', 'gpt-extra'],
       remaining_remove_models: [],
     },
   },
@@ -80,6 +89,20 @@ function UpstreamUpdateHarness(props: { refresh?: () => Promise<void> }) {
 }
 
 describe('upstream update preview', () => {
+  test('batch updates direct admins to review models withheld from listing', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue({
+      data: { success: true, data: { review_channel_ids: [42] } },
+    })
+    const info = vi.spyOn(toast, 'info')
+    const { result } = renderHook(() =>
+      useChannelUpstreamUpdates(() => Promise.resolve())
+    )
+    await act(() => result.current.applyAllUpdates())
+    expect(info).toHaveBeenCalledWith(
+      'Review new models on the Model listings page.'
+    )
+  })
+
   test('detecting changes opens a preview without applying them', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue(detectionResponse)
     const { result } = renderHook(() =>
@@ -98,7 +121,7 @@ describe('upstream update preview', () => {
     )
   })
 
-  test('loading leads to selectable models and cancelling makes no apply request', async () => {
+  test('detected additions stay read-only and cancelling makes no apply request', async () => {
     let resolve!: (value: typeof detectionResponse) => void
     const promise = new Promise<typeof detectionResponse>((done) => {
       resolve = done
@@ -116,12 +139,49 @@ describe('upstream update preview', () => {
       screen.queryByRole('button', { name: 'Review selected changes' })
     ).not.toBeInTheDocument()
     await act(async () => resolve(detectionResponse))
-    expect(screen.getByRole('checkbox', { name: 'gpt-new' })).toBeChecked()
+    expect(screen.getByText('gpt-new')).toBeVisible()
+    expect(screen.queryByRole('checkbox', { name: 'gpt-new' })).toBeNull()
+    expect(
+      screen.getByText('Review new models on the Model listings page.')
+    ).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Model listings' })).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Review selected changes' })
+    ).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     )
     expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  test('a super administrator can open Model listings from the preview', async () => {
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    const original = useAuthStore.getState().auth
+    useAuthStore.setState({
+      auth: {
+        ...original,
+        user: { id: 1, username: 'root', role: ROLE.SUPER_ADMIN },
+      },
+    })
+    try {
+      vi.spyOn(api, 'post').mockResolvedValue(detectionResponse)
+      const user = userEvent.setup()
+      render(
+        <RouterContextProvider router={router}>
+          <UpstreamUpdateHarness />
+        </RouterContextProvider>
+      )
+      await user.click(screen.getByRole('button', { name: 'Detect' }))
+      expect(
+        await screen.findByRole('link', { name: 'Model listings' })
+      ).toHaveAttribute('href', '/model-listings')
+    } finally {
+      useAuthStore.setState({ auth: original })
+    }
   })
 
   test('removals require explicit selection and a reopened preview resets selections', async () => {
@@ -142,7 +202,7 @@ describe('upstream update preview', () => {
     ).not.toBeChecked()
   })
 
-  test('review lists the selected changes and applies only after confirmation without ignoring unchecked models', async () => {
+  test('confirmation only removes selected models and keeps additions pending', async () => {
     const post = vi
       .spyOn(api, 'post')
       .mockResolvedValueOnce(detectionResponse)
@@ -150,8 +210,9 @@ describe('upstream update preview', () => {
     const user = userEvent.setup()
     render(<UpstreamUpdateHarness />)
     await user.click(screen.getByRole('button', { name: 'Detect' }))
-    await user.click(await screen.findByRole('checkbox', { name: 'gpt-extra' }))
-    await user.click(screen.getByRole('tab', { name: 'Remove Models (1)' }))
+    await user.click(
+      await screen.findByRole('tab', { name: 'Remove Models (1)' })
+    )
     const removal = screen.getByRole('checkbox', { name: 'gpt-old' })
     expect(removal).not.toBeChecked()
     await user.click(removal)
@@ -159,7 +220,7 @@ describe('upstream update preview', () => {
       screen.getByRole('button', { name: 'Review selected changes' })
     )
     const confirmation = screen.getByRole('alertdialog')
-    expect(within(confirmation).getByText('gpt-new')).toBeVisible()
+    expect(within(confirmation).queryByText('gpt-new')).toBeNull()
     expect(within(confirmation).getByText('gpt-old')).toBeVisible()
     expect(
       within(confirmation).queryByText('gpt-extra')
@@ -174,9 +235,7 @@ describe('upstream update preview', () => {
       '/api/channel/upstream_updates/apply',
       {
         id: 42,
-        add_models: ['gpt-new'],
         remove_models: ['gpt-old'],
-        ignore_models: [],
       },
       expect.anything()
     )
@@ -186,7 +245,7 @@ describe('upstream update preview', () => {
     expect(within(results).getByText('#42 batch')).toBeVisible()
     expect(
       within(
-        within(results).getByRole('region', { name: 'Added models' })
+        within(results).getByRole('region', { name: 'Still pending addition' })
       ).getByText('gpt-new')
     ).toBeVisible()
     expect(
@@ -214,7 +273,10 @@ describe('upstream update preview', () => {
     const user = userEvent.setup()
     render(<UpstreamUpdateHarness />)
     await user.click(screen.getByRole('button', { name: 'Detect' }))
-    await user.click(await screen.findByRole('checkbox', { name: 'gpt-extra' }))
+    await user.click(
+      await screen.findByRole('tab', { name: 'Remove Models (1)' })
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'gpt-old' }))
     await user.click(
       screen.getByRole('button', { name: 'Review selected changes' })
     )
@@ -223,10 +285,7 @@ describe('upstream update preview', () => {
         name: 'Cancel',
       })
     )
-    expect(screen.getByRole('checkbox', { name: 'gpt-new' })).toBeChecked()
-    expect(
-      screen.getByRole('checkbox', { name: 'gpt-extra' })
-    ).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'gpt-old' })).toBeChecked()
     expect(post).toHaveBeenCalledTimes(1)
   })
 
@@ -304,6 +363,10 @@ describe('upstream update preview', () => {
     render(<UpstreamUpdateHarness refresh={refresh} />)
     await user.click(screen.getByRole('button', { name: 'Detect' }))
     await user.click(
+      await screen.findByRole('tab', { name: 'Remove Models (1)' })
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'gpt-old' }))
+    await user.click(
       await screen.findByRole('button', { name: 'Review selected changes' })
     )
     await user.click(
@@ -322,9 +385,11 @@ describe('upstream update preview', () => {
     const results = await screen.findByRole('dialog', {
       name: 'Update results',
     })
-    const added = within(results).getByRole('region', { name: 'Added models' })
-    expect(within(added).getByText('gpt-new')).toBeVisible()
-    expect(within(added).queryByText('gpt-extra')).not.toBeInTheDocument()
+    const removed = within(results).getByRole('region', {
+      name: 'Removed models',
+    })
+    expect(within(removed).getByText('gpt-old')).toBeVisible()
+    expect(within(removed).queryByText('gpt-extra')).not.toBeInTheDocument()
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(post).toHaveBeenCalledTimes(2)
   })
@@ -339,6 +404,10 @@ describe('upstream update preview', () => {
     render(<UpstreamUpdateHarness />)
     await user.click(screen.getByRole('button', { name: 'Detect' }))
     await user.click(
+      await screen.findByRole('tab', { name: 'Remove Models (1)' })
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'gpt-old' }))
+    await user.click(
       await screen.findByRole('button', { name: 'Review selected changes' })
     )
     await user.click(
@@ -352,9 +421,12 @@ describe('upstream update preview', () => {
       screen.queryByRole('dialog', { name: 'Update results' })
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Refresh preview' }))
-    expect(
-      await screen.findByRole('checkbox', { name: 'gpt-new' })
-    ).toBeChecked()
+    await user.click(
+      await screen.findByRole('tab', { name: 'Remove Models (1)' })
+    )
+    const removal = screen.getByRole('checkbox', { name: 'gpt-old' })
+    expect(removal).not.toBeChecked()
+    await user.click(removal)
     expect(
       screen.getByRole('button', { name: 'Review selected changes' })
     ).toBeEnabled()

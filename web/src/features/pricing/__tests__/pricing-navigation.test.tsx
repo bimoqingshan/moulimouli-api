@@ -77,21 +77,43 @@ function renderPricing(
   })
   client.setQueryData(['pricing'], {
     success: true,
-    data: [chatId, videoId].map((model_name, id) => ({
+    data: [
+      {
+        model_name: chatId,
+        vendor_id: 1,
+        tags: 'dialogue,shared',
+        supported_endpoint_types: ['openai', 'anthropic'],
+      },
+      {
+        model_name: videoId,
+        vendor_id: 2,
+        tags: 'motion,Shared',
+        supported_endpoint_types: ['openai-video'],
+      },
+      {
+        model_name: 'alternate-route',
+        route_root: videoId,
+        vendor_id: 2,
+        tags: 'motion,fast',
+        supported_endpoint_types: ['openai-video'],
+      },
+    ].map((model, id) => ({
       id,
-      model_name,
+      ...model,
       quota_type: 0,
       model_ratio: 1,
       completion_ratio: 1,
       enable_groups: ['default'],
-      supported_endpoint_types: id ? ['openai-video'] : ['openai', 'anthropic'],
     })),
     supported_endpoint: {
       openai: { path: chatPath },
       anthropic: { path: '/v1/messages' },
       'openai-video': { path: '/v1/videos' },
     },
-    vendors: [],
+    vendors: [
+      { id: 1, name: 'Text Labs' },
+      { id: 2, name: 'Video Labs' },
+    ],
     group_ratio: { default: 1 },
   })
   const root = createRootRoute()
@@ -219,6 +241,75 @@ it('keeps the selected category through back and forward and links media to task
     expect(router.state.location.search).not.toHaveProperty('model')
   )
   expect(router.history.canGoBack()).toBe(false)
+})
+
+it('scopes vendor and tag options and counts to the selected modality and restores all', async () => {
+  const user = userEvent.setup()
+  renderPricing('/pricing')
+  const tabs = within(await screen.findByRole('group', { name: 'Modalities' }))
+  await user.click(tabs.getByRole('button', { name: /Video/ }))
+
+  const vendors = within(screen.getByRole('group', { name: 'All Vendors' }))
+  const tags = within(screen.getByRole('group', { name: 'Model Tags' }))
+  expect(
+    vendors.getByRole('button', { name: /^All Vendors\s*1$/ })
+  ).toBeVisible()
+  expect(
+    vendors.getByRole('button', { name: /^Video Labs\s*1$/ })
+  ).toBeVisible()
+  expect(vendors.queryByText('Text Labs')).toBeNull()
+  expect(tags.getByRole('button', { name: /^All Tags\s*1$/ })).toBeVisible()
+  expect(tags.getByRole('button', { name: /^shared\s*1$/ })).toBeVisible()
+  expect(tags.getByRole('button', { name: /^motion\s*1$/ })).toBeVisible()
+  expect(tags.queryByText('dialogue')).toBeNull()
+
+  await user.click(tabs.getByRole('button', { name: /All/ }))
+  expect(
+    vendors.getByRole('button', { name: /^All Vendors\s*2$/ })
+  ).toBeVisible()
+  expect(vendors.getByRole('button', { name: /^Text Labs\s*1$/ })).toBeVisible()
+  expect(tags.getByRole('button', { name: /^shared\s*2$/ })).toBeVisible()
+  expect(tags.getByRole('button', { name: /^dialogue\s*1$/ })).toBeVisible()
+})
+
+it('keeps other modalities reachable and drops only unsupported selections when switching', async () => {
+  const user = userEvent.setup()
+  renderPricing('/pricing')
+  const tabs = within(await screen.findByRole('group', { name: 'Modalities' }))
+  await user.click(tabs.getByRole('button', { name: /Text/ }))
+  await user.click(screen.getByRole('button', { name: /^Text Labs\s*1$/ }))
+  await user.click(screen.getByRole('button', { name: /^shared/ }))
+  await user.click(tabs.getByRole('button', { name: /Video/ }))
+  expect(screen.getByRole('article', { name: videoId })).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: /^All Vendors\s*1$/, pressed: true })
+  ).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: /^shared\s*1$/, pressed: true })
+  ).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: /^motion\s*1$/ }))
+  await user.click(tabs.getByRole('button', { name: /Text/ }))
+  expect(screen.getByRole('article', { name: chatId })).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: /^All Tags\s*1$/, pressed: true })
+  ).toBeVisible()
+})
+
+it('shows only matching vendors and counts each family once across routes in mobile filters', async () => {
+  const user = userEvent.setup()
+  renderPricing('/pricing')
+  const tabs = within(await screen.findByRole('group', { name: 'Modalities' }))
+  await user.click(tabs.getByRole('button', { name: /Video/ }))
+  await user.click(screen.getByRole('button', { name: /^Filter/ }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Filter' }))
+  expect(dialog.queryByText('Text Labs')).toBeNull()
+  expect(dialog.queryByText('dialogue')).toBeNull()
+  expect(dialog.getByRole('button', { name: /^Video Labs\s*1$/ })).toBeVisible()
+  expect(dialog.getByRole('button', { name: /^motion\s*1$/ })).toBeVisible()
+  await user.click(dialog.getByRole('button', { name: /^fast\s*1$/ }))
+  await user.click(dialog.getByRole('button', { name: /Show results · 1/ }))
+  expect(screen.getByRole('article', { name: videoId })).toBeVisible()
 })
 
 it('offers a return to browsing for a retired model without opening another model', async () => {

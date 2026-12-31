@@ -98,16 +98,12 @@ export function sameSyncPrice(
   return true
 }
 
-function formatSyncPriceAmount(
-  value: number,
-  currency: PricingCurrency
-): string {
-  const formatted = formatPricingAmount(value, currency)
-  const amount = value * currency.exchangeRate
-  if (amount > 0 && formatted === `${currency.symbol}0`) {
-    return `${currency.symbol}${amount}`
-  }
-  return formatted
+type PriceFormatter = (value: number, currency: PricingCurrency) => string
+
+// A price comparison must distinguish changes smaller than the display precision.
+export function formatComparisonPrice(value: number): string {
+  const formatted = formatPricingNumber(value)
+  return `$${formatted === '0' && value !== 0 ? value : formatted}`
 }
 
 // Prices are USD before group or recharge adjustments. Audio output uses
@@ -115,23 +111,23 @@ function formatSyncPriceAmount(
 export function getSyncPriceLines(
   values: PricingSyncValues,
   t: (key: string) => string,
-  currency = USD_PRICING_CURRENCY
+  currency = USD_PRICING_CURRENCY,
+  formatAmount: PriceFormatter = formatPricingAmount
 ): Array<{ label: string; value: string }> {
   if (getSyncPriceKind(values) === 'request') {
     return [
       {
         label: t('Per-request'),
-        value: formatSyncPriceAmount(Number(values.model_price), currency),
+        value: formatAmount(Number(values.model_price), currency),
       },
     ]
   }
   if (getSyncPriceKind(values) !== 'token') return []
   const input = Number(values.model_ratio) * 2
-  const formattedInput = formatPricingNumber(input)
   const lines = [
     {
       label: t('Input'),
-      value: formattedInput ? formatSyncPriceAmount(input, currency) : '—',
+      value: Number.isFinite(input) ? formatAmount(input, currency) : '—',
     },
   ]
   const multipliers = [
@@ -153,10 +149,9 @@ export function getSyncPriceLines(
       }
       price *= values.audio_ratio
     }
-    const formatted = formatPricingNumber(price)
     lines.push({
       label,
-      value: formatted ? formatSyncPriceAmount(price, currency) : '—',
+      value: Number.isFinite(price) ? formatAmount(price, currency) : '—',
     })
   }
   return lines
@@ -165,7 +160,8 @@ export function getSyncPriceLines(
 export function getSyncExpressionPricing(
   expression: string,
   t: (key: string) => string,
-  currency = USD_PRICING_CURRENCY
+  currency = USD_PRICING_CURRENCY,
+  formatAmount: PriceFormatter = formatPricingAmount
 ) {
   if (compileBillingExpression(expression).status !== 'ready') return null
   const { billingExpr, requestRuleExpr } =
@@ -203,7 +199,7 @@ export function getSyncExpressionPricing(
         return [
           {
             label: t(variable.shortLabel),
-            value: formatSyncPriceAmount(price, currency),
+            value: formatAmount(price, currency),
           },
         ]
       }),
@@ -214,14 +210,16 @@ export function getSyncExpressionPricing(
 export function describeSyncPrice(
   values: PricingSyncValues,
   t: (key: string) => string,
-  currency = USD_PRICING_CURRENCY
+  currency = USD_PRICING_CURRENCY,
+  formatAmount: PriceFormatter = formatPricingAmount
 ): string {
   const kind = getSyncPriceKind(values)
   if (kind === 'expression') {
     const parsed = getSyncExpressionPricing(
       String(values.billing_expr),
       t,
-      currency
+      currency,
+      formatAmount
     )
     if (parsed) {
       return [
@@ -247,10 +245,36 @@ export function describeSyncPrice(
       : `${currency.label} / ${t('1M token')}`
   return [
     unit,
-    ...getSyncPriceLines(values, t, currency).map(
+    ...getSyncPriceLines(values, t, currency, formatAmount).map(
       (line) => `${line.label}: ${line.value}`
     ),
   ].join('\n')
+}
+
+export function describeSyncPriceChange(
+  before: PricingSyncValues,
+  after: PricingSyncValues | undefined,
+  t: (key: string) => string
+) {
+  const current = describeSyncPrice(before, t)
+  const newVal = after ? describeSyncPrice(after, t) : ''
+  if (!after || current !== newVal || sameSyncPrice(before, after)) {
+    return { current, newVal }
+  }
+  return {
+    current: describeSyncPrice(
+      before,
+      t,
+      USD_PRICING_CURRENCY,
+      formatComparisonPrice
+    ),
+    newVal: describeSyncPrice(
+      after,
+      t,
+      USD_PRICING_CURRENCY,
+      formatComparisonPrice
+    ),
+  }
 }
 
 export type SyncPriceSelectionContext = {

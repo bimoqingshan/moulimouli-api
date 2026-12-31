@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { formatPricingNumber } from '@/features/system-settings/models/pricing-format'
 import type { CurrencyConfig } from '@/stores/system-config-store'
 
 export type PricingCurrency = {
@@ -58,6 +57,23 @@ export function isValidPricingCurrency(
   )
 }
 
+// Pricing inputs and summaries share an ungrouped decimal format. Never use
+// these rounded strings to construct billing expressions or compare prices.
+const unitPrice = new Intl.NumberFormat('en-US', {
+  useGrouping: false,
+  maximumFractionDigits: 6,
+})
+const microPrice = new Intl.NumberFormat('en-US', {
+  useGrouping: false,
+  maximumSignificantDigits: 4,
+})
+
+export function formatPriceForDisplay(amount: number): string {
+  return Math.abs(amount) < 0.001
+    ? microPrice.format(amount)
+    : unitPrice.format(amount)
+}
+
 export function formatPricingAmount(
   value: string | number,
   currency = USD_PRICING_CURRENCY
@@ -65,5 +81,8 @@ export function formatPricingAmount(
   if (value === '') return ''
   const amount = Number(value) * currency.exchangeRate
   if (!Number.isFinite(amount)) return '—'
-  return `${currency.symbol}${formatPricingNumber(amount)}`
+  if (amount !== 0 && Math.abs(amount) < 1e-12) {
+    return `${currency.symbol}${Number(amount.toPrecision(4))}`
+  }
+  return `${currency.symbol}${formatPriceForDisplay(amount)}`
 }

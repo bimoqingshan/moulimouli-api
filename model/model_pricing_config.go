@@ -690,9 +690,10 @@ type ChannelPriceUpdate struct {
 }
 
 // UpdateModelPricingAndChannels commits the routes and their selling prices
-// together. A delisting or a locked price may require only a channel write.
+// together. Pass only changed route prices so a concurrent review of a
+// different channel cannot replace the entire route price map.
 func UpdateModelPricingAndChannels(changes []ModelPricingChange, updates []ChannelPriceUpdate, routes map[string]map[string]string) error {
-	if len(changes) == 0 && routes == nil {
+	if len(changes) == 0 && len(routes) == 0 {
 		return DB.Transaction(func(tx *gorm.DB) error {
 			return saveChannelPriceUpdates(tx, updates)
 		})
@@ -736,7 +737,7 @@ func saveChannelPriceUpdates(tx *gorm.DB, updates []ChannelPriceUpdate) error {
 		}
 		// The network probe ran outside this transaction. Do not undo edits
 		// made in the meantime or apply prices from a different supplier.
-		if current.Status != common.ChannelStatusEnabled || current.Type != before.Type ||
+		if current.Status != before.Status || current.Type != before.Type ||
 			current.Key != before.Key || current.GetBaseURL() != before.GetBaseURL() ||
 			lo.FromPtr(current.Setting) != lo.FromPtr(before.Setting) || lo.FromPtr(current.HeaderOverride) != lo.FromPtr(before.HeaderOverride) ||
 			current.Models != before.Models || current.GetModelMapping() != before.GetModelMapping() ||
@@ -813,14 +814,7 @@ func mutateModelPricingOptions(mutate func(*gorm.DB, map[string]map[string]any) 
 func mutateModelPricingWithRoutes(routes map[string]map[string]string, mutate func(*gorm.DB, map[string]map[string]any) error) error {
 	modelPricingMutationMu.Lock()
 	defer modelPricingMutationMu.Unlock()
-	var routeOption Option
-	if routes != nil {
-		encoded, err := common.Marshal(routes)
-		if err != nil {
-			return err
-		}
-		routeOption = Option{Key: "billing_setting.channel_billing_expr", Value: string(encoded)}
-	}
+	routeOption := Option{Key: "billing_setting.channel_billing_expr"}
 	var committed map[string]map[string]any
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		values, existing, duplicated, err := readModelPricingMaps(lockForUpdate(tx))
@@ -856,7 +850,30 @@ func mutateModelPricingWithRoutes(routes map[string]map[string]string, mutate fu
 				return err
 			}
 		}
-		if routes != nil {
+		if len(routes) > 0 {
+			if err := lockForUpdate(tx).Where(&Option{Key: routeOption.Key}).Limit(1).Find(&routeOption).Error; err != nil {
+				return err
+			}
+			current := make(map[string]map[string]string)
+			if routeOption.Value != "" {
+				if err := common.UnmarshalJsonStr(routeOption.Value, &current); err != nil {
+					return err
+				}
+				if current == nil {
+					return errors.New("invalid channel price map")
+				}
+			}
+			for id, prices := range routes {
+				if current[id] == nil {
+					current[id] = map[string]string{}
+				}
+				maps.Copy(current[id], prices)
+			}
+			encoded, err := common.Marshal(current)
+			if err != nil {
+				return err
+			}
+			routeOption.Value = string(encoded)
 			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{"value"})}).Create(&routeOption).Error; err != nil {
 				return err
 			}
@@ -868,7 +885,7 @@ func mutateModelPricingWithRoutes(routes map[string]map[string]string, mutate fu
 		return err
 	}
 	BumpSyncTopic(SyncTopicOptions)
-	if routes != nil {
+	if len(routes) > 0 {
 		if err := updateOptionMap(routeOption.Key, routeOption.Value); err != nil {
 			return err
 		}

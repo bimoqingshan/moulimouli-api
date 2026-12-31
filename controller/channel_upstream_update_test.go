@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -346,10 +347,8 @@ func TestFailedAdvancedCustomDetectionDoesNotStageFullRemoval(t *testing.T) {
 	channel.SetOtherSettings(settings)
 	require.NoError(t, db.Create(channel).Error)
 
-	modelsChanged, autoAdded, err := checkAndPersistChannelUpstreamModelUpdates(channel, &settings, true, true)
+	err := checkAndPersistChannelUpstreamModelUpdates(t.Context(), channel, &settings, true)
 	require.ErrorContains(t, err, "no valid model IDs")
-	require.False(t, modelsChanged)
-	require.Zero(t, autoAdded)
 	require.Empty(t, settings.UpstreamModelUpdateLastDetectedModels)
 	require.Empty(t, settings.UpstreamModelUpdateLastRemovedModels)
 
@@ -359,6 +358,115 @@ func TestFailedAdvancedCustomDetectionDoesNotStageFullRemoval(t *testing.T) {
 	require.Empty(t, persistedSettings.UpstreamModelUpdateLastDetectedModels)
 	require.Empty(t, persistedSettings.UpstreamModelUpdateLastRemovedModels)
 	require.Equal(t, "gpt-4.1,o3", reloaded.Models)
+}
+
+func TestChannelUpstreamListingReview(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":[{"id":"kept"},{"id":"hidden"},{"id":"new"}]}`))
+			}))
+			defer server.Close()
+
+			tag := "review"
+			legacy := &model.Channel{Type: constant.ChannelTypeOpenAI, Name: "legacy", Key: "test", BaseURL: &server.URL, Models: "kept,gone", Group: "legacy", Tag: &tag}
+			legacy.SetOtherSettings(dto.ChannelOtherSettings{
+				UpstreamModelUpdateCheckEnabled:    true,
+				UpstreamModelUpdateAutoSyncEnabled: true,
+				ListingHiddenModels:                []string{"hidden"},
+			})
+			require.NoError(t, legacy.Insert())
+			summary := runChannelUpstreamModelUpdateTaskOnce(t.Context(), false, nil)
+			assert.Zero(t, summary.FailedChannels)
+			assert.Zero(t, summary.AutoAddedModels)
+			assert.Equal(t, 1, summary.DetectedAddModels)
+			assert.Equal(t, 1, summary.DetectedRemoveModels)
+			pending, err := model.GetChannelById(legacy.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, "kept,gone", pending.Models)
+			assert.ElementsMatch(t, []string{"kept", "gone"}, model.GetGroupEnabledModels("legacy"))
+			assert.Equal(t, []string{"new"}, pending.GetOtherSettings().UpstreamModelUpdateLastDetectedModels)
+			assert.Equal(t, []string{"gone"}, pending.GetOtherSettings().UpstreamModelUpdateLastRemovedModels)
+
+			managed := &model.Channel{Type: constant.ChannelTypeOpenAI, Name: "managed", Key: "test", BaseURL: &server.URL, Models: "kept", Group: "managed", Tag: &tag}
+			managed.SetOtherSettings(dto.ChannelOtherSettings{
+				UpstreamModelUpdateCheckEnabled:       true,
+				PriceAutoSyncEnabled:                  true,
+				UpstreamModelUpdateLastDetectedModels: []string{"new"},
+			})
+			require.NoError(t, managed.Insert())
+			var single struct {
+				Success    bool
+				MessageKey string `json:"message_key"`
+			}
+			for _, id := range []int{legacy.Id, managed.Id} {
+				modelManagementRequest(t, ApplyChannelUpstreamModelUpdates, http.MethodPost, "/api/channel/upstream_updates/apply",
+					applyChannelUpstreamModelUpdatesRequest{ID: id, AddModels: []string{"new"}}, &single)
+				assert.False(t, single.Success)
+				assert.Equal(t, "Review new models on the Model listings page.", single.MessageKey)
+			}
+
+			var batch struct {
+				Success bool
+				Data    struct {
+					ReviewChannelIDs []int `json:"review_channel_ids"`
+					FailedChannelIDs []int `json:"failed_channel_ids"`
+					Added            int   `json:"added_models"`
+					Removed          int   `json:"removed_models"`
+				}
+			}
+			modelManagementRequest(t, ApplyAllChannelUpstreamModelUpdates, http.MethodPost, "/api/channel/upstream_updates/apply_all", nil, &batch)
+			require.True(t, batch.Success)
+			assert.Empty(t, batch.Data.FailedChannelIDs)
+			assert.Equal(t, []int{legacy.Id, managed.Id}, batch.Data.ReviewChannelIDs)
+			assert.Zero(t, batch.Data.Added)
+			assert.Equal(t, 1, batch.Data.Removed)
+			assert.Equal(t, []string{"kept"}, model.GetGroupEnabledModels("legacy"))
+			assert.Equal(t, []string{"kept"}, model.GetGroupEnabledModels("managed"))
+			unchanged, err := model.GetChannelById(managed.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"new"}, unchanged.GetOtherSettings().UpstreamModelUpdateLastDetectedModels)
+
+			// A request started before removal must not restore the stale queue.
+			stale := pending.GetOtherSettings()
+			require.Error(t, checkAndPersistChannelUpstreamModelUpdates(t.Context(), pending, &stale, true))
+			after, err := model.GetChannelById(legacy.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, "kept", after.Models)
+			assert.Equal(t, []string{"new"}, after.GetOtherSettings().UpstreamModelUpdateLastDetectedModels)
+			assert.Equal(t, []string{"gone"}, after.GetOtherSettings().ListingUnavailableModels)
+			assert.Empty(t, after.GetOtherSettings().UpstreamModelUpdateLastRemovedModels)
+
+			for _, name := range []string{"new", "hidden", "gone"} {
+				single.MessageKey = ""
+				modelManagementRequest(t, UpdateChannel, http.MethodPut, "/api/channel/",
+					gin.H{"id": legacy.Id, "models": "kept," + name}, &single)
+				assert.False(t, single.Success)
+				assert.Equal(t, "Review new models on the Model listings page.", single.MessageKey)
+				single.MessageKey = ""
+				modelManagementRequest(t, EditTagChannels, http.MethodPut, "/api/channel/tag",
+					gin.H{"tag": tag, "models": "kept," + name}, &single)
+				assert.False(t, single.Success)
+				assert.Equal(t, "Review new models on the Model listings page.", single.MessageKey)
+			}
+			assert.Equal(t, []string{"kept"}, model.GetGroupEnabledModels("managed"))
+			assert.Equal(t, []string{"kept"}, model.GetGroupEnabledModels("legacy"))
+			modelManagementRequest(t, UpdateChannel, http.MethodPut, "/api/channel/",
+				gin.H{"id": legacy.Id, "models": "kept,custom-alias"}, &single)
+			require.True(t, single.Success)
+			assert.ElementsMatch(t, []string{"kept", "custom-alias"}, model.GetGroupEnabledModels("legacy"))
+			modelManagementRequest(t, EditTagChannels, http.MethodPut, "/api/channel/tag",
+				gin.H{"tag": tag, "models": "kept,shared-alias"}, &single)
+			require.True(t, single.Success)
+			assert.ElementsMatch(t, []string{"kept", "shared-alias"}, model.GetGroupEnabledModels("legacy"))
+			assert.ElementsMatch(t, []string{"kept", "shared-alias"}, model.GetGroupEnabledModels("managed"))
+		})
+	}
 }
 
 func TestFetchModelsUsesSharedChannelFetchBehavior(t *testing.T) {

@@ -70,7 +70,13 @@ func ClientV1DeleteMe(c *gin.Context) {
 		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to clear user data")
 		return
 	}
-	if _, err := model.DeleteUserById(user.Id); err != nil {
+	_, deleteErr := model.DeleteUserById(user.Id)
+	// Session revocation may return an error after the deletion committed.
+	if err := model.PurgeDeletedClientCloudSchedulePushes(user.Id); err != nil {
+		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to clear user data")
+		return
+	}
+	if deleteErr != nil {
 		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to delete account")
 		return
 	}

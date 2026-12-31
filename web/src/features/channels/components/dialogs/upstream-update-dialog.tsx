@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -25,10 +26,12 @@ import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { ChannelUpstreamUpdateState } from '../../hooks/use-channel-upstream-updates'
 import { UpstreamModelSelection } from '../upstream-model-selection'
@@ -71,9 +74,10 @@ export function UpstreamUpdateDialog(props: UpstreamUpdateDialogProps) {
 }
 
 function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const canReview = useAuthStore((s) => s.auth.user?.role === ROLE.SUPER_ADMIN)
   const [activeTab, setActiveTab] = useState(props.upstream.preferredTab)
-  const [selectedAdd, setSelectedAdd] = useState(props.upstream.addModels)
   const [selectedRemove, setSelectedRemove] = useState<string[]>([])
   const [confirmOpen, setConfirmOpen] = useState(false)
   const result = props.upstream.result
@@ -83,9 +87,8 @@ function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
   const isPreview =
     !props.upstream.detectLoading && !props.upstream.detectError && !result
   const channelLabel = `#${props.upstream.channel?.id} ${props.upstream.channel?.name ?? ''}`
-  const summary = t('Add {{added}} models and remove {{removed}} models', {
-    added: selectedAdd.length,
-    removed: selectedRemove.length,
+  const summary = t('Remove {{count}} models', {
+    count: selectedRemove.length,
   })
 
   return (
@@ -128,7 +131,7 @@ function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
                   disabled={
                     props.upstream.applyLoading ||
                     !!props.upstream.applyError ||
-                    (!selectedAdd.length && !selectedRemove.length)
+                    !selectedRemove.length
                   }
                 >
                   {t('Review selected changes')}
@@ -165,10 +168,6 @@ function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
               </AlertDescription>
             </Alert>
             <ModelChangeList
-              title={t('Added models')}
-              models={result.addedModels}
-            />
-            <ModelChangeList
               title={t('Removed models')}
               models={result.removedModels}
             />
@@ -186,8 +185,18 @@ function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
           <>
             <Alert>
               <AlertDescription>
-                {t(
-                  'Review the model changes before applying. Unselected models stay unchanged and will not be ignored.'
+                {props.upstream.addModels.length
+                  ? t('Review new models on the Model listings page.')
+                  : t(
+                      'Review the model changes before applying. Unselected models stay unchanged and will not be ignored.'
+                    )}
+                {canReview && props.upstream.addModels.length > 0 && (
+                  <Link
+                    to='/model-listings'
+                    className={buttonVariants({ variant: 'link', size: 'sm' })}
+                  >
+                    {t('Model listings')}
+                  </Link>
                 )}
               </AlertDescription>
             </Alert>
@@ -206,7 +215,7 @@ function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
                 </AlertDescription>
               </Alert>
             )}
-            {hasChanges && (
+            {selectedRemove.length > 0 && (
               <p className='text-sm font-medium' aria-live='polite'>
                 {summary}
               </p>
@@ -223,25 +232,21 @@ function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
                     value='add'
                     className='h-auto min-h-7 whitespace-normal'
                   >
-                    {t('Add Models')} ({props.upstream.addModels.length})
+                    {t('Pending review')} (
+                    {formatNumber(props.upstream.addModels.length, locale)})
                   </TabsTrigger>
                   <TabsTrigger
                     value='remove'
                     className='h-auto min-h-7 whitespace-normal'
                   >
-                    {t('Remove Models')} ({props.upstream.removeModels.length})
+                    {t('Remove Models')} (
+                    {formatNumber(props.upstream.removeModels.length, locale)})
                   </TabsTrigger>
                 </TabsList>
                 <TabsContent value='add'>
-                  <UpstreamModelSelection
+                  <ModelChangeList
+                    title={t('New models')}
                     models={props.upstream.addModels}
-                    selected={selectedAdd}
-                    onChange={(models) =>
-                      !props.upstream.applyLoading && setSelectedAdd(models)
-                    }
-                    existingModels={[]}
-                    summaryText={t('Add Models')}
-                    showChanges={false}
                   />
                 </TabsContent>
                 <TabsContent value='remove' className='space-y-3'>
@@ -291,18 +296,14 @@ function UpstreamUpdateSession(props: UpstreamUpdateDialogProps) {
             ? t('Applying...')
             : t('Apply selected changes')
         }
-        destructive={selectedRemove.length > 0}
+        destructive
         isLoading={props.upstream.applyLoading}
         className='max-h-(--dialog-available-height) overflow-y-auto [&_button]:h-auto [&_button]:min-h-8 [&_button]:whitespace-normal'
         handleConfirm={async () => {
-          await props.upstream.applyUpdates({
-            addModels: selectedAdd,
-            removeModels: selectedRemove,
-          })
+          await props.upstream.applyUpdates(selectedRemove)
           setConfirmOpen(false)
         }}
       >
-        <ModelChangeList title={t('Add Models')} models={selectedAdd} />
         <ModelChangeList title={t('Remove Models')} models={selectedRemove} />
       </ConfirmDialog>
     </>

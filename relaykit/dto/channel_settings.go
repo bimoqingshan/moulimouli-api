@@ -147,13 +147,18 @@ type ChannelOtherSettings struct {
 	PriceAutoSyncEnabled                  bool                              `json:"price_auto_sync_enabled,omitempty"`                    // 是否自动探测上游成本并按浮动比例同步售价
 	PriceMarkupPercent                    float64                           `json:"price_markup_percent,omitempty"`                       // 售价相对成本价的百分比上下浮动（> -100）
 	PriceLockedModels                     []string                          `json:"price_locked_models,omitempty"`                        // 手动锁定、跳过自动覆盖的模型
-	PriceLastSyncTime                     int64                             `json:"price_last_sync_time,omitempty"`                       // 上次价格探测/同步时间
-	PriceLastError                        string                            `json:"price_last_error,omitempty"`                           // 上次价格探测错误信息
-	ProbedCostPrices                      map[string]ChannelProbedCostPrice `json:"probed_cost_prices,omitempty"`                         // 探测到的模型成本价（内部 USD / 1M tokens）
-	UpstreamCurrency                      string                            `json:"upstream_currency,omitempty"`                          // 上游计价币种：""/"USD" 或 "CNY"
-	UpstreamUnitCostCNY                   *float64                          `json:"upstream_unit_cost_cny,omitempty"`                     // 1 单位上游额度对应人民币成本（可选覆盖）
-	BalanceAlertThreshold                 *float64                          `json:"balance_alert_threshold,omitempty"`                    // 低余额告警阈值（内部 USD），nil 或 <=0 表示不告警
-	BalanceLastAlertTime                  int64                             `json:"balance_last_alert_time,omitempty"`                    // 上次发送低余额告警时间
+	ListingHiddenModels                   []string                          `json:"listing_hidden_models,omitempty"`
+	ListingUnavailableModels              []string                          `json:"listing_unavailable_models,omitempty"`
+	ListingUpstreamQuotes                 map[string]string                 `json:"listing_upstream_quotes,omitempty"`
+	ListingMarkupOverrides                map[string]float64                `json:"listing_markup_overrides,omitempty"`
+	ListingPriceOverrides                 map[string]string                 `json:"listing_price_overrides,omitempty"`
+	PriceLastSyncTime                     int64                             `json:"price_last_sync_time,omitempty"`    // 上次价格探测/同步时间
+	PriceLastError                        string                            `json:"price_last_error,omitempty"`        // 上次价格探测错误信息
+	ProbedCostPrices                      map[string]ChannelProbedCostPrice `json:"probed_cost_prices,omitempty"`      // 探测到的模型成本价（内部 USD / 1M tokens）
+	UpstreamCurrency                      string                            `json:"upstream_currency,omitempty"`       // 上游计价币种：""/"USD" 或 "CNY"
+	UpstreamUnitCostCNY                   *float64                          `json:"upstream_unit_cost_cny,omitempty"`  // 1 单位上游额度对应人民币成本（可选覆盖）
+	BalanceAlertThreshold                 *float64                          `json:"balance_alert_threshold,omitempty"` // 低余额告警阈值（内部 USD），nil 或 <=0 表示不告警
+	BalanceLastAlertTime                  int64                             `json:"balance_last_alert_time,omitempty"` // 上次发送低余额告警时间
 	AdvancedCustom                        *AdvancedCustomConfig             `json:"advanced_custom,omitempty"`
 	// OllamaOpenAIChat routes Ollama chat completions to the OpenAI-compatible
 	// /v1/chat/completions endpoint. When unset, chat completions keep using

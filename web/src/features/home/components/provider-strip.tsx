@@ -74,47 +74,45 @@ export function ProviderStrip(props: { vendors: PricingVendor[] }) {
   ))
 
   return (
-    <div className='bg-card/65 border-y'>
+    <div
+      role='region'
+      aria-label={
+        hasVendors ? t('Connected providers') : t('Supported protocols')
+      }
+      className='mx-auto max-w-[1280px] px-5 sm:px-8'
+    >
       <div
-        role='region'
-        aria-label={
-          hasVendors ? t('Connected providers') : t('Supported protocols')
-        }
-        className='mx-auto max-w-[1280px] px-5 sm:px-8'
+        ref={viewport}
+        tabIndex={loopWidth ? 0 : undefined}
+        className={cn(
+          'hover-scrollbar focus-visible:ring-ring/60 flex min-h-20 items-center overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset sm:min-h-23',
+          scrolling && 'gateway-providers'
+        )}
       >
-        <div
-          ref={viewport}
-          tabIndex={loopWidth ? 0 : undefined}
-          className={cn(
-            'hover-scrollbar focus-visible:ring-ring/60 flex min-h-20 items-center overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset sm:min-h-23',
-            scrolling && 'gateway-providers'
-          )}
-        >
-          {/* Clip the looping copy to one row so native scrolling keeps its range. */}
-          <div className='mx-auto shrink-0 overflow-clip'>
-            <div
-              className={cn(
-                'relative w-max [--provider-gap:2.25rem] sm:[--provider-gap:3.5rem]',
-                scrolling && 'gateway-provider-track pr-(--provider-gap)'
-              )}
-              style={
-                scrolling
-                  ? { animationDuration: `${loopWidth / pixelsPerSecond}s` }
-                  : undefined
-              }
-            >
-              <ul ref={list} className={rowClassName}>
+        {/* Clip the looping copy to one row so native scrolling keeps its range. */}
+        <div className='mx-auto shrink-0 overflow-clip'>
+          <div
+            className={cn(
+              'relative w-max [--provider-gap:2.25rem] sm:[--provider-gap:3.5rem]',
+              scrolling && 'gateway-provider-track pr-(--provider-gap)'
+            )}
+            style={
+              scrolling
+                ? { animationDuration: `${loopWidth / pixelsPerSecond}s` }
+                : undefined
+            }
+          >
+            <ul ref={list} className={rowClassName}>
+              {logos}
+            </ul>
+            {scrolling && (
+              <ul
+                aria-hidden='true'
+                className={cn(rowClassName, 'absolute top-0 left-full')}
+              >
                 {logos}
               </ul>
-              {scrolling && (
-                <ul
-                  aria-hidden='true'
-                  className={cn(rowClassName, 'absolute top-0 left-full')}
-                >
-                  {logos}
-                </ul>
-              )}
-            </div>
+            )}
           </div>
         </div>
       </div>

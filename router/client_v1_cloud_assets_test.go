@@ -16,7 +16,7 @@ func TestClientV1CloudAssetListFilterAndDelete(t *testing.T) {
 	require.NoError(t, model.DB.AutoMigrate(
 		&model.ClientCloudConversation{},
 		&model.ClientCloudMessage{},
-		&model.ClientCloudAsset{},
+		&model.ClientCloudWorkspaceFile{}, &model.ClientCloudAsset{},
 	))
 	assetDir := filepath.Join(t.TempDir(), "cloud-assets")
 	t.Setenv("CLIENT_V1_ASSET_DIR", assetDir)

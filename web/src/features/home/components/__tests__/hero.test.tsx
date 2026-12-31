@@ -247,7 +247,7 @@ describe('gateway overview', () => {
     expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
   })
 
-  it('shows enabled providers once in a horizontally scrollable strip', async () => {
+  it('scrolls enabled providers on the page background without borders', async () => {
     renderHomeAgent(true, Hero, true, {}, [
       { model_name: 'chat' },
       { model_name: 'chat-alt', route_root: 'chat' },
@@ -257,6 +257,8 @@ describe('gateway overview', () => {
       name: 'Connected providers',
     })
     expect(within(providers).getByText('Connected Vendor')).toBeVisible()
+    expect(providers.closest('[class*="bg-card"]')).toBeNull()
+    expect(providers.closest('.border-y, .border-t, .border-b')).toBeNull()
     expect(providers.firstElementChild).toHaveClass('overflow-x-auto')
     expect(
       screen.getByRole('link', { name: '2 models available' })

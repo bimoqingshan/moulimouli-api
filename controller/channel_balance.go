@@ -248,7 +248,9 @@ func checkChannelLowBalanceAlert(channel *model.Channel, balanceUSD float64) {
 	if balanceUSD >= threshold {
 		if settings.BalanceLastAlertTime > 0 {
 			settings.BalanceLastAlertTime = 0
-			persistChannelOtherSettings(channel.Id, settings)
+			if err := saveChannelSettingsAndModels(channel, settings, channel.GetModels()); err != nil {
+				common.SysError(common.LogText("failed to persist channel other settings: channel_id=%d, error=%v", channel.Id, err))
+			}
 		}
 		return
 	}
@@ -260,7 +262,10 @@ func checkChannelLowBalanceAlert(channel *model.Channel, balanceUSD float64) {
 	}
 
 	settings.BalanceLastAlertTime = now
-	persistChannelOtherSettings(channel.Id, settings)
+	if err := saveChannelSettingsAndModels(channel, settings, channel.GetModels()); err != nil {
+		common.SysError(common.LogText("failed to persist channel other settings: channel_id=%d, error=%v", channel.Id, err))
+		return
+	}
 
 	isCNY := operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY && operation_setting.USDExchangeRate > 0
 	displayBalance := balanceUSD
@@ -289,17 +294,6 @@ func checkChannelLowBalanceAlert(channel *model.Channel, balanceUSD float64) {
 				fmt.Sprintf("Channel %q (ID: %d) upstream balance is %s%.2f %s, below the alert threshold of %s%.2f %s. Please top up soon.", channelName, channelID, symbol, displayBalance, currencyLabel, symbol, displayThreshold, currencyLabel)
 		}
 	})
-}
-
-func persistChannelOtherSettings(channelID int, settings dto.ChannelOtherSettings) {
-	encoded, err := common.Marshal(settings)
-	if err != nil {
-		common.SysError(common.LogText("failed to marshal channel other settings: channel_id=%d, error=%v", channelID, err))
-		return
-	}
-	if err := model.DB.Model(&model.Channel{}).Where("id = ?", channelID).Update("settings", string(encoded)).Error; err != nil {
-		common.SysError(common.LogText("failed to persist channel other settings: channel_id=%d, error=%v", channelID, err))
-	}
 }
 
 // withBalanceTimeout waits for a built-in balance query at most

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { TFunction } from 'i18next'
 import { AlertTriangle, Loader2, Lock, RefreshCw, Unlock } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -52,6 +53,7 @@ import {
   USD_PRICING_CURRENCY,
   type PricingCurrency,
 } from '@/features/model-pricing/currency'
+import { parseDisplayTiersFromExpr } from '@/features/pricing/lib/billing-expr'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCurrencyFromUSD } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
@@ -80,9 +82,7 @@ function formatExprMoney(
 ): string {
   const num = Number(raw)
   if (!Number.isFinite(num)) return String(raw)
-  const display = num * factor * currency.exchangeRate
-  const rounded = Math.round(display * 10000) / 10000
-  return `${currency.symbol}${rounded}`
+  return formatPricingAmount(num * factor, currency)
 }
 
 function scaleExpressionNumbers(
@@ -110,7 +110,9 @@ function scaleExpressionNumbers(
     )
 }
 
-function extractTierCalls(rawExpr: string): Array<{ name: string; body: string }> {
+function extractTierCalls(
+  rawExpr: string
+): Array<{ name: string; body: string }> {
   const results: Array<{ name: string; body: string }> = []
   const marker = /tier\(\s*"([^"]+)"\s*,\s*/g
   let match: RegExpExecArray | null
@@ -124,7 +126,10 @@ function extractTierCalls(rawExpr: string): Array<{ name: string; body: string }
       idx++
     }
     if (depth === 0) {
-      results.push({ name: match[1], body: rawExpr.slice(marker.lastIndex, idx - 1).trim() })
+      results.push({
+        name: match[1],
+        body: rawExpr.slice(marker.lastIndex, idx - 1).trim(),
+      })
       marker.lastIndex = idx
     }
   }
@@ -134,7 +139,8 @@ function extractTierCalls(rawExpr: string): Array<{ name: string; body: string }
 function summarizeBillingExpr(
   rawExpr: string,
   factor: number,
-  currency: PricingCurrency
+  currency: PricingCurrency,
+  t: TFunction
 ): { summary: string; tooltip: string } {
   const tooltip = scaleExpressionNumbers(rawExpr, factor, currency)
   const fmt = (raw: string) => formatExprMoney(raw, factor, currency)
@@ -148,17 +154,46 @@ function summarizeBillingExpr(
     if (fixedMatch) {
       const amount = fmt(fixedMatch[1])
       if (rawExpr.includes('image_count')) {
-        parts.push(tierMatches.length === 1 && (tierName === 'image' || tierName === 'base' || tierName === 'request') ? `${amount} / image` : `${tierName}: ${amount}`)
+        parts.push(
+          tierMatches.length === 1 &&
+            (tierName === 'image' ||
+              tierName === 'base' ||
+              tierName === 'request')
+            ? `${amount} / image`
+            : `${tierName}: ${amount}`
+        )
       } else {
-        parts.push(tierMatches.length === 1 && (tierName === 'base' || tierName === 'request') ? `${amount}` : `${tierName}: ${amount}`)
+        parts.push(
+          tierMatches.length === 1 &&
+            (tierName === 'base' || tierName === 'request')
+            ? `${amount}`
+            : `${tierName}: ${amount}`
+        )
       }
       continue
     }
-    const secMatches = [...body.matchAll(/u\(\s*"(seconds|reference_seconds)"\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)/g)]
+    const countMatch =
+      /u\(\s*"(count|video_count|image_count)"\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)/.exec(
+        body
+      )
+    const secMatches = [
+      ...body.matchAll(
+        /u\(\s*"(seconds|reference_seconds)"\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)/g
+      ),
+    ]
     if (secMatches.length > 0) {
       const outSec = secMatches.find((m) => m[1] === 'seconds')
       const refSec = secMatches.find((m) => m[1] === 'reference_seconds')
-      if (outSec && refSec && Number(outSec[2]) === Number(refSec[2])) {
+      if (countMatch && countMatch[1] !== 'image_count' && refSec && !outSec) {
+        const amount = t(
+          '{{price}} per video + {{reference}} per reference second',
+          {
+            price: fmt(countMatch[2]),
+            reference: fmt(refSec[2]),
+          }
+        )
+        parts.push(tierMatches.length === 1 ? amount : `${tierName}: ${amount}`)
+      } else if (outSec && refSec && Number(outSec[2]) === Number(refSec[2])) {
         parts.push(`${tierName}: ${fmt(outSec[2])}/s`)
       } else if (outSec) {
         parts.push(`${tierName}: ${fmt(outSec[2])}/s`)
@@ -167,10 +202,14 @@ function summarizeBillingExpr(
       }
       continue
     }
-    const countMatch = /u\(\s*"(count|video_count|image_count)"\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)/.exec(body)
     if (countMatch) {
       const amount = fmt(countMatch[2])
-      parts.push(tierMatches.length === 1 && (tierName === 'base' || tierName === 'request') ? `${amount}` : `${tierName}: ${amount}`)
+      parts.push(
+        tierMatches.length === 1 &&
+          (tierName === 'base' || tierName === 'request')
+          ? `${amount}`
+          : `${tierName}: ${amount}`
+      )
       continue
     }
     const tokenIn = /\bp\s*\*\s*([0-9]+(?:\.[0-9]+)?)/.exec(body)
@@ -187,21 +226,34 @@ function summarizeBillingExpr(
 function formatScaledPrice(
   row: ChannelPriceMaintenanceModelRow,
   currency: PricingCurrency,
-  factor: number
+  factor: number,
+  t: TFunction
 ): { summary: string; tooltip?: string } {
   const cost = row.cost
   if (!cost) return { summary: '—' }
   if (cost.billing_expr && cost.input_per_m === 0 && cost.output_per_m === 0) {
-    return summarizeBillingExpr(cost.billing_expr, factor, currency)
+    return summarizeBillingExpr(cost.billing_expr, factor, currency, t)
   }
+  // A flat expression retains the original unit prices. The summary fields
+  // can be rounded to six USD decimals, and multi-tier costs have no single rate.
+  const tiers = cost.billing_expr
+    ? parseDisplayTiersFromExpr(cost.billing_expr)
+    : []
+  const tier = tiers.length === 1 ? tiers[0] : undefined
+  const input =
+    typeof tier?.inputPrice === 'number' ? tier.inputPrice : cost.input_per_m
+  const output =
+    typeof tier?.outputPrice === 'number' ? tier.outputPrice : cost.output_per_m
+  const cache =
+    typeof tier?.cacheReadPrice === 'number'
+      ? tier.cacheReadPrice
+      : cost.cache_read_per_m
   const parts = [
-    `In ${formatPricingAmount(cost.input_per_m * factor, currency)}`,
-    `Out ${formatPricingAmount(cost.output_per_m * factor, currency)}`,
+    `In ${formatPricingAmount(input * factor, currency)}`,
+    `Out ${formatPricingAmount(output * factor, currency)}`,
   ]
-  if (cost.cache_read_per_m && cost.cache_read_per_m > 0) {
-    parts.push(
-      `Cache ${formatPricingAmount(cost.cache_read_per_m * factor, currency)}`
-    )
+  if (cache && cache > 0) {
+    parts.push(`Cache ${formatPricingAmount(cache * factor, currency)}`)
   }
   return { summary: `${parts.join(' / ')} / 1M` }
 }
@@ -212,7 +264,8 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.auth.user)
   const currencyConfig = useSystemConfigStore((s) => s.config.currency)
-  const siteCurrency = getSitePricingCurrency(currencyConfig) ?? USD_PRICING_CURRENCY
+  const siteCurrency =
+    getSitePricingCurrency(currencyConfig) ?? USD_PRICING_CURRENCY
   const isRoot = (currentUser?.role ?? 0) >= 100
 
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(false)
@@ -241,8 +294,9 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
       data.balance_alert_threshold > 0
     ) {
       const displayThreshold =
-        Math.round(data.balance_alert_threshold * siteCurrency.exchangeRate * 100) /
-        100
+        Math.round(
+          data.balance_alert_threshold * siteCurrency.exchangeRate * 100
+        ) / 100
       setThresholdInput(String(displayThreshold))
     } else {
       setThresholdInput('')
@@ -263,9 +317,7 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
     mutationFn: (applySellingPrices: boolean) => {
       const markup = Number(markupInput.trim())
       if (!Number.isFinite(markup) || markup <= -100 || markup > 10000) {
-        throw new Error(
-          t('Markup percentage must be between -100 and 10000.')
-        )
+        throw new Error(t('Markup percentage must be between -100 and 10000.'))
       }
       const trimmedThreshold = thresholdInput.trim()
       const hasThreshold = trimmedThreshold !== ''
@@ -333,7 +385,9 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
   })
 
   const busy =
-    saveMutation.isPending || probeMutation.isPending || balanceMutation.isPending
+    saveMutation.isPending ||
+    probeMutation.isPending ||
+    balanceMutation.isPending
 
   const data = maintenanceQuery.data
   const hasThreshold =
@@ -455,7 +509,7 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
                 className='text-muted-foreground text-xs'
               >
                 {t(
-                  'Price sync adds new models once priced and removes models dropped upstream. Cost probes leave the list unchanged.'
+                  'Price sync queues new models for review and removes models dropped upstream. Cost probes leave the list unchanged.'
                 )}
               </p>
             </div>
@@ -556,7 +610,8 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
                     name: row.winner_name,
                   })
                 }
-                const savedCurrency = data.upstream_currency === 'CNY' ? 'CNY' : 'USD'
+                const savedCurrency =
+                  data.upstream_currency === 'CNY' ? 'CNY' : 'USD'
                 let rescalePreview = 1
                 if (savedCurrency !== upstreamCurrency) {
                   rescalePreview =
@@ -567,15 +622,34 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
                 const costDisplay = formatScaledPrice(
                   row,
                   siteCurrency,
-                  rescalePreview
+                  rescalePreview,
+                  t
                 )
-                const sellingDisplay = row.markup_error
-                  ? { summary: row.markup_error, tooltip: row.markup_error }
-                  : formatScaledPrice(
-                      row,
-                      siteCurrency,
-                      rescalePreview * previewFactor
-                    )
+                const modelFactor =
+                  row.markup_override === undefined
+                    ? previewFactor
+                    : 1 + row.markup_override / 100
+                let sellingDisplay: ReturnType<typeof formatScaledPrice>
+                if (row.markup_error) {
+                  sellingDisplay = {
+                    summary: row.markup_error,
+                    tooltip: row.markup_error,
+                  }
+                } else if (row.custom_price && row.selling_expr) {
+                  sellingDisplay = summarizeBillingExpr(
+                    row.selling_expr,
+                    1,
+                    siteCurrency,
+                    t
+                  )
+                } else {
+                  sellingDisplay = formatScaledPrice(
+                    row,
+                    siteCurrency,
+                    rescalePreview * modelFactor,
+                    t
+                  )
+                }
                 return (
                   <TableRow key={row.model_name}>
                     <TableCell className='font-mono text-xs whitespace-nowrap'>
@@ -589,15 +663,15 @@ export function ChannelMaintenanceDialog(props: ChannelMaintenanceDialogProps) {
                     </TableCell>
                     <TableCell
                       className='max-w-[300px] truncate text-xs whitespace-nowrap'
-                      title={sellingDisplay.tooltip || row.selling_expr || undefined}
+                      title={
+                        sellingDisplay.tooltip || row.selling_expr || undefined
+                      }
                     >
                       {sellingDisplay.summary}
                     </TableCell>
                     <TableCell className='text-xs whitespace-nowrap'>
                       <StatusBadge
-                        variant={
-                          row.is_priority_winner ? 'success' : 'neutral'
-                        }
+                        variant={row.is_priority_winner ? 'success' : 'neutral'}
                         size='sm'
                         showDot={false}
                         copyable={false}

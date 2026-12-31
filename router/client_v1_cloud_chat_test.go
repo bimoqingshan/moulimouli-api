@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -257,6 +258,52 @@ func TestClientV1CloudChatSearchAttachmentsAndTruncate(t *testing.T) {
 	require.Len(t, getResp.Data.Messages[0].Attachments, 2)
 	require.Equal(t, "shot.png", getResp.Data.Messages[0].Attachments[0].Name)
 	require.Equal(t, "hello world", getResp.Data.Messages[0].Attachments[1].TextContent)
+
+	// Forking before msg-3 preserves the source conversation and copies only its prefix.
+	wFork := doAuthedJSON(engine, http.MethodPost, "/api/v1/cloud-chats/"+c1.Data.Id+"/fork", tokenA, map[string]any{
+		"from_message_id": "msg-3",
+	})
+	require.Equal(t, http.StatusOK, wFork.Code)
+	var forkResp struct {
+		Data struct {
+			Conversation model.ClientCloudConversation `json:"conversation"`
+			Messages     []model.ClientCloudMessage    `json:"messages"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(wFork.Body.Bytes(), &forkResp))
+	require.NotEmpty(t, forkResp.Data.Conversation.Id)
+	require.NotEqual(t, c1.Data.Id, forkResp.Data.Conversation.Id)
+	require.Equal(t, 2, forkResp.Data.Conversation.MessageCount)
+	require.Len(t, forkResp.Data.Messages, 2)
+	require.NotEqual(t, "msg-1", forkResp.Data.Messages[0].Id)
+	require.NotEqual(t, "msg-2", forkResp.Data.Messages[1].Id)
+	require.Equal(t, "First answer", forkResp.Data.Messages[1].Content)
+	// Even a resend in the same millisecond as the fork must sort after the prefix.
+	require.Less(t, forkResp.Data.Messages[1].CreatedAt, forkResp.Data.Conversation.CreatedAt)
+	branchPath := "/api/v1/cloud-chats/" + forkResp.Data.Conversation.Id
+	require.Equal(t, http.StatusOK, doAuthedJSON(engine, http.MethodPost, branchPath+"/messages", tokenA, map[string]any{
+		"messages": []map[string]any{{"role": "user", "content": "Edited follow up"}},
+	}).Code)
+	branch := doAuthedJSON(engine, http.MethodGet, branchPath, tokenA, nil)
+	require.Equal(t, http.StatusOK, branch.Code)
+	require.NoError(t, common.Unmarshal(branch.Body.Bytes(), &forkResp))
+	require.Len(t, forkResp.Data.Messages, 3)
+	require.Equal(t, "First answer", forkResp.Data.Messages[1].Content)
+	require.Equal(t, "Edited follow up", forkResp.Data.Messages[2].Content)
+
+	// The original remains complete and another user cannot fork it.
+	require.Equal(t, http.StatusNotFound, doAuthedJSON(engine, http.MethodPost, "/api/v1/cloud-chats/"+c1.Data.Id+"/fork", tokenB, map[string]any{
+		"from_message_id": "msg-3",
+	}).Code)
+	wSource := doAuthedJSON(engine, http.MethodGet, "/api/v1/cloud-chats/"+c1.Data.Id, tokenA, nil)
+	require.Equal(t, http.StatusOK, wSource.Code)
+	var sourceResp struct {
+		Data struct {
+			Messages []model.ClientCloudMessage `json:"messages"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(wSource.Body.Bytes(), &sourceResp))
+	require.Len(t, sourceResp.Data.Messages, 4)
 
 	// Cross-user truncate rejected with 404
 	require.Equal(t, http.StatusNotFound, doAuthedJSON(engine, http.MethodPost, "/api/v1/cloud-chats/"+c1.Data.Id+"/truncate", tokenB, map[string]any{

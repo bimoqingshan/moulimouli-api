@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/service"
@@ -730,6 +731,11 @@ func ClientV1CloudAssetList(c *gin.Context) {
 		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to list cloud assets")
 		return
 	}
+	referenced, err := model.ReferencedClientCloudAssets(userID, assetRows)
+	if err != nil {
+		cloudWorkspaceFailure(c, err)
+		return
+	}
 	msgRows, err := model.ListClientCloudMessagesWithAttachments(userID, convFilter, 200)
 	if err != nil {
 		clientV1Fail(c, http.StatusInternalServerError, 50000, "failed to list cloud message attachments")
@@ -787,7 +793,7 @@ func ClientV1CloudAssetList(c *gin.Context) {
 			PageCount:         pageCount,
 			DurationSeconds:   durationSeconds,
 			CreatedAt:         a.CreatedAt,
-			Deletable:         true,
+			Deletable:         !referenced[a.Id],
 		}
 		indexByAssetID[a.Id] = len(items)
 		items = append(items, view)
@@ -933,6 +939,10 @@ func ClientV1CloudAssetDelete(c *gin.Context) {
 		return
 	}
 	deleted, err := model.DeleteClientCloudAssetForUser(userID, assetID)
+	if errors.Is(err, model.ErrCloudAssetReferenced) {
+		clientV1Fail(c, http.StatusConflict, 40903, i18n.T(c, i18n.MsgCloudAssetReferenced))
+		return
+	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			clientV1Fail(c, http.StatusNotFound, clientV1ErrNotFound, "asset not found")

@@ -23,6 +23,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { StaticDataTable } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import { USD_PRICING_CURRENCY } from '@/features/model-pricing/currency'
 import { combineBillingExpr } from '@/features/pricing/lib/billing-expr'
 
 import type { PricingSyncValues } from '../types'
@@ -34,6 +35,7 @@ import {
   type PriceChangeKind,
 } from './model-pricing-snapshots'
 import {
+  formatComparisonPrice,
   getSyncExpressionPricing,
   getSyncPriceLines,
 } from './upstream-ratio-sync-helpers'
@@ -79,7 +81,12 @@ function getExpressionGroups(
   t: Translate,
   provider = ''
 ): PriceGroup[] {
-  const parsed = getSyncExpressionPricing(expression, t)
+  const parsed = getSyncExpressionPricing(
+    expression,
+    t,
+    USD_PRICING_CURRENCY,
+    formatComparisonPrice
+  )
   if (!parsed || parsed.tiers.every((tier) => tier.lines.length === 0)) {
     return [
       {
@@ -131,7 +138,12 @@ function getPriceGroups(
     for (const [from, to] of SYNC_FIELDS) {
       if (hasPricingValue(snapshot[from])) values[to] = Number(snapshot[from])
     }
-    const lines = getSyncPriceLines(values, t)
+    const lines = getSyncPriceLines(
+      values,
+      t,
+      USD_PRICING_CURRENCY,
+      formatComparisonPrice
+    )
     if (lines.length > 0) groups.push({ key: '', lines })
   }
   const providers = Object.entries(snapshot.pluginBillingExpr ?? {}).sort(

@@ -2,11 +2,13 @@ package router
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -14,12 +16,14 @@ import (
 func TestClientV1MobileComplianceAndSync(t *testing.T) {
 	engine := setupClientV1TestEngine(t)
 	require.NoError(t, model.DB.AutoMigrate(
+		&model.ClientCloudWorkspace{}, &model.ClientCloudWorkspaceFile{}, &model.ClientCloudGitCommit{}, &model.ClientCloudSchedule{}, &model.ClientCloudScheduleRun{},
 		&model.ClientCloudConversation{},
 		&model.ClientCloudMessage{},
 		&model.ClientCloudAsset{},
 		&model.ClientCloudMemory{},
 		&model.ClientContentReport{},
 		&model.ClientPushToken{},
+		&model.ClientCloudSchedulePush{},
 	))
 
 	common.PasswordRegisterEnabled = true
@@ -213,6 +217,11 @@ func TestClientV1MobileComplianceAndSync(t *testing.T) {
 	}
 	require.NoError(t, model.DB.Create(msg).Error)
 
+	space, err := model.CreateClientCloudWorkspace(regular.Id, "Personal", "Shared context")
+	require.NoError(t, err)
+	_, err = model.CreateClientCloudWorkspaceFile(regular.Id, space.Id, "plan.md", "Private draft", "")
+	require.NoError(t, err)
+
 	// 6. Successful deletion purges mobile data and invalidates /users/me
 	rec = doClientV1JSON(t, engine, http.MethodPost, "/api/v1/users/me/delete", userToken, map[string]any{
 		"password": "UserPass123!",
@@ -220,7 +229,12 @@ func TestClientV1MobileComplianceAndSync(t *testing.T) {
 	})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	var convCount, msgCount, memCount int64
+	var convCount, msgCount, memCount, workspaceCount int64
+	require.NoError(t, model.DB.Model(&model.ClientCloudWorkspace{}).Where("user_id = ?", regular.Id).Count(&workspaceCount).Error)
+	assert.Zero(t, workspaceCount)
+	var fileCount int64
+	require.NoError(t, model.DB.Model(&model.ClientCloudWorkspaceFile{}).Where("user_id = ?", regular.Id).Count(&fileCount).Error)
+	assert.Zero(t, fileCount)
 	require.NoError(t, model.DB.Model(&model.ClientCloudConversation{}).Where("user_id = ?", regular.Id).Count(&convCount).Error)
 	require.NoError(t, model.DB.Model(&model.ClientCloudMessage{}).Where("user_id = ?", regular.Id).Count(&msgCount).Error)
 	require.NoError(t, model.DB.Model(&model.ClientCloudMemory{}).Where("user_id = ?", regular.Id).Count(&memCount).Error)
@@ -230,4 +244,59 @@ func TestClientV1MobileComplianceAndSync(t *testing.T) {
 
 	rec = doClientV1JSON(t, engine, http.MethodGet, "/api/v1/users/me", userToken, nil)
 	assert.NotEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestClientV1CloudSchedulePushContract(t *testing.T) {
+	engine, owner, other := setupCloudAgentTestEnv(t)
+	previous := service.ClientV1Push
+	service.ClientV1Push = func() *service.ClientV1PushService { return &service.ClientV1PushService{} }
+	t.Cleanup(func() { service.ClientV1Push = previous })
+	const prefix = "/api/v1/cloud-schedule-push/"
+	route := "sp_" + strings.Repeat("a", 32)
+	endpoint := prefix + route + "/ios"
+	response := func(method, path string, params map[string]any) *httptest.ResponseRecorder {
+		return doClientV1JSON(t, engine, method, path, owner, params)
+	}
+	assert.Equal(t, 401, doClientV1JSON(t, engine, http.MethodGet, endpoint, "", nil).Code)
+	unavailable := response(http.MethodGet, endpoint, nil)
+	require.Equal(t, http.StatusOK, unavailable.Code)
+	assert.Contains(t, unavailable.Body.String(), `"registered":false`)
+	assert.Contains(t, unavailable.Body.String(), `"delivery_enabled":false`)
+	for _, invalid := range []string{prefix + "pr_" + strings.Repeat("a", 32) + "/ios", prefix + route + "/mac", prefix + "bad/android"} {
+		assert.Equal(t, 400, response(http.MethodGet, invalid, nil).Code)
+	}
+	for _, invalid := range []map[string]any{
+		{"token": "too-short", "language": "en"}, {"token": strings.Repeat("a", 64), "language": "wrong"},
+	} {
+		assert.Equal(t, 400, response(http.MethodPut, endpoint, invalid).Code)
+	}
+	for _, invalid := range []string{"", "space in value", strings.Repeat("x", 513), "\x00"} {
+		assert.Equal(t, 400, response(http.MethodPut, prefix+route+"/android", map[string]any{"token": invalid, "language": "zh"}).Code)
+	}
+	token := strings.Repeat("a", 64)
+	rejected := response(http.MethodPut, endpoint, map[string]any{"token": token, "language": "zh"})
+	assert.Equal(t, http.StatusServiceUnavailable, rejected.Code)
+	assert.NotContains(t, rejected.Body.String(), token)
+	assert.Contains(t, response(http.MethodGet, endpoint, nil).Body.String(), `"registered":false`)
+
+	// Operators can disable delivery without stranding existing registrations.
+	var user model.User
+	require.NoError(t, model.DB.Select("id").Where("username = ?", "agent_user_a").First(&user).Error)
+	require.NoError(t, model.RegisterClientCloudSchedulePush(&model.ClientCloudSchedulePush{
+		UserId: user.Id, Platform: "ios", Language: "en", Route: route, Token: token,
+	}))
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		foreign := doClientV1JSON(t, engine, method, endpoint, other, nil)
+		require.Equal(t, http.StatusOK, foreign.Code)
+		assert.Contains(t, foreign.Body.String(), `"registered":false`)
+	}
+	status := response(http.MethodGet, endpoint, nil)
+	require.Equal(t, http.StatusOK, status.Code)
+	assert.Contains(t, status.Body.String(), `"registered":true`)
+	assert.Contains(t, status.Body.String(), `"delivery_enabled":false`)
+	assert.NotContains(t, status.Body.String(), token)
+	assert.Equal(t, http.StatusOK, response(http.MethodDelete, endpoint, nil).Code)
+	assert.Contains(t, response(http.MethodGet, endpoint, nil).Body.String(), `"registered":false`)
+	assert.Equal(t, http.StatusOK, response(http.MethodDelete, endpoint, nil).Code)
+	assert.Equal(t, 400, response(http.MethodPost, "/api/v1/remote-alerts", map[string]any{"device_id": route, "kind": "schedule_completed", "platform": "ios", "language": "en"}).Code)
 }

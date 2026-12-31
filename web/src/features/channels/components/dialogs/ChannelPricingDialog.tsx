@@ -32,7 +32,10 @@ import {
   useSaveModelPricing,
 } from '@/features/model-pricing/api'
 import { fetchUpstreamRatios } from '@/features/system-settings/api'
-import { describeSyncPrice } from '@/features/system-settings/models/upstream-ratio-sync-helpers'
+import {
+  describeSyncPrice,
+  describeSyncPriceChange,
+} from '@/features/system-settings/models/upstream-ratio-sync-helpers'
 import { formatNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -231,6 +234,11 @@ export function ChannelPricingDialog(props: {
           </label>
           <div className='max-h-[50dvh] min-w-0 divide-y overflow-y-auto rounded-xl border'>
             {previews.map(({ row, preview }) => {
+              const prices = describeSyncPriceChange(
+                row.current,
+                preview.values,
+                t
+              )
               const available =
                 parsed.success && 'changed' in preview && !!preview.changed
               return (
@@ -256,7 +264,7 @@ export function ChannelPricingDialog(props: {
                     <p className='text-muted-foreground'>
                       {t('Current Price')}
                     </p>
-                    {describeSyncPrice(row.current, t)}
+                    {prices.current}
                   </div>
                   <div className='whitespace-pre-line'>
                     <p className='text-muted-foreground'>{t('Upstream')}</p>
@@ -266,9 +274,7 @@ export function ChannelPricingDialog(props: {
                     <p className='text-muted-foreground'>
                       {t('Price after saving')}
                     </p>
-                    {parsed.success &&
-                      preview.values &&
-                      describeSyncPrice(preview.values, t)}
+                    {parsed.success && prices.newVal}
                     {preview.error && t(preview.error)}
                   </div>
                 </div>

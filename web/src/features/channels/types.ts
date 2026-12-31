@@ -136,6 +136,8 @@ export interface ChannelProbedCostPrice {
 }
 
 export interface ChannelPriceMaintenanceModelRow {
+  markup_override?: number
+  custom_price?: boolean
   model_name: string
   locked: boolean
   cost?: ChannelProbedCostPrice
@@ -199,7 +201,6 @@ export interface ChannelOtherSettings {
   ollama_openai_chat?: boolean
   disable_task_polling_sleep?: boolean
   upstream_model_update_check_enabled?: boolean
-  upstream_model_update_auto_sync_enabled?: boolean
   upstream_model_update_ignored_models?: string[]
   upstream_model_update_last_check_time?: number
   upstream_model_update_last_detected_models?: string[]
