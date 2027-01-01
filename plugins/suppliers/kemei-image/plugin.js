@@ -134,7 +134,7 @@ export const meta = {
     en: "KeMei image generation via unified Images API",
     zh: "可美图片生成统一协议适配",
   },
-  version: "1.0.3",
+  version: "1.1.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://token.xinhankr.com",
   models: ALL_IMAGE_MODELS,
@@ -164,7 +164,7 @@ function hasModel(list, model) {
 }
 
 function isWxHSize(value) {
-  return /^\d{2,5}x\d{2,5}$/i.test(trimmed(value));
+  return /^\d{2,5}[x*]\d{2,5}$/i.test(trimmed(value));
 }
 
 function maxLayerImages(model) {
@@ -172,13 +172,88 @@ function maxLayerImages(model) {
   return m === "doubao-seedream-5-5-261028" || m === "seedream-5.5" ? 100 : 17;
 }
 
+const SEEDREAM_NO_1K_MODELS = [
+  "doubao-seedream-5-0-260128",
+  "doubao-seedream-4-5-251128",
+  "seedream-5.0",
+  "seedream-4.5",
+];
+
+const SEEDREAM_SIZE_MAP = {
+  "1k": {
+    "1:1": "1024x1024",
+    "16:9": "1280x720",
+    "9:16": "720x1280",
+    "4:3": "1152x864",
+    "3:4": "864x1152",
+    "3:2": "1248x832",
+    "2:3": "832x1248",
+    "21:9": "1512x648",
+  },
+  "1.5k": {
+    "1:1": "1536x1536",
+    "16:9": "1920x1080",
+    "9:16": "1080x1920",
+    "4:3": "1728x1296",
+    "3:4": "1296x1728",
+    "3:2": "1872x1248",
+    "2:3": "1248x1872",
+    "21:9": "2184x936",
+  },
+  "2k": {
+    "1:1": "2048x2048",
+    "16:9": "2560x1440",
+    "9:16": "1440x2560",
+    "4:3": "2304x1728",
+    "3:4": "1728x2304",
+    "3:2": "2496x1664",
+    "2:3": "1664x2496",
+    "21:9": "3024x1296",
+  },
+  "4k": {
+    "1:1": "4096x4096",
+    "16:9": "4096x2304",
+    "9:16": "2304x4096",
+    "4:3": "3648x2736",
+    "3:4": "2736x3648",
+    "3:2": "3936x2624",
+    "2:3": "2624x3936",
+    "21:9": "4096x1728",
+  },
+};
+
+const SEEDREAM_55_4K_SIZE_MAP = {
+  "1:1": "2880x2880",
+  "16:9": "3840x2160",
+  "9:16": "2160x3840",
+  "4:3": "3264x2448",
+  "3:4": "2448x3264",
+  "3:2": "3456x2304",
+  "2:3": "2304x3456",
+  "21:9": "3808x1632",
+};
+
+function isRatioString(value) {
+  return /^\d+:\d+$/.test(trimmed(value));
+}
+
+function isResolutionToken(value) {
+  return /^(1|1\.5|2|3|4)k$|^(1080|1440|2160)p$/i.test(trimmed(value));
+}
+
 function collectImages(req) {
   const urls = [];
   const push = function (entry) {
     if (typeof entry === "string" && trimmed(entry)) {
       urls.push(trimmed(entry));
-    } else if (entry && typeof entry === "object" && trimmed(entry.url)) {
-      urls.push(trimmed(entry.url));
+    } else if (entry && typeof entry === "object") {
+      if (trimmed(entry.__fileRef)) {
+        const ref = { __fileRef: trimmed(entry.__fileRef), encoding: trimmed(entry.encoding) || "dataUrl" };
+        if (trimmed(entry.mimeType)) ref.mimeType = trimmed(entry.mimeType);
+        urls.push(ref);
+      } else if (trimmed(entry.url)) {
+        urls.push(trimmed(entry.url));
+      }
     }
   };
   if (req.image !== undefined) {
@@ -190,13 +265,58 @@ function collectImages(req) {
   return urls;
 }
 
+function parseMultipartImageURLs(fields) {
+  const rawList = Array.isArray(fields && fields.image_urls) ? fields.image_urls : [];
+  const urls = [];
+  for (const raw of rawList) {
+    const s = trimmed(raw);
+    if (!s) continue;
+    if (s.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(s);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === "string" && trimmed(item)) urls.push(trimmed(item));
+            else if (item && typeof item === "object" && trimmed(item.url)) urls.push(trimmed(item.url));
+          }
+          continue;
+        }
+      } catch (e) {
+        // Ignore malformed JSON and treat as literal string if URL-like
+      }
+    }
+    if (/^https?:\/\//i.test(s)) urls.push(s);
+  }
+  return urls;
+}
+
+function collectMultipartFileRefs(files) {
+  if (!Array.isArray(files)) return [];
+  const refs = [];
+  for (const f of files) {
+    if (!f || typeof f !== "object" || !trimmed(f.ref)) continue;
+    const field = trimmed(f.field);
+    if (field === "image" || field === "image[]" || field.startsWith("image[")) {
+      refs.push({
+        __fileRef: trimmed(f.ref),
+        encoding: "dataUrl",
+        mimeType: trimmed(f.mimeType) || "image/png",
+      });
+    }
+  }
+  return refs;
+}
+
 function pixelCount(size) {
   const match = /^(\d{2,5})[x*](\d{2,5})$/i.exec(trimmed(size));
   return match ? Number(match[1]) * Number(match[2]) : 0;
 }
 
 function normalizeResolution(req, model) {
-  const size = (trimmed(req.size) || trimmed(req.resolution)).toLowerCase();
+  const rawSize = trimmed(req.size).toLowerCase();
+  const size = (isWxHSize(rawSize) || rawSize === "auto" || isResolutionToken(rawSize))
+    ? rawSize
+    : trimmed(req.resolution).toLowerCase();
   const pixels = pixelCount(size);
   if (hasModel(SEEDREAM_LAYER_MODELS, model)) {
     if (pixels) {
@@ -224,15 +344,30 @@ function normalizeResolution(req, model) {
     if (maxDim >= 3000) return "4k";
     if (maxDim >= 1800) return "2k";
   }
+  if (hasModel(SEEDREAM_NO_1K_MODELS, model)) return "2k";
   return "1k";
 }
 
 function seedreamSize(req, model) {
   const size = trimmed(req.size).toLowerCase();
   if (size === "auto" || isWxHSize(size)) return size;
-  if (/^(1|1\.5|2|3|4)k$/.test(size)) return size.toUpperCase();
-  if (!trimmed(req.resolution) && req.layer_decomposition === true) return "auto";
-  return normalizeResolution(req, model).toUpperCase();
+  let ratio = trimmed(req.aspect_ratio || req.ratio);
+  if (!ratio && isRatioString(size)) ratio = size;
+  if (!trimmed(req.resolution) && !isResolutionToken(size) && req.layer_decomposition === true) return "auto";
+  let res = normalizeResolution(req, model);
+  if (size === "4k" || size === "2160p") res = "4k";
+  else if (size === "3k") res = "4k";
+  if (ratio && ratio.toLowerCase() !== "auto") {
+    const map = res === "4k" && hasModel(SEEDREAM_55_MODELS, model)
+      ? SEEDREAM_55_4K_SIZE_MAP
+      : SEEDREAM_SIZE_MAP[res] || SEEDREAM_SIZE_MAP["2k"];
+    if (map && map[ratio]) return map[ratio];
+  }
+  if (/^(1|1\.5|2|3|4)k$/.test(size)) {
+    if (size === "1k" && hasModel(SEEDREAM_NO_1K_MODELS, model)) return "2K";
+    return size.toUpperCase();
+  }
+  return res.toUpperCase();
 }
 
 function seedreamImageTier(model, size) {
@@ -361,7 +496,14 @@ function decodeBody(ctx) {
   if (layered && !isLayerModel) {
     throw new Error("layer_decomposition is not supported by " + ctx.model);
   }
-  const images = collectImages(req);
+  let images = [];
+  if (ctx.body.kind === "multipart") {
+    images = parseMultipartImageURLs(ctx.body.fields || {});
+    if (images.length === 0) images = collectImages(req);
+    if (images.length === 0) images = collectMultipartFileRefs(ctx.body.files);
+  } else {
+    images = collectImages(req);
+  }
   if (layered) {
     if (images.length !== 1) throw new Error("layer decomposition requires exactly one input image");
   } else if (!trimmed(req.prompt)) {
@@ -371,11 +513,14 @@ function decodeBody(ctx) {
   if (ctx.operation === "edit" && images.length === 0) {
     throw new Error("image is required for edits");
   }
+  const normalized = Object.assign({}, req, { model: ctx.model, images: images });
+  delete normalized.image;
+  delete normalized.image_urls;
   return {
     kind: "submit",
     model: ctx.model,
     action: edit ? "edit_image" : "generate_image",
-    requestBody: Object.assign({}, req, { model: ctx.model }),
+    requestBody: normalized,
   };
 }
 
@@ -432,11 +577,14 @@ export function buildSubmitRequest(ctx) {
   };
   if (hasModel(PER_REQUEST_IMAGE_MODELS, model)) {
     body.size = normalizeResolution(req, model).toUpperCase();
+    const mjRatio = trimmed(req.aspect_ratio || req.ratio);
+    if (mjRatio && mjRatio.toLowerCase() !== "auto") body.aspect_ratio = mjRatio;
   } else {
     body.n = n;
-    if (trimmed(req.size)) body.size = trimmed(req.size);
+    if (isWxHSize(req.size)) body.size = trimmed(req.size);
     else body.resolution = normalizeResolution(req, model);
-    if (trimmed(req.aspect_ratio || req.ratio)) body.aspect_ratio = trimmed(req.aspect_ratio || req.ratio);
+    const ratio = trimmed(req.aspect_ratio || req.ratio) || (isRatioString(req.size) ? trimmed(req.size) : "");
+    if (ratio && ratio.toLowerCase() !== "auto") body.aspect_ratio = ratio;
     if (trimmed(req.negative_prompt)) body.negative_prompt = trimmed(req.negative_prompt);
     if (trimmed(req.output_format)) body.output_format = trimmed(req.output_format);
     if (typeof req.watermark === "boolean") body.watermark = req.watermark;

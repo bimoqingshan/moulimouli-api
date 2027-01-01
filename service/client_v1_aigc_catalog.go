@@ -3005,7 +3005,16 @@ func buildAIGCImageCapabilityConfig(modelKey, desc, tags string, schemaRes, sche
 		ratios = ratios5
 		defaultRatio = "16:9"
 	case strings.Contains(lower, "muse-image") || strings.Contains(lower, "niji"):
-		ratios = ratios10
+		if lower == "midjourney-niji-8" {
+			ratios = []string{"1:1", "16:9", "9:16", "4:3", "3:4"}
+			defaultRatio = "1:1"
+		} else {
+			ratios = ratios10
+		}
+	}
+	if lower == "doubao-seedream-5-5" || lower == "doubao-seedream-5-0-pro" || lower == "seedream-5.5" {
+		ratios = []string{"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"}
+		defaultRatio = "1:1"
 	}
 
 	// Resolutions
@@ -3057,6 +3066,9 @@ func buildAIGCImageCapabilityConfig(modelKey, desc, tags string, schemaRes, sche
 		defaultRes = "2k"
 	case strings.Contains(lower, "seedream-5.5-官转") || strings.Contains(lower, "seedream-5.0-pro-官转"):
 		addRes("1k", "1.5k", "2k")
+		defaultRes = "1k"
+	case lower == "doubao-seedream-5-5" || lower == "doubao-seedream-5-0-pro" || lower == "seedream-5.5":
+		addRes("1k", "2k")
 		defaultRes = "1k"
 	case strings.Contains(lower, "seedream"):
 		addRes("1k", "1.5k", "2k")
@@ -3166,6 +3178,9 @@ func buildAIGCImageCapabilityConfig(modelKey, desc, tags string, schemaRes, sche
 	outFmtValues := []string{}
 	outFmtDefault := "png"
 	switch {
+	case strings.HasPrefix(lower, "image2.5-") || strings.HasPrefix(lower, "image2.6-"):
+		outFmtSupported = true
+		outFmtValues = []string{"png"}
 	case strings.HasPrefix(lower, "gpt-image-2.6-flare") || strings.HasPrefix(lower, "gpt-image-2.6-sunburst") || lower == "gpt-image-2.6-1k2k4k" || lower == "gpt-image-2.6-稳定":
 		outFmtSupported = true
 		outFmtValues = []string{"png", "webp", "jpeg", "gif"}
@@ -3201,7 +3216,11 @@ func buildAIGCImageCapabilityConfig(modelKey, desc, tags string, schemaRes, sche
 	case strings.HasPrefix(lower, "grok-imagine-image"):
 		maxImages = 5
 	case strings.Contains(lower, "midjourney") || strings.Contains(lower, "niji"):
-		maxImages = 5
+		if lower == "midjourney-niji-8" {
+			maxImages = 14
+		} else {
+			maxImages = 5
+		}
 	}
 	if m := reMaxImagesDesc.FindStringSubmatch(desc); len(m) == 3 && !isUpscale {
 		raw := m[1]
@@ -3381,6 +3400,7 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 	ratios2 := []string{"16:9", "9:16"}
 
 	minSec, maxSec, defaultSec := 4, 30, 5
+	minImages := 0
 	var durationEnum []int
 	ratios := ratios7
 	defaultRatio := "adaptive"
@@ -3405,21 +3425,39 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		genAudioSupported, genAudioDefault = false, false
 		ops, defaultOp = []string{"reference_to_video"}, "reference_to_video"
 	case strings.HasPrefix(lower, "veo3.1-lite-hd"):
-		durationEnum, defaultSec = []int{4, 6, 8}, 8
+		durationEnum, defaultSec = []int{8}, 8
 		ratios, defaultRatio = ratios2, "16:9"
 		resolutions, defaultRes = []string{"1080p"}, "1080p"
 		maxImages, maxVideos, maxAudios = 3, 0, 0
 		maxTotalVidDur, maxTotalAudDur = 0, 0
 		promptMaxChars = 8000
+		genAudioSupported, genAudioDefault = false, false
 		ops = []string{"text_to_video", "image_to_video"}
 	case strings.HasPrefix(lower, "veo3.1-lite"):
-		durationEnum, defaultSec = []int{4, 6, 8}, 8
+		durationEnum, defaultSec = []int{8}, 8
 		ratios, defaultRatio = ratios2, "16:9"
 		resolutions, defaultRes = []string{"720p"}, "720p"
 		maxImages, maxVideos, maxAudios = 3, 0, 0
 		maxTotalVidDur, maxTotalAudDur = 0, 0
 		promptMaxChars = 8000
+		genAudioSupported, genAudioDefault = false, false
 		ops = []string{"text_to_video", "image_to_video"}
+	case lower == "gemini omni flash":
+		durationEnum, defaultSec = []int{10}, 10
+		ratios, defaultRatio = ratios2, "16:9"
+		resolutions, defaultRes = []string{"720p"}, "720p"
+		maxImages, maxVideos, maxAudios = 6, 0, 0
+		maxTotalVidDur, maxTotalAudDur = 0, 0
+		genAudioSupported, genAudioDefault = false, false
+		ops = []string{"text_to_video", "image_to_video"}
+	case lower == "gemini omni 1.2 flash":
+		durationEnum, defaultSec = []int{10, 15}, 10
+		ratios, defaultRatio = ratios2, "16:9"
+		resolutions, defaultRes = []string{"720p"}, "720p"
+		maxImages, maxVideos, maxAudios = 6, 0, 0
+		maxTotalVidDur, maxTotalAudDur = 0, 0
+		genAudioSupported, genAudioDefault = false, false
+		ops = []string{"text_to_video", "reference_to_video"}
 	case strings.HasPrefix(lower, "gemini omni"):
 		minSec, maxSec, defaultSec = 3, 15, 5
 		ratios, defaultRatio = ratios2, "16:9"
@@ -3435,12 +3473,16 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		maxTotalVidDur, maxTotalAudDur = 0, 15
 	case strings.HasPrefix(lower, "happywan"):
 		minSec, maxSec, defaultSec = 4, 45, 5
-		ratios, defaultRatio = ratios7, "adaptive"
+		if lower == "happywan or" {
+			ratios, defaultRatio = ratios6, "16:9"
+		} else {
+			ratios, defaultRatio = ratios7, "adaptive"
+		}
 		resolutions, defaultRes = []string{"480p", "720p", "1080p"}, "720p"
 		maxImages, maxVideos, maxAudios = 50, 10, 10
 		maxTotalVidDur, maxTotalAudDur = 45, 45
 		promptMaxChars = 25000
-		watermarkSupported = true
+		watermarkSupported = lower != "happywan or"
 		if lower == "happywan-deal" {
 			maxSec = 40
 			resolutions = []string{"480p", "720p"}
@@ -3464,7 +3506,12 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		maxImages, maxVideos, maxAudios = 10, 5, 5
 		maxTotalVidDur, maxTotalAudDur = 15, 15
 		promptMaxChars = 20000
-		watermarkSupported = true
+		if lower == "wan3.0-video-prime" {
+			genAudioSupported, genAudioDefault = false, false
+			watermarkSupported = false
+		} else {
+			watermarkSupported = true
+		}
 	case strings.HasPrefix(lower, "kling-4.5") || strings.HasPrefix(lower, "kling-4-5") || strings.HasPrefix(lower, "kling4.5"):
 		minSec, maxSec, defaultSec = 4, 45, 5
 		ratios, defaultRatio = ratios6, "16:9"
@@ -3499,6 +3546,12 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		maxImages, maxVideos, maxAudios = 9, 0, 3
 		maxTotalVidDur, maxTotalAudDur = 0, 15
 		genAudioSupported, genAudioDefault = false, false
+		if lower == "minimax-h3-fast" {
+			minImages = 1
+			ops, defaultOp = []string{"reference_to_video"}, "reference_to_video"
+		} else if lower == "minimax h3" {
+			ops = []string{"text_to_video", "reference_to_video"}
+		}
 	case strings.HasPrefix(lower, "minimax-h3"):
 		minSec, maxSec, defaultSec = 4, 30, 5
 		ratios, defaultRatio = ratios7, "adaptive"
@@ -3511,11 +3564,12 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		maxTotalVidDur, maxTotalAudDur = 15, 15
 	case strings.HasPrefix(lower, "pixverse-v7"):
 		minSec, maxSec, defaultSec = 4, 60, 5
-		ratios, defaultRatio = ratios9, "adaptive"
+		ratios, defaultRatio = ratios6, "16:9"
 		resolutions, defaultRes = []string{"480p", "720p", "1080p", "2k"}, "720p"
 		maxImages, maxVideos, maxAudios = 30, 5, 5
 		maxTotalVidDur, maxTotalAudDur = 30, 30
 		promptMaxChars = 20000
+		ops = []string{"text_to_video", "reference_to_video"}
 	case strings.HasPrefix(lower, "magi-2"):
 		minSec, maxSec, defaultSec = 4, 28, 5
 		ratios, defaultRatio = ratios6, "16:9"
@@ -3524,6 +3578,30 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		maxTotalVidDur, maxTotalAudDur = 30, 30
 		promptMaxChars = 15000
 		ops = []string{"text_to_video", "reference_to_video"}
+	case lower == "muse-video":
+		durationEnum, defaultSec = []int{10, 20, 30, 40, 50, 60}, 10
+		ratios, defaultRatio = []string{"16:9", "1:1", "3:4", "4:3", "9:16"}, "16:9"
+		resolutions, defaultRes = []string{"720p"}, "720p"
+		maxImages, maxVideos, maxAudios = 20, 0, 0
+		maxTotalVidDur, maxTotalAudDur = 0, 0
+		promptMaxChars = 10000
+		genAudioSupported, genAudioDefault = false, false
+	case lower == "muse-video 2.0":
+		durationEnum, defaultSec = []int{5, 10, 15, 20, 30, 40, 50, 60}, 5
+		ratios, defaultRatio = ratios6, "16:9"
+		resolutions, defaultRes = []string{"720p"}, "720p"
+		maxImages, maxVideos, maxAudios = 20, 5, 5
+		maxTotalVidDur, maxTotalAudDur = 30, 30
+		promptMaxChars = 10000
+		genAudioSupported, genAudioDefault = false, false
+	case lower == "muse-2.0":
+		minSec, maxSec, defaultSec = 4, 15, 5
+		ratios, defaultRatio = ratios6, "16:9"
+		resolutions, defaultRes = []string{"720p"}, "720p"
+		maxImages, maxVideos, maxAudios = 20, 5, 0
+		maxTotalVidDur, maxTotalAudDur = 30, 0
+		promptMaxChars = 10000
+		genAudioSupported, genAudioDefault = false, false
 	case strings.HasPrefix(lower, "muse-"):
 		minSec, maxSec, defaultSec = 4, 30, 5
 		ratios, defaultRatio = ratios6, "16:9"
@@ -3531,6 +3609,7 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		maxImages, maxVideos, maxAudios = 20, 5, 5
 		maxTotalVidDur, maxTotalAudDur = 30, 30
 		promptMaxChars = 10000
+		genAudioSupported, genAudioDefault = false, false
 	case strings.Contains(lower, "seedance-2-0") || strings.Contains(lower, "seedance-2.0") || strings.Contains(lower, "seedance2.0"):
 		minSec, maxSec, defaultSec = 4, 15, 5
 		ratios, defaultRatio = ratios7, "adaptive"
@@ -3565,6 +3644,29 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		}
 		maxTotalVidDur, maxTotalAudDur = 30, 30
 		ops = []string{"text_to_video", "image_to_video", "reference_to_video", "audio_to_video"}
+		if lower == "doubao-seedance-2-6-261215" || lower == "doubao-seedance-2-6-flash-261215" {
+			watermarkSupported = true
+			genAudioSupported, genAudioDefault = true, true
+		} else if lower == "seedance-2.6 jm" || lower == "seedance-2.6-flash jm" {
+			ratios, defaultRatio = ratios6, "16:9"
+			genAudioSupported, genAudioDefault = false, false
+			watermarkSupported = false
+		} else if lower == "seedance-2.6 special" {
+			minSec, maxSec, defaultSec = 10, 30, 10
+			genAudioSupported, genAudioDefault = false, false
+			watermarkSupported = false
+			ops = []string{"text_to_video", "reference_to_video", "audio_to_video"}
+		} else if lower == "seedance-2.6-flash-w" || lower == "seedance-2.6-flash or-t" || lower == "seedance-2.5-flash single" {
+			ops = []string{"text_to_video", "reference_to_video", "audio_to_video"}
+			if lower == "seedance-2.6-flash or-t" || lower == "seedance-2.5-flash single" {
+				ratios, defaultRatio = ratios6, "16:9"
+				genAudioSupported, genAudioDefault = false, false
+			}
+		} else if lower == "seedance-2.0-fast or-t" {
+			ratios, defaultRatio = ratios6, "16:9"
+			genAudioSupported, genAudioDefault = false, false
+			ops = []string{"text_to_video", "reference_to_video", "audio_to_video"}
+		}
 	}
 
 	if lower == "minimax-h3" || lower == "minimax-h3-max" {
@@ -3682,9 +3784,10 @@ func buildAIGCVideoCapabilityConfig(modelKey, desc, routeConstraint string, tier
 		}
 	}
 
+	_ = ratios9
 	refs := map[string]any{
 		"promptMaxChars": promptMaxChars,
-		"minImages":      0,
+		"minImages":      minImages,
 		"maxImages":      maxImages,
 		"maxImageBytes":  30 * 1024 * 1024,
 		"maxVideos":      maxVideos,

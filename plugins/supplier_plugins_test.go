@@ -220,7 +220,7 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 
 	t.Run("yuxibox-video v2 usage profiles cover all 47 models", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "yuxibox-video")
-		assert.Equal(t, "2.1.0", plugin.Meta.Version)
+		assert.Equal(t, "2.2.0", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 47)
 		assert.Contains(t, plugin.Meta.Models, "MiniMax-H3")
 		h3, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
@@ -303,8 +303,22 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 			})
 		}
 
-		_, err = decodeVideoRequest(t, plugin, "happywan", map[string]any{"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}})
-		require.ErrorContains(t, err, "reference_seconds")
+		noRefReq, err := decodeVideoRequest(t, plugin, "happywan", map[string]any{"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}})
+		require.NoError(t, err)
+		noRefUsage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{"model": "happywan", "requestBody": noRefReq["requestBody"]})
+		require.NoError(t, err)
+		assert.Equal(t, int64(45), noRefUsage["reference_seconds"])
+		assert.Equal(t, "reserved", noRefUsage["reference_duration_source"])
+		noFrameDescRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": "minimax-h3-fast", "upstreamModel": "minimax-h3-fast", "baseUrl": "https://yuxibox.xyz", "apiKey": "sk-test",
+			"requestBody": map[string]any{"prompt": "clip", "first_frame": "https://cdn.example/a.png", "last_frame": "https://cdn.example/b.png", "ratio": "adaptive"},
+		})
+		require.NoError(t, err)
+		noFrameBody := noFrameDescRaw.(map[string]any)["body"].(map[string]any)
+		assert.NotContains(t, noFrameBody, "first_frame")
+		assert.NotContains(t, noFrameBody, "last_frame")
+		assert.NotContains(t, noFrameBody, "ratio")
+		assert.Equal(t, []any{"https://cdn.example/a.png", "https://cdn.example/b.png"}, noFrameBody["images"])
 		refTask := map[string]any{"model": "happywan", "requestBody": map[string]any{
 			"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}, "reference_seconds": 4,
 		}}
@@ -613,7 +627,7 @@ func TestUnifiedVideoFirstLastFrameAndDraftFields(t *testing.T) {
 	}{
 		{key: "yuxibox-video", model: "seedance2.5-Y", baseURL: "https://yuxibox.xyz"},
 		{key: "mili-video", model: "bd-seedance2.5", baseURL: "https://miliapi.com"},
-		{key: "tack2ai-video", model: "wan3.0-video", baseURL: "https://ai.tack2ai.cn"},
+		{key: "tack2ai-video", model: "doubao-seedance-2-5-260628", baseURL: "https://ai.tack2ai.cn"},
 	}
 	for _, tc := range supplierCases {
 		t.Run(tc.key+" supports frames, draft and last_frame_url", func(t *testing.T) {
@@ -936,7 +950,7 @@ func TestUnifiedImageLayerDecomposition(t *testing.T) {
 func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 	t.Run("tack2ai-video v2 covers all 59 models, case mapping, upscale, smart duration, and archiving", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-video")
-		assert.Equal(t, "2.1.2", plugin.Meta.Version)
+		assert.Equal(t, "2.2.0", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 59)
 
 		for _, m := range plugin.Meta.Models {
@@ -1095,8 +1109,128 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(3), fromRequest["reference_seconds"])
 		assert.Equal(t, "declared", fromRequest["reference_duration_source"])
-		_, err = decodeVideoRequest(t, plugin, "wan3.0-video", map[string]any{"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}})
-		require.ErrorContains(t, err, "reference_seconds")
+		wanNoRef, err := decodeVideoRequest(t, plugin, "wan3.0-video", map[string]any{"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}})
+		require.NoError(t, err)
+		wanNoRefUsage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{"model": "wan3.0-video", "requestBody": wanNoRef["requestBody"]})
+		require.NoError(t, err)
+		assert.Equal(t, int64(15), wanNoRefUsage["reference_seconds"])
+		assert.Equal(t, "reserved", wanNoRefUsage["reference_duration_source"])
+
+		// Verify TD video mode inference, parameter whitelists, ratio filtering, and duration normalization.
+		for _, tc := range []struct {
+			name      string
+			model     string
+			req       map[string]any
+			wantMode  string
+			wantRatio any
+			hasRatio  bool
+			wantRes   string
+			wantDur   int64
+			hasParams bool
+			checkP    func(t *testing.T, p map[string]any)
+			wantMedia []string
+		}{
+			{
+				name: "seedance-2.6-flash jm t2v strips adaptive and params",
+				model: "seedance-2.6-flash jm",
+				req: map[string]any{"prompt": "waves", "ratio": "adaptive", "resolution": "720p", "seconds": 5, "generate_audio": true, "watermark": false},
+				wantMode: "text_to_video", hasRatio: false, wantRes: "720p", wantDur: 5, hasParams: false,
+			},
+			{
+				name: "seedance-2.6-flash jm single reference_image uses multi_ref",
+				model: "seedance-2.6-flash jm",
+				req: map[string]any{"prompt": "waves", "images": []any{map[string]any{"url": "https://cdn.example/r.png", "role": "reference_image"}}, "resolution": "480p", "seconds": 5},
+				wantMode: "multi_ref", hasRatio: false, wantRes: "480p", wantDur: 5, hasParams: false, wantMedia: []string{"reference_image"},
+			},
+			{
+				name: "seedance-2.6-flash jm single first_frame uses image_to_video",
+				model: "seedance-2.6-flash jm",
+				req: map[string]any{"prompt": "waves", "first_frame": "https://cdn.example/f.png", "resolution": "720p", "seconds": 5},
+				wantMode: "image_to_video", hasRatio: false, wantRes: "720p", wantDur: 5, hasParams: false, wantMedia: []string{"first_frame"},
+			},
+			{
+				name: "minimax h3 downgrades frames to reference_image and strips params",
+				model: "minimax h3",
+				req: map[string]any{"prompt": "hero", "first_frame": "https://cdn.example/f.png", "last_frame": "https://cdn.example/l.png", "ratio": "adaptive", "generate_audio": false},
+				wantMode: "multi_ref", hasRatio: false, wantRes: "768p", wantDur: 5, hasParams: false, wantMedia: []string{"reference_image", "reference_image"},
+			},
+			{
+				name: "muse-video clamps default duration to 10 and omits params",
+				model: "muse-video",
+				req: map[string]any{"prompt": "forest", "ratio": "adaptive", "generate_audio": true},
+				wantMode: "text_to_video", hasRatio: false, wantRes: "720p", wantDur: 10, hasParams: false,
+			},
+			{
+				name: "muse-video snaps invalid 5s duration to 10s",
+				model: "muse-video",
+				req: map[string]any{"prompt": "forest", "seconds": 5},
+				wantMode: "text_to_video", hasRatio: false, wantRes: "720p", wantDur: 10, hasParams: false,
+			},
+			{
+				name: "muse-2.0 forces 720p and omits params",
+				model: "muse-2.0",
+				req: map[string]any{"prompt": "sky", "resolution": "1080p", "ratio": "16:9", "generate_audio": true},
+				wantMode: "text_to_video", hasRatio: true, wantRatio: "16:9", wantRes: "720p", wantDur: 5, hasParams: false,
+			},
+			{
+				name: "wan3.0-video maps generate_audio to audio and strips draft/return_last_frame",
+				model: "wan3.0-video",
+				req: map[string]any{"prompt": "city", "generate_audio": true, "watermark": false, "draft": true, "return_last_frame": true, "ratio": "adaptive"},
+				wantMode: "text_to_video", hasRatio: true, wantRatio: "adaptive", wantRes: "720P", wantDur: 5, hasParams: true,
+				checkP: func(t *testing.T, p map[string]any) {
+					assert.Equal(t, true, p["audio"])
+					assert.Equal(t, false, p["watermark"])
+					assert.NotContains(t, p, "generate_audio")
+					assert.NotContains(t, p, "draft")
+					assert.NotContains(t, p, "return_last_frame")
+				},
+			},
+			{
+				name: "doubao-seedance-2-6-261215 keeps generate_audio, watermark and adaptive",
+				model: "doubao-seedance-2-6-261215",
+				req: map[string]any{"prompt": "city", "generate_audio": true, "watermark": false, "draft": true, "ratio": "adaptive"},
+				wantMode: "text_to_video", hasRatio: true, wantRatio: "adaptive", wantRes: "720p", wantDur: 5, hasParams: true,
+				checkP: func(t *testing.T, p map[string]any) {
+					assert.Equal(t, true, p["generate_audio"])
+					assert.Equal(t, false, p["watermark"])
+					assert.NotContains(t, p, "draft")
+				},
+			},
+			{
+				name: "seedance-2.6 Special enforces min duration 10 and multi_ref",
+				model: "seedance-2.6 Special",
+				req: map[string]any{"prompt": "epic", "first_frame": "https://cdn.example/f.png", "seconds": 5, "ratio": "adaptive"},
+				wantMode: "multi_ref", hasRatio: true, wantRatio: "adaptive", wantRes: "720p", wantDur: 10, hasParams: false, wantMedia: []string{"reference_image"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				descRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+					"model": tc.model, "upstreamModel": tc.model, "baseUrl": "https://ai.tack2ai.cn", "apiKey": "sk-test", "requestBody": tc.req,
+				})
+				require.NoError(t, err)
+				body := descRaw.(map[string]any)["body"].(map[string]any)
+				assert.Equal(t, tc.wantMode, body["mode"])
+				assert.Equal(t, tc.wantRes, body["resolution"])
+				assert.Equal(t, tc.wantDur, body["duration"])
+				r, hasR := body["ratio"]
+				assert.Equal(t, tc.hasRatio, hasR)
+				if tc.hasRatio {
+					assert.Equal(t, tc.wantRatio, r)
+				}
+				p, hasP := body["parameters"]
+				assert.Equal(t, tc.hasParams, hasP)
+				if tc.hasParams && tc.checkP != nil {
+					tc.checkP(t, p.(map[string]any))
+				}
+				if len(tc.wantMedia) > 0 {
+					media := body["input"].(map[string]any)["media"].([]any)
+					require.Len(t, media, len(tc.wantMedia))
+					for i, wantType := range tc.wantMedia {
+						assert.Equal(t, wantType, media[i].(map[string]any)["type"])
+					}
+				}
+			})
+		}
 
 		// Non-smart model rejects -1 duration.
 		_, err = decodeVideoRequest(t, plugin, "minimax h3", map[string]any{"model": "minimax h3", "prompt": "bad", "seconds": -1})
@@ -1130,7 +1264,7 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 
 	t.Run("tack2ai-image v1 covers all 26 models, family sizes, layers, sync/async, and payload billing", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-image")
-		assert.Equal(t, "1.0.2", plugin.Meta.Version)
+		assert.Equal(t, "1.1.0", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 26)
 
 		for _, m := range plugin.Meta.Models {
@@ -1203,8 +1337,60 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		require.NoError(t, err)
 		layerDesc := layerSubmitRaw.(map[string]any)
 		assert.Equal(t, "https://ai.tack2ai.cn/v1/images/edits", layerDesc["url"])
+		assert.Equal(t, "td.image.v1", layerDesc["headers"].(map[string]any)["X-TD-Contract"])
+		assert.Equal(t, []any{"https://cdn.example/poster.png"}, layerDesc["body"].(map[string]any)["image"])
+		assert.NotContains(t, layerDesc["body"].(map[string]any), "images")
 		assert.Equal(t, true, layerDesc["body"].(map[string]any)["layer"])
 		assert.Equal(t, int64(6), layerDesc["body"].(map[string]any)["layer_max_count"])
+
+		// GPT-Image maps (aspect_ratio, resolution) to exact valid pixel size.
+		gpt2kRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": "gpt-image-2.6-flare", "upstreamModel": "gpt-image-2.6-flare", "baseUrl": "https://ai.tack2ai.cn", "apiKey": "sk-test",
+			"requestBody": map[string]any{"prompt": "banner", "aspect_ratio": "16:9", "resolution": "2k", "output_format": "webp"},
+		})
+		require.NoError(t, err)
+		gpt2kBody := gpt2kRaw.(map[string]any)["body"].(map[string]any)
+		assert.Equal(t, "2048x1152", gpt2kBody["size"])
+		assert.Equal(t, "png", gpt2kBody["output_format"])
+
+		gpt4kRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": "gpt-image-2.6-flare", "upstreamModel": "gpt-image-2.6-flare", "baseUrl": "https://ai.tack2ai.cn", "apiKey": "sk-test",
+			"requestBody": map[string]any{"prompt": "poster", "size": "9:16", "resolution": "4k"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "2160x3840", gpt4kRaw.(map[string]any)["body"].(map[string]any)["size"])
+
+		// Multipart edit prefers image_urls (for nano-banana-3) and falls back to __fileRef dataUrl.
+		mpURLDecoded, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_image", jsplugin.ProtocolRequestContext{
+			RouteRequestContext: jsplugin.RouteRequestContext{
+				Path: "/v1/images/edits", Method: "POST",
+				Body: map[string]any{
+					"kind":   "multipart",
+					"fields": map[string]any{"model": []any{"nano-banana-3"}, "prompt": []any{"relight"}, "image_urls": []any{"https://cdn.example/src.png"}},
+					"files":  []any{map[string]any{"ref": "request_file:image", "field": "image", "filename": "a.png", "mimeType": "image/png", "size": 100}},
+				},
+			},
+			Protocol: "openai_image", Operation: "edit", Model: "nano-banana-3",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []any{"https://cdn.example/src.png"}, mpURLDecoded.Result["requestBody"].(map[string]any)["images"])
+
+		mpFileDecoded, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_image", jsplugin.ProtocolRequestContext{
+			RouteRequestContext: jsplugin.RouteRequestContext{
+				Path: "/v1/images/edits", Method: "POST",
+				Body: map[string]any{
+					"kind":   "multipart",
+					"fields": map[string]any{"model": []any{"gpt-image-2.6-flare"}, "prompt": []any{"relight"}},
+					"files":  []any{map[string]any{"ref": "request_file:image", "field": "image", "filename": "a.png", "mimeType": "image/png", "size": 100}},
+				},
+			},
+			Protocol: "openai_image", Operation: "edit", Model: "gpt-image-2.6-flare",
+		})
+		require.NoError(t, err)
+		fileImgs := mpFileDecoded.Result["requestBody"].(map[string]any)["images"].([]any)
+		require.Len(t, fileImgs, 1)
+		assert.Equal(t, "request_file:image", fileImgs[0].(map[string]any)["__fileRef"])
+		assert.Equal(t, "dataUrl", fileImgs[0].(map[string]any)["encoding"])
 
 		// Sync immediate vs async submit + payload-based extractUsageOnComplete.
 		syncRaw, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse",
@@ -1238,7 +1424,7 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 
 	t.Run("tack2ai-audio v1 covers all 4 models, explicit mode, archiving, artifacts, and ceiling seconds", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-audio")
-		assert.Equal(t, "1.0.3", plugin.Meta.Version)
+		assert.Equal(t, "1.1.0", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 4)
 
 		for _, m := range plugin.Meta.Models {
@@ -1306,7 +1492,17 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		require.NoError(t, err)
 		submitDesc := submitRaw.(map[string]any)
 		assert.Equal(t, "https://ai.tack2ai.cn/v1/audio/tasks", submitDesc["url"])
+		assert.Equal(t, "td.audio.v1", submitDesc["headers"].(map[string]any)["X-TD-Contract"])
 		assert.Equal(t, "audio_generation", submitDesc["body"].(map[string]any)["mode"])
+
+		// seed-audio-1.5 OR reserves 6 * langs when source_seconds omitted.
+		orNoDurUsage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
+			"model": "seed-audio-1.5 OR", "upstreamModel": "seed-audio-1.5 OR",
+			"requestBody": map[string]any{"model": "seed-audio-1.5 OR", "mode": "audio_separation", "audios": []any{"https://cdn.example/mix.wav"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, int64(6), orNoDurUsage["count"])
+		assert.Equal(t, "reserved", orNoDurUsage["duration_source"])
 
 		// Archiving stays IN_PROGRESS, ready completes.
 		archivingRaw, err := plugin.Engine.Call(t.Context(), "parseTaskResult", map[string]any{}, map[string]any{
@@ -1454,7 +1650,7 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 
 	t.Run("kemei-video covers frames, draft, smart duration, settlement, and artifacts", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "kemei-video")
-		assert.Equal(t, "1.0.4", plugin.Meta.Version)
+		assert.Equal(t, "1.0.5", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 63)
 		assert.Subset(t, plugin.Meta.Models, []string{"MiniMax-H3", "MiniMax-H3-Max"})
 
@@ -1467,6 +1663,22 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 			require.NoError(t, err, "model %s extractUsage failed", m)
 			assert.NotEmpty(t, usage, "model %s returned empty usage", m)
 		}
+
+		// Forbids adaptive ratio on pixverse-v7, muse-video-2, magi-2 and normalizes MiniMax-H3 720p->768p.
+		for _, m := range []string{"pixverse-v7", "muse-video-2", "magi-2"} {
+			rRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+				"model": m, "upstreamModel": m, "baseUrl": "https://token.xinhankr.com", "apiKey": "sk-test",
+				"requestBody": map[string]any{"model": m, "prompt": "clip", "ratio": "adaptive", "seconds": 5},
+			})
+			require.NoError(t, err)
+			assert.NotContains(t, rRaw.(map[string]any)["body"].(map[string]any), "ratio", m)
+		}
+		h3Raw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": "MiniMax-H3", "upstreamModel": "MiniMax-H3", "baseUrl": "https://token.xinhankr.com", "apiKey": "sk-test",
+			"requestBody": map[string]any{"model": "MiniMax-H3", "prompt": "clip", "resolution": "720p"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "768p", h3Raw.(map[string]any)["body"].(map[string]any)["resolution"])
 
 		// First/last frame and draft fields.
 		decoded, err := decodeVideoRequest(t, plugin, "doubao-seedance-2-6-261215", map[string]any{
@@ -1582,7 +1794,7 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 
 	t.Run("kemei-image covers 18 models, layer decomposition, payload counting, and MJ per-request billing", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "kemei-image")
-		assert.Equal(t, "1.0.3", plugin.Meta.Version)
+		assert.Equal(t, "1.1.0", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 18)
 
 		for _, m := range plugin.Meta.Models {
@@ -1592,6 +1804,50 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 			require.NoError(t, err, "model %s extractUsage failed", m)
 			assert.NotEmpty(t, usage)
 		}
+
+		// Seedream 5.5 maps (size:"16:9", resolution:"2k") to 2560x1440 without losing resolution;
+		// Seedream 5.0 clamps 1k->2k; qwen-image-3.0-pro keeps resolution + aspect_ratio.
+		sr55Raw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": "doubao-seedream-5-5-261028", "upstreamModel": "doubao-seedream-5-5-261028",
+			"baseUrl": "https://token.xinhankr.com", "apiKey": "sk-test",
+			"requestBody": map[string]any{"prompt": "banner", "size": "16:9", "resolution": "2k"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "2560x1440", sr55Raw.(map[string]any)["body"].(map[string]any)["size"])
+
+		sr50Raw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": "doubao-seedream-5-0-260128", "upstreamModel": "doubao-seedream-5-0-260128",
+			"baseUrl": "https://token.xinhankr.com", "apiKey": "sk-test",
+			"requestBody": map[string]any{"prompt": "banner", "resolution": "1k"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "2K", sr50Raw.(map[string]any)["body"].(map[string]any)["size"])
+
+		qwRaw, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"model": "qwen-image-3.0-pro", "upstreamModel": "qwen-image-3.0-pro",
+			"baseUrl": "https://token.xinhankr.com", "apiKey": "sk-test",
+			"requestBody": map[string]any{"prompt": "logo", "size": "16:9", "resolution": "2k"},
+		})
+		require.NoError(t, err)
+		qwBody := qwRaw.(map[string]any)["body"].(map[string]any)
+		assert.NotContains(t, qwBody, "size")
+		assert.Equal(t, "2k", qwBody["resolution"])
+		assert.Equal(t, "16:9", qwBody["aspect_ratio"])
+
+		// Multipart edit with files fallback.
+		kmMP, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_image", jsplugin.ProtocolRequestContext{
+			RouteRequestContext: jsplugin.RouteRequestContext{
+				Path: "/v1/images/edits", Method: "POST",
+				Body: map[string]any{
+					"kind":   "multipart",
+					"fields": map[string]any{"model": []any{"doubao-seedream-5-5-261028"}, "prompt": []any{"edit"}},
+					"files":  []any{map[string]any{"ref": "request_file:image", "field": "image", "filename": "a.png", "mimeType": "image/png", "size": 100}},
+				},
+			},
+			Protocol: "openai_image", Operation: "edit", Model: "doubao-seedream-5-5-261028",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "request_file:image", kmMP.Result["requestBody"].(map[string]any)["images"].([]any)[0].(map[string]any)["__fileRef"])
 
 		// Seedream 5.5 layer decomposition without prompt and size auto.
 		layerDec, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_image", jsplugin.ProtocolRequestContext{
@@ -1720,7 +1976,7 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 		const audio = "https://cdn.example/a.wav"
 		const video = "https://cdn.example/v.mp4"
 		plugin := loadSupplierPlugin(t, "kemei-audio")
-		assert.Equal(t, "1.1.0", plugin.Meta.Version)
+		assert.Equal(t, "1.1.1", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 3)
 
 		decode := func(body map[string]any) (map[string]any, error) {
@@ -1749,6 +2005,8 @@ func TestKeMeiSupplierPlugins(t *testing.T) {
 			{"legacy dubbing", "dubbing", map[string]any{"dubbing_video": video, "dubbing_config": custom}, []string{"dubbing_video"}},
 			{"legacy reference", "video_ref", map[string]any{"prompt": "foley", "videos": []any{video}}, []string{"text", "reference_video"}},
 			{"structured", "text", map[string]any{"content": []any{map[string]any{"type": "text", "text": "read"}, speaker}}, []string{"text", "reference_audio"}},
+			{"alloy ignored", "text", map[string]any{"mode": "audio_generation", "prompt": "hi", "voice": "alloy"}, []string{"text"}},
+			{"video_dubbing alias", "dubbing", map[string]any{"mode": "video_dubbing", "videos": []any{video}, "dubbing_config": dubbing}, []string{"dubbing_video"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				ctx, err := decode(tc.fields)

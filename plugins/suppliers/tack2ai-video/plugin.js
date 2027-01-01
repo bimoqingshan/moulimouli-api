@@ -241,7 +241,7 @@ export const meta = {
     en: "Tack2AI video generation via unified Video API",
     zh: "源点视频生成统一协议适配",
   },
-  version: "2.1.2",
+  version: "2.2.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://ai.tack2ai.cn",
   models: ALL_VIDEO_MODELS,
@@ -271,6 +271,81 @@ function hasModel(list, model) {
 
 function currentModel(ctx) {
   return trimmed(ctx && (ctx.upstreamModel || ctx.model));
+}
+
+const MODES_ALL = ["text_to_video", "image_to_video", "first_last_frame", "multi_ref"];
+const MODES_NO_FLF = ["text_to_video", "image_to_video", "multi_ref"];
+const MODES_MULTI_ONLY = ["text_to_video", "multi_ref"];
+
+const SEEDANCE_20_PARAMS = ["execution_expires_after", "generate_audio", "priority", "return_last_frame", "watermark"];
+const SEEDANCE_25_PARAMS = ["draft", "execution_expires_after", "generate_audio", "omni_reference_task_type", "output_format", "priority", "return_last_frame", "watermark"];
+const SEEDANCE_26_PARAMS = ["generate_audio", "return_last_frame", "watermark"];
+const SEEDANCE_25_JM_PARAMS = ["draft", "generate_audio", "omni_reference_task_type", "output_format", "return_last_frame", "watermark"];
+const SEEDANCE_25_FLASH_JM_PARAMS = ["generate_audio", "omni_reference_task_type", "output_format", "return_last_frame", "watermark"];
+
+const VIDEO_MODEL_CONTRACTS = {
+  "Veo3.1-Lite": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", durationEnum: [8], defaultDuration: 8 },
+  "Veo3.1-Lite-HD": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["1080p"], defaultResolution: "1080p", durationEnum: [8], defaultDuration: 8 },
+  "veo-3.1-lite": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", durationEnum: [8], defaultDuration: 8 },
+  "veo-3.1-lite-hd": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["1080p"], defaultResolution: "1080p", durationEnum: [8], defaultDuration: 8 },
+  "Gemini Omni Flash": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", durationEnum: [10], defaultDuration: 10 },
+  "gemini-omni-flash": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", durationEnum: [10], defaultDuration: 10 },
+  "Gemini Omni 1.2 Flash": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", durationEnum: [10, 15], defaultDuration: 10 },
+  "gemini-omni-1.2-flash": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", durationEnum: [10, 15], defaultDuration: 10 },
+  HappyWan: { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p", minDuration: 4, maxDuration: 45, defaultDuration: 5 },
+  "HappyWan OR": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p", minDuration: 4, maxDuration: 45, defaultDuration: 5 },
+  "HappyWan-prime": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p", minDuration: 4, maxDuration: 45, defaultDuration: 5 },
+  "Kling-4.0 OR-s": { modes: MODES_MULTI_ONLY, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p", "1080p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "kling-4.5": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "1080p"], defaultResolution: "480p", minDuration: 4, maxDuration: 45, defaultDuration: 5 },
+  "kling-4.5 OR": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "1080p"], defaultResolution: "480p", minDuration: 4, maxDuration: 45, defaultDuration: 5 },
+  "MAGI-2": { modes: MODES_MULTI_ONLY, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: ["enhance_prompt", "generate_audio", "seed", "storage_mode"], resolutions: ["1080p"], defaultResolution: "1080p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "magi-2 OR-t": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["1080p"], defaultResolution: "1080p", minDuration: 4, maxDuration: 28, defaultDuration: 5 },
+  "MAGI-2 OR": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["1080p"], defaultResolution: "1080p", minDuration: 4, maxDuration: 28, defaultDuration: 5 },
+  "magi2.5-a": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["1080p"], defaultResolution: "1080p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "minimax h3": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "768p"], defaultResolution: "768p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "minimax-h3": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "768p"], defaultResolution: "768p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "minimax-h3-max": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["480P", "768P"], defaultResolution: "768P", minDuration: 5, maxDuration: 15, defaultDuration: 5 },
+  "muse-2.0": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "muse-video": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", durationEnum: [10, 20, 30, 40, 50, 60], defaultDuration: 10 },
+  "muse-video 2.0": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p", "1080p"], defaultResolution: "720p", durationEnum: [5, 10, 15, 20, 30, 40, 50, 60], defaultDuration: 5 },
+  "muse-video-2.0": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p", "1080p"], defaultResolution: "720p", durationEnum: [5, 10, 15, 20, 30, 40, 50, 60], defaultDuration: 5 },
+  "PixVerse-V7": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p", "1080p", "2k"], defaultResolution: "720p", minDuration: 4, maxDuration: 60, defaultDuration: 5 },
+  "PixVerse-V7 OR": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p", "1080p", "2k"], defaultResolution: "720p", minDuration: 4, maxDuration: 60, defaultDuration: 5 },
+  "wan3.0-video": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: ["audio", "prompt_extend", "seed", "watermark"], resolutions: ["480P", "720P", "1080P"], defaultResolution: "720P", minDuration: 2, maxDuration: 30, defaultDuration: 5 },
+  "wan3.0-video-prime": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["480P", "720P", "1080P"], defaultResolution: "1080P", minDuration: 2, maxDuration: 30, defaultDuration: 5 },
+  "doubao-seedance-2-0-260128": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_20_PARAMS, resolutions: ["480p", "720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "doubao-seedance-2-0-fast-260128": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_20_PARAMS, resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "doubao-seedance-2-0-mini-260615": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_20_PARAMS, resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "doubao-seedance-2-5-260628": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_25_PARAMS, resolutions: ["480p", "720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "doubao-seedance-2-5-flash-261115": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: ["generate_audio"], resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "doubao-seedance-2-6-261215": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_26_PARAMS, resolutions: ["720p", "1080p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "doubao-seedance-2-6-flash-261215": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_26_PARAMS, resolutions: ["720p", "1080p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.0 jm": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_26_PARAMS, resolutions: ["480p", "720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "seedance-2.0-fast jm": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_26_PARAMS, resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "seedance-2.0-mini jm": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_26_PARAMS, resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "seedance-2.5 jm": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_25_JM_PARAMS, resolutions: ["480p", "720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.5-flash jm": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: SEEDANCE_25_FLASH_JM_PARAMS, resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.6 jm": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.6-flash jm": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.0 OR-t": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["480p", "720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "seedance-2.0-fast OR-t": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p"], defaultResolution: "480p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "seedance-2.0-mini OR-t": { modes: MODES_MULTI_ONLY, supportsFrames: false, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["480p", "720p"], defaultResolution: "480p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "seedance-2-0-mini OR-t": { modes: MODES_MULTI_ONLY, supportsFrames: false, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["480p", "720p"], defaultResolution: "480p", minDuration: 4, maxDuration: 15, defaultDuration: 5 },
+  "seedance-2.5 OR-t": { modes: MODES_ALL, supportsFrames: true, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.5 stable": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["480p", "720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 5, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.5 OR-s": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 5, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.5-flash OR-s": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 5, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.5-flash OR-t": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.5-flash single": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.6 OR-s": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.6 OR-t": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+  "seedance-2.6 Special": { modes: MODES_MULTI_ONLY, supportsFrames: false, allowAdaptiveRatio: true, allowedParams: [], resolutions: ["720p", "1080p", "4k"], defaultResolution: "720p", minDuration: 10, maxDuration: 30, defaultDuration: 10 },
+  "seedance-2.6-flash OR-t": { modes: MODES_NO_FLF, supportsFrames: false, allowAdaptiveRatio: false, allowedParams: [], resolutions: ["480p", "720p"], defaultResolution: "720p", minDuration: 4, maxDuration: 30, defaultDuration: 5 },
+};
+
+function modelContract(model) {
+  const m = trimmed(model);
+  return VIDEO_MODEL_CONTRACTS[upstreamModelName(m)] || VIDEO_MODEL_CONTRACTS[m] || null;
 }
 
 function upstreamModelName(model) {
@@ -334,6 +409,14 @@ function upstreamResolution(req, model) {
   const m = trimmed(model);
   const explicit = hasExplicitResolution(req);
   const res = normalizeResolution(req);
+  const contract = modelContract(m);
+  if (contract && Array.isArray(contract.resolutions) && contract.resolutions.length > 0) {
+    if (!explicit) return contract.defaultResolution || contract.resolutions[0];
+    for (const candidate of contract.resolutions) {
+      if (candidate.toLowerCase() === res) return candidate;
+    }
+    return contract.defaultResolution || contract.resolutions[0];
+  }
   if (m === "wan3.0-video") {
     if (!explicit) return "720P";
     if (res === "1080p") return "1080P";
@@ -375,11 +458,14 @@ function smartMaxForModel(model) {
 
 function normalizeSeconds(req, model, forBilling) {
   const raw = rawDurationValue(req);
-  if (model === "Gemini Omni 1.2 Flash") {
+  const contract = modelContract(model);
+  if (model === "Gemini Omni 1.2 Flash" || model === "gemini-omni-1.2-flash") {
     if (raw === undefined || raw === null || raw === "") return 10;
     if (Number(raw) !== 10 && Number(raw) !== 15) throw new Error("seconds must be 10 or 15");
   }
-  if (raw === undefined || raw === null || raw === "") return 5;
+  if (raw === undefined || raw === null || raw === "") {
+    return (contract && contract.defaultDuration) || 5;
+  }
   const num = Number(raw);
   const smartMax = smartMaxForModel(model);
   if (num === -1 && smartMax > 0) {
@@ -388,7 +474,27 @@ function normalizeSeconds(req, model, forBilling) {
   if (!Number.isFinite(num) || num < 1 || num > 3600) {
     throw new Error("seconds must be between 1 and 3600");
   }
-  return Math.round(num);
+  let sec = Math.round(num);
+  if (contract) {
+    if (Array.isArray(contract.durationEnum) && contract.durationEnum.length > 0) {
+      if (contract.durationEnum.indexOf(sec) < 0) {
+        let nearest = contract.durationEnum[0];
+        let bestDiff = Math.abs(sec - nearest);
+        for (const cand of contract.durationEnum) {
+          const diff = Math.abs(sec - cand);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            nearest = cand;
+          }
+        }
+        sec = nearest;
+      }
+    } else {
+      if (contract.minDuration && sec < contract.minDuration) sec = contract.minDuration;
+      if (contract.maxDuration && sec > contract.maxDuration) sec = contract.maxDuration;
+    }
+  }
+  return sec;
 }
 
 function maxReferenceSeconds(model) {
@@ -398,25 +504,43 @@ function maxReferenceSeconds(model) {
 }
 
 function normalizeReferenceSeconds(req, model) {
-  if (!hasReferenceVideo(req)) return 0;
+  if (!hasReferenceVideo(req)) return { declared: 0, effective: 0 };
+  const limit = maxReferenceSeconds(model);
   const metadata = req.metadata && typeof req.metadata === "object" && !Array.isArray(req.metadata) ? req.metadata : {};
   const raw = req.reference_seconds !== undefined ? req.reference_seconds : metadata.reference_seconds;
-  let sum = Number(raw);
-  if (raw === undefined || raw === null || raw === "") {
-    const media = req.input && Array.isArray(req.input.media) ? req.input.media : null;
-    sum = 0;
-    for (const entry of media || req.videos || []) {
-      if (media && (!entry || entry.type !== "reference_video")) continue;
-      const d = Number(entry && entry.duration);
-      if (!Number.isFinite(d) || d <= 0) throw new Error("reference_seconds is required for reference videos");
-      sum += d;
+  if (raw !== undefined && raw !== null && raw !== "") {
+    const sum = Number(raw);
+    if (!Number.isFinite(sum) || sum <= 0 || sum > limit) {
+      throw new Error("reference_seconds must be positive and at most " + limit);
     }
+    return { declared: sum, effective: limit };
   }
-  const limit = maxReferenceSeconds(model);
-  if (!Number.isFinite(sum) || sum <= 0 || sum > limit) {
-    throw new Error("reference_seconds must be positive and at most " + limit);
+  const media = req.input && Array.isArray(req.input.media) ? req.input.media : null;
+  let sum = 0;
+  let allHaveDuration = true;
+  let count = 0;
+  for (const entry of media || req.videos || []) {
+    if (media && (!entry || entry.type !== "reference_video")) continue;
+    count++;
+    const dRaw = entry && typeof entry === "object" ? entry.duration : undefined;
+    if (dRaw === undefined || dRaw === null || dRaw === "") {
+      allHaveDuration = false;
+      continue;
+    }
+    const d = Number(dRaw);
+    if (!Number.isFinite(d) || d <= 0) {
+      throw new Error("reference_seconds must be positive and at most " + limit);
+    }
+    sum += d;
   }
-  return sum;
+  if (count > 0 && allHaveDuration) {
+    if (!Number.isFinite(sum) || sum <= 0 || sum > limit) {
+      throw new Error("reference_seconds must be positive and at most " + limit);
+    }
+    return { declared: sum, effective: limit };
+  }
+  // No declared duration on reference video(s): reserve model max conservatively.
+  return { declared: 0, effective: limit };
 }
 
 function collectInputMedia(req) {
@@ -477,10 +601,42 @@ function collectInputMedia(req) {
   return media;
 }
 
-function inferVideoMode(req, media) {
+function normalizeMediaForModel(media, model) {
+  const contract = modelContract(model);
+  if (!Array.isArray(media) || media.length === 0 || !contract) return media;
+  const out = media.map((item) => ({ type: item.type, url: item.url }));
+  if (contract.supportsFrames === false) {
+    for (const item of out) {
+      if (item.type === "first_frame" || item.type === "last_frame") {
+        item.type = "reference_image";
+      }
+    }
+  }
+  const supportsMultiRef = Array.isArray(contract.modes) ? contract.modes.indexOf("multi_ref") >= 0 : true;
+  if (!supportsMultiRef) {
+    const refImgs = out.filter((item) => item.type === "reference_image");
+    const nonRefImgs = out.filter((item) => item.type !== "reference_image");
+    if (refImgs.length > 0 && nonRefImgs.length === 0) {
+      if (refImgs.length === 1) {
+        refImgs[0].type = "first_frame";
+      } else if (refImgs.length === 2) {
+        refImgs[0].type = "first_frame";
+        refImgs[1].type = "last_frame";
+      }
+      return refImgs;
+    }
+  }
+  return out;
+}
+
+function inferVideoMode(req, media, model) {
   const explicit = trimmed(req.mode);
   if (explicit) return explicit;
   if (!media || media.length === 0) return "text_to_video";
+  const contract = modelContract(model);
+  const allowedModes = contract && Array.isArray(contract.modes) ? contract.modes : MODES_ALL;
+  const hasMode = (name) => allowedModes.indexOf(name) >= 0;
+
   let hasFirst = false;
   let hasLast = false;
   let refImageCount = 0;
@@ -491,9 +647,14 @@ function inferVideoMode(req, media) {
     else if (item.type === "reference_image") refImageCount++;
     else otherCount++;
   }
-  if (hasFirst && hasLast && refImageCount === 0 && otherCount === 0) return "first_last_frame";
-  if (!hasFirst && !hasLast && refImageCount === 1 && otherCount === 0) return "image_to_video";
-  return "multi_ref";
+  if (media.length === 1 && hasFirst && hasMode("image_to_video")) return "image_to_video";
+  if (media.length === 2 && hasFirst && hasLast && refImageCount === 0 && otherCount === 0 && hasMode("first_last_frame")) {
+    return "first_last_frame";
+  }
+  if (hasMode("multi_ref")) return "multi_ref";
+  if (hasFirst && hasLast && hasMode("first_last_frame")) return "first_last_frame";
+  if (hasMode("image_to_video")) return "image_to_video";
+  return allowedModes[0] || "multi_ref";
 }
 
 function hasReferenceVideo(req) {
@@ -631,33 +792,51 @@ export function buildSubmitRequest(ctx) {
   const body = {
     model: upstreamModel,
   };
+  const contract = modelContract(model);
   if (draftTaskId) {
     body.operation = "draft_finalize";
     body.draft_task_id = resolveOriginTaskId(draftTaskId, ctx.originTasks);
     if (hasExplicitResolution(req)) body.resolution = upstreamResolution(req, model);
   } else {
-    const media = collectInputMedia(req);
+    const media = normalizeMediaForModel(collectInputMedia(req), model);
     body.duration = normalizeSeconds(req, model, false);
     body.resolution = upstreamResolution(req, model);
-    body.mode = inferVideoMode(req, media);
+    body.mode = inferVideoMode(req, media, model);
     if (prompt) body.prompt = prompt;
-    if (trimmed(req.ratio || req.aspect_ratio)) body.ratio = trimmed(req.ratio || req.aspect_ratio);
+    const ratio = trimmed(req.ratio || req.aspect_ratio);
+    if (ratio && (ratio.toLowerCase() !== "adaptive" || !contract || contract.allowAdaptiveRatio)) {
+      body.ratio = ratio;
+    }
     if (media.length > 0) body.input = { media: media };
   }
 
-  const outParams = {};
+  const candidateParams = {};
   if (req.parameters && typeof req.parameters === "object" && !Array.isArray(req.parameters)) {
     for (const key of Object.keys(req.parameters)) {
-      outParams[key] = req.parameters[key];
+      candidateParams[key] = req.parameters[key];
     }
   }
   for (const boolKey of ["draft", "return_last_frame", "generate_audio", "watermark", "audio", "prompt_extend"]) {
-    if (typeof req[boolKey] === "boolean") outParams[boolKey] = req[boolKey];
+    if (typeof req[boolKey] === "boolean") candidateParams[boolKey] = req[boolKey];
   }
-  if (trimmed(req.negative_prompt)) outParams.negative_prompt = trimmed(req.negative_prompt);
-  if (trimmed(req.output_format)) outParams.output_format = trimmed(req.output_format);
-  if (req.seed !== undefined && req.seed !== null && Number.isFinite(Number(req.seed))) outParams.seed = Number(req.seed);
-  if (req.priority !== undefined && req.priority !== null && Number.isFinite(Number(req.priority))) outParams.priority = Number(req.priority);
+  if (upstreamModel === "wan3.0-video" && typeof req.generate_audio === "boolean" && candidateParams.audio === undefined) {
+    candidateParams.audio = req.generate_audio;
+  }
+  if (trimmed(req.negative_prompt)) candidateParams.negative_prompt = trimmed(req.negative_prompt);
+  if (trimmed(req.output_format)) candidateParams.output_format = trimmed(req.output_format);
+  if (req.seed !== undefined && req.seed !== null && Number.isFinite(Number(req.seed))) candidateParams.seed = Number(req.seed);
+  if (req.priority !== undefined && req.priority !== null && Number.isFinite(Number(req.priority))) candidateParams.priority = Number(req.priority);
+
+  const outParams = {};
+  if (contract && Array.isArray(contract.allowedParams)) {
+    for (const key of contract.allowedParams) {
+      if (candidateParams[key] !== undefined) outParams[key] = candidateParams[key];
+    }
+  } else {
+    for (const key of Object.keys(candidateParams)) {
+      outParams[key] = candidateParams[key];
+    }
+  }
   if (Object.keys(outParams).length > 0) body.parameters = outParams;
 
   const headers = {
@@ -686,8 +865,8 @@ export function parseSubmitResponse(ctx, resp) {
     return { taskId: taskId, taskData: body, state: { sourceSeconds: upscaleSourceSeconds(ctx.requestBody || {}) } };
   }
   if (isTotalSecondsModel(model)) {
-    const referenceSeconds = normalizeReferenceSeconds(ctx.requestBody || {}, model);
-    if (referenceSeconds > 0) return { taskId: taskId, taskData: body, state: { referenceSeconds } };
+    const ref = normalizeReferenceSeconds(ctx.requestBody || {}, model);
+    if (ref.declared > 0) return { taskId: taskId, taskData: body, state: { referenceSeconds: ref.declared } };
   }
   return { taskId: taskId, taskData: body };
 }
@@ -706,17 +885,18 @@ export function extractUsage(ctx) {
     };
   }
   if (isTotalSecondsModel(model)) {
-    const hasReference = normalizeReferenceSeconds(req, model) > 0;
+    const ref = normalizeReferenceSeconds(req, model);
+    const hasReference = ref.effective > 0;
     const usage = {
       seconds: normalizeSeconds(req, model, true),
-      reference_seconds: hasReference ? maxReferenceSeconds(model) : 0,
+      reference_seconds: hasReference ? ref.effective : 0,
       resolution: upstreamResolution(req, model).toLowerCase(),
     };
     if (hasReference) usage.reference_duration_source = "reserved";
     return usage;
   }
   if (isTokenVideoModel(model)) {
-    const res = normalizeResolution(req);
+    const res = upstreamResolution(req, model).toLowerCase();
     const tokenRes = res === "4k" || res === "1080p" || res === "480p" ? res : "720p";
     const sec = normalizeSeconds(req, model, true);
     return {

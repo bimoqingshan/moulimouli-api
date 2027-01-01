@@ -245,6 +245,58 @@ func TestConvertPricingItemToAIGC(t *testing.T) {
 			},
 			wantOK: false,
 		},
+		{
+			name: "tack2ai video capabilities aligned for seedance-2.6-flash jm, muse-video, muse-2.0, minimax h3",
+			item: model.Pricing{
+				ModelName:              "muse-video",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAIVideo},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("720p", u("seconds") * 0.1)`},
+				},
+			},
+			wantOK: true, wantCap: "video", wantProto: "moulimouli-video", wantMode: "per_second",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				v := dto.CapabilityConfig["video"].(map[string]any)
+				dur := v["duration"].(map[string]any)
+				assert.Equal(t, "enum", dur["selection"])
+				assert.Equal(t, []int{10, 20, 30, 40, 50, 60}, dur["values"])
+				assert.Equal(t, 10, dur["default"])
+				assert.NotContains(t, v["ratios"], "adaptive")
+				assert.Equal(t, false, v["generateAudio"].(map[string]any)["supported"])
+			},
+		},
+		{
+			name: "yuxibox minimax-h3-fast enforces minImages=1 and reference_to_video",
+			item: model.Pricing{
+				ModelName:              "minimax-h3-fast",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAIVideo},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("768p", u("seconds") * 0.1)`},
+				},
+			},
+			wantOK: true, wantCap: "video", wantProto: "moulimouli-video", wantMode: "per_second",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				v := dto.CapabilityConfig["video"].(map[string]any)
+				assert.Equal(t, 1, v["references"].(map[string]any)["minImages"])
+				assert.Equal(t, []string{"reference_to_video"}, v["operations"])
+			},
+		},
+		{
+			name: "tack2ai midjourney-niji-8 restricts ratios and sets maxImages=14",
+			item: model.Pricing{
+				ModelName:              "midjourney-niji-8",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeImageGeneration},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("base", u("image_count") * 0.1)`},
+				},
+			},
+			wantOK: true, wantCap: "image", wantProto: "moulimouli-image", wantMode: "fixed_request",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				img := dto.CapabilityConfig["image"].(map[string]any)
+				assert.Equal(t, []string{"1:1", "16:9", "9:16", "4:3", "3:4"}, img["size"].(map[string]any)["values"])
+				assert.Equal(t, 14, img["references"].(map[string]any)["maxImages"])
+			},
+		},
 	}
 
 	for _, tc := range tests {

@@ -42,7 +42,7 @@ export const meta = {
     en: "KeMei Seed Audio generation via unified Audio API",
     zh: "可美豆包音频生成统一协议适配",
   },
-  version: "1.1.0",
+  version: "1.1.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://token.xinhankr.com",
   models: ALL_AUDIO_MODELS,
@@ -138,8 +138,10 @@ function audio15Content(req, mode) {
   if (req.voice !== undefined) {
     if (typeof req.voice !== "string" || !req.voice.trim()) throw new Error("voice must be a non-empty string");
     const voice = req.voice.trim();
-    const url = voice.includes("://") || voice.startsWith("data:") ? voice : "speaker://" + voice;
-    content.push({ type: "audio_url", role: "reference_audio", audio_url: { url } });
+    if (voice.toLowerCase() !== "alloy") {
+      const url = voice.includes("://") || voice.startsWith("data:") ? voice : "speaker://" + voice;
+      content.push({ type: "audio_url", role: "reference_audio", audio_url: { url } });
+    }
   }
   for (const [type, role, fields] of media) {
     const supplied = fields.filter((field) => req[field] !== undefined);
@@ -289,8 +291,9 @@ function audio15Output(req, mode) {
 function audio15Input(req) {
   if (req.mode !== undefined && typeof req.mode !== "string") throw new Error("mode must be a string");
   let requested = trimmed(req.mode).toLowerCase();
-  if (requested === "separate") requested = "separate_audio";
-  if (requested === "dubbing" || requested === "dubbing_video") requested = "dub_video";
+  if (requested === "separate" || requested === "audio_separation") requested = "separate_audio";
+  if (requested === "dubbing" || requested === "dubbing_video" || requested === "video_dubbing") requested = "dub_video";
+  if (requested === "audio_generation") requested = "generate";
   const content = audio15Content(req, requested);
   // The upstream chooses the operation by role. Charge for the same content even on the generic task route.
   const mode = classifyAudio15(content);

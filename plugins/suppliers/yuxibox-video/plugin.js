@@ -203,7 +203,7 @@ export const meta = {
     en: "YuxiBox video generation via unified Video API",
     zh: "YuxiBox 视频生成统一协议适配",
   },
-  version: "2.1.0",
+  version: "2.2.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://yuxibox.xyz",
   models: ALL_VIDEO_MODELS,
@@ -315,6 +315,27 @@ function normalizeSeconds(req, model) {
   return Math.round(num);
 }
 
+const NO_FRAME_MODELS = [
+  "minimax-h3-fast",
+  "minimax-h3-15s",
+  "minimax-h3-quality",
+  "MiniMax-H3",
+  "seedance2.6-flash-w",
+  "magi-2",
+];
+
+function forbidsAdaptiveRatio(model) {
+  const m = trimmed(model).toLowerCase();
+  return (
+    m.indexOf("minimax-h3") === 0 ||
+    m === "magi-2" ||
+    m.indexOf("vidu-q4") === 0 ||
+    m.indexOf("kling4.5") === 0 ||
+    m.indexOf("muse-video-2.0") === 0 ||
+    m === "pixverse-v7"
+  );
+}
+
 // Only these listings explicitly bound the combined reference duration.
 const REFERENCE_SECONDS_MAX = {
   happywan: 45,
@@ -323,23 +344,44 @@ const REFERENCE_SECONDS_MAX = {
 };
 
 function normalizeReferenceSeconds(req, model) {
-  if (!collectMedia(req).videos.length) return 0;
+  if (!collectMedia(req).videos.length) return { declared: 0, effective: 0 };
   const metadata = req.metadata && typeof req.metadata === "object" && !Array.isArray(req.metadata) ? req.metadata : {};
   const raw = req.reference_seconds !== undefined ? req.reference_seconds : metadata.reference_seconds;
-  let sum = Number(raw);
-  if (raw === undefined || raw === null || raw === "") {
-    sum = 0;
-    for (const entry of req.videos) {
-      const duration = Number(entry && entry.duration);
-      if (!Number.isFinite(duration) || duration <= 0) throw new Error("reference_seconds is required for reference videos");
-      sum += duration;
+  const limit = REFERENCE_SECONDS_MAX[model];
+  if (raw !== undefined && raw !== null && raw !== "") {
+    const sum = Number(raw);
+    const maxAllowed = limit || 3600;
+    if (!Number.isFinite(sum) || sum <= 0 || sum > maxAllowed) {
+      throw new Error("reference_seconds must be positive and at most " + maxAllowed);
     }
+    return { declared: sum, effective: limit || sum };
   }
-  const limit = REFERENCE_SECONDS_MAX[model] || 3600;
-  if (!Number.isFinite(sum) || sum <= 0 || sum > limit) {
-    throw new Error("reference_seconds must be positive and at most " + limit);
+  let sum = 0;
+  let allHaveDuration = true;
+  for (const entry of req.videos) {
+    const dRaw = entry && typeof entry === "object" ? entry.duration : undefined;
+    if (dRaw === undefined || dRaw === null || dRaw === "") {
+      allHaveDuration = false;
+      continue;
+    }
+    const duration = Number(dRaw);
+    if (!Number.isFinite(duration) || duration <= 0) {
+      throw new Error("reference_seconds is required for reference videos");
+    }
+    sum += duration;
   }
-  return sum;
+  if (allHaveDuration) {
+    const maxAllowed = limit || 3600;
+    if (!Number.isFinite(sum) || sum <= 0 || sum > maxAllowed) {
+      throw new Error("reference_seconds must be positive and at most " + maxAllowed);
+    }
+    return { declared: sum, effective: limit || sum };
+  }
+  if (limit) {
+    // Bounded reference-duration model: reserve max conservatively when omitted.
+    return { declared: 0, effective: limit };
+  }
+  throw new Error("reference_seconds is required for reference videos");
 }
 
 function positiveReferenceSeconds(raw) {
@@ -504,12 +546,25 @@ export function buildSubmitRequest(ctx) {
   if (isWxHSize(req.size)) body.size = trimmed(req.size);
 
   const ratio = trimmed(req.ratio || req.aspect_ratio || metadata.ratio);
-  if (ratio) body.ratio = ratio;
-  else if (collected.hasFrameRole) body.ratio = "adaptive";
+  if (ratio) {
+    if (ratio.toLowerCase() !== "adaptive" || !forbidsAdaptiveRatio(model)) {
+      body.ratio = ratio;
+    }
+  } else if (collected.hasFrameRole && !forbidsAdaptiveRatio(model)) {
+    body.ratio = "adaptive";
+  }
 
-  if (collected.firstFrame) body.first_frame = collected.firstFrame;
-  if (collected.lastFrame) body.last_frame = collected.lastFrame;
-  if (collected.images.length > 0) body.images = collected.images;
+  if (hasModel(NO_FRAME_MODELS, model)) {
+    const mergedImages = [];
+    if (collected.firstFrame) mergedImages.push(collected.firstFrame);
+    if (collected.lastFrame) mergedImages.push(collected.lastFrame);
+    for (const img of collected.images) mergedImages.push(img);
+    if (mergedImages.length > 0) body.images = mergedImages;
+  } else {
+    if (collected.firstFrame) body.first_frame = collected.firstFrame;
+    if (collected.lastFrame) body.last_frame = collected.lastFrame;
+    if (collected.images.length > 0) body.images = collected.images;
+  }
   if (collected.videos.length > 0) body.videos = collected.videos;
   if (collected.audios.length > 0) body.audios = collected.audios;
 
@@ -546,8 +601,8 @@ export function parseSubmitResponse(ctx, resp) {
     if (reportedReferenceSeconds) return { taskId, taskData: body, state: { reportedReferenceSeconds } };
   }
   if (isRefSeconds(model)) {
-    const referenceSeconds = normalizeReferenceSeconds(ctx.requestBody || {}, model);
-    if (referenceSeconds > 0) return { taskId: taskId, taskData: body, state: { referenceSeconds } };
+    const ref = normalizeReferenceSeconds(ctx.requestBody || {}, model);
+    if (ref.declared > 0) return { taskId: taskId, taskData: body, state: { referenceSeconds: ref.declared } };
   }
   return { taskId: taskId, taskData: body };
 }
@@ -580,14 +635,14 @@ export function extractUsage(ctx) {
     };
   }
   if (isRefSeconds(model)) {
-    const declared = normalizeReferenceSeconds(req, model);
+    const ref = normalizeReferenceSeconds(req, model);
     const reserve = REFERENCE_SECONDS_MAX[model];
     const usage = {
       seconds: normalizeSeconds(req, model),
-      reference_seconds: declared ? reserve || declared : 0,
+      reference_seconds: ref.effective,
       resolution: resolution,
     };
-    if (declared) usage.reference_duration_source = reserve ? "reserved" : "declared";
+    if (ref.effective > 0) usage.reference_duration_source = reserve ? "reserved" : "declared";
     return usage;
   }
   if (isRefVideoFlag(model)) {

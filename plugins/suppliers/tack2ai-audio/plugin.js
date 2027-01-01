@@ -75,7 +75,7 @@ export const meta = {
     en: "Tack2AI async audio generation via unified Audio API",
     zh: "源点异步音频生成统一协议适配",
   },
-  version: "1.0.3",
+  version: "1.1.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://ai.tack2ai.cn",
   models: ALL_AUDIO_MODELS,
@@ -188,16 +188,22 @@ function errorMessage(body) {
 }
 
 function sourceUsage(req, mode) {
-  const seconds = Number(req.source_seconds ?? req.seconds ?? req.duration ?? req.metadata?.duration);
-  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 360) {
-    throw new Error("source_seconds must be positive and at most 360");
+  const raw = req.source_seconds ?? req.seconds ?? req.duration ?? req.metadata?.duration;
+  let seconds = 360;
+  let declared = false;
+  if (raw !== undefined && raw !== null && raw !== "") {
+    seconds = Number(raw);
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 360) {
+      throw new Error("source_seconds must be positive and at most 360");
+    }
+    declared = true;
   }
-  if (mode !== "video_translation_dubbing") return { seconds, languages: 1 };
+  if (mode !== "video_translation_dubbing") return { seconds, declared, languages: 1 };
   const langs = req.target_languages;
   if (!Array.isArray(langs) || langs.length < 1 || langs.length > 4 || langs.some((lang) => typeof lang !== "string" || !lang.trim())) {
     throw new Error("target_languages must contain 1 to 4 languages");
   }
-  return { seconds, languages: langs.length };
+  return { seconds, declared, languages: langs.length };
 }
 
 function buildPayload(ctx) {
@@ -218,6 +224,9 @@ function buildPayload(ctx) {
     }
   }
 
+  if (model === "seed-audio-1.5" && images.length > 0 && videos.length > 0) {
+    throw new Error("reference images and reference videos cannot be combined");
+  }
   const body = {
     model: model,
     mode: mode,
@@ -281,6 +290,7 @@ export function buildSubmitRequest(ctx) {
     "Content-Type": "application/json",
     Accept: "application/json",
     Authorization: "Bearer " + ctx.apiKey,
+    "X-TD-Contract": "td.audio.v1",
   };
   if (trimmed(ctx.publicTaskId)) headers["Idempotency-Key"] = trimmed(ctx.publicTaskId);
   return {
@@ -378,10 +388,19 @@ export function extractUsageOnComplete(task, taskResult, body) {
     const source = task.state.source;
     const reported = Number(billing.source_seconds ?? body?.source_seconds);
     const measured = Number.isFinite(reported) && reported > 0 && reported <= 360;
-    return {
-      count: Math.ceil((measured ? reported : source.seconds) / 60) * source.languages,
-      duration_source: measured ? "reported" : "declared",
-    };
+    if (measured) {
+      return {
+        count: Math.ceil(reported / 60) * source.languages,
+        duration_source: "reported",
+      };
+    }
+    if (source.declared) {
+      return {
+        count: Math.ceil(source.seconds / 60) * source.languages,
+        duration_source: "declared",
+      };
+    }
+    return {};
   }
   if (!isSecondsModel(model)) return {};
   const candidates = [billing.billed_seconds, billing.output_seconds, body && body.duration, body && body.seconds];

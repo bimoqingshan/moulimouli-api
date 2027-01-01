@@ -215,7 +215,7 @@ export const meta = {
     en: "KeMei video generation via unified Video API",
     zh: "可美视频生成统一协议适配",
   },
-  version: "1.0.4",
+  version: "1.0.5",
   author: { name: "MouliMouli" },
   baseUrl: "https://token.xinhankr.com",
   models: ALL_VIDEO_MODELS,
@@ -273,7 +273,13 @@ function maxDurationForModel(model) {
 
 function forbidsAdaptiveRatio(model) {
   const m = trimmed(model).toLowerCase();
-  return m === "pixverse-v7" || m.indexOf("muse-video-2") === 0;
+  return (
+    m === "pixverse-v7" ||
+    m.indexOf("muse-video-2") === 0 ||
+    m.indexOf("magi-2") === 0 ||
+    m === "kling-4-5-preview" ||
+    m === "kling-4.5"
+  );
 }
 
 function isWxHSize(value) {
@@ -317,6 +323,12 @@ function normalizeResolution(req, model) {
         throw new Error("unsupported resolution for " + model);
       }
     }
+  }
+  if (hasModel(MINIMAX_H3_MODELS, model) || model === "artsdance-tx-H3-260901") {
+    if (resolution === "720p") return "768p";
+  }
+  if (model === "magi-2" || model === "magi-2-sand" || model === "magi-2-tj") {
+    return "1080p";
   }
   return resolution;
 }
@@ -519,8 +531,13 @@ export function buildSubmitRequest(ctx) {
   if (isWxHSize(req.size)) body.size = trimmed(req.size);
 
   const ratio = trimmed(req.ratio || req.aspect_ratio || metadata.ratio);
-  if (ratio) body.ratio = ratio;
-  else if (collected.hasFrameRole && !forbidsAdaptiveRatio(model)) body.ratio = "adaptive";
+  if (ratio) {
+    if (ratio.toLowerCase() !== "adaptive" || !forbidsAdaptiveRatio(model)) {
+      body.ratio = ratio;
+    }
+  } else if (collected.hasFrameRole && !forbidsAdaptiveRatio(model)) {
+    body.ratio = "adaptive";
+  }
 
   if (collected.images.length > 0) body.images = collected.images;
   if (collected.videos.length > 0) body.videos = collected.videos;
