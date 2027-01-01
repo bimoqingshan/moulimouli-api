@@ -352,13 +352,23 @@ func aigcModelSortPrice(m ClientV1AIGCModelDTO) int64 {
 	return best
 }
 
-// assignAIGCPriceSorting sorts models by (capability, sortPrice ASC, modelKey ASC),
-// assigns sequential SortOrder (10, 20, ...) per capability, and returns the
-// price-ascending DisplayGroupOrder across image, video, text, and audio.
+func isAIGCUpscaleModel(m ClientV1AIGCModelDTO) bool {
+	lower := strings.ToLower(m.ModelKey)
+	return strings.HasPrefix(lower, "relayvsr-") || strings.HasPrefix(lower, "topaz-") ||
+		m.DisplayName == "图片超分" || m.DisplayName == "视频超分"
+}
+
+// assignAIGCPriceSorting sorts models by (capability, upscale-last, sortPrice ASC, modelKey ASC),
+// assigns sequential SortOrder (10, 20, ...) per capability, and returns the vendor-grouped
+// price-ascending DisplayGroupOrder with upscale groups pinned last in each capability.
 func assignAIGCPriceSorting(models []ClientV1AIGCModelDTO) []string {
 	sort.Slice(models, func(i, j int) bool {
 		if models[i].Capability != models[j].Capability {
 			return models[i].Capability < models[j].Capability
+		}
+		ui, uj := isAIGCUpscaleModel(models[i]), isAIGCUpscaleModel(models[j])
+		if ui != uj {
+			return !ui
 		}
 		pi, pj := aigcModelSortPrice(models[i]), aigcModelSortPrice(models[j])
 		if pi != pj {
@@ -375,9 +385,10 @@ func assignAIGCPriceSorting(models []ClientV1AIGCModelDTO) []string {
 	}
 
 	type groupEntry struct {
-		capName  string
-		name     string
-		minPrice int64
+		capName   string
+		name      string
+		isUpscale bool
+		minPrice  int64
 	}
 	groupMin := make(map[string]*groupEntry)
 	for _, m := range models {
@@ -386,13 +397,17 @@ func assignAIGCPriceSorting(models []ClientV1AIGCModelDTO) []string {
 			continue
 		}
 		price := aigcModelSortPrice(m)
+		up := isAIGCUpscaleModel(m)
 		key := m.Capability + "\x00" + name
 		if existing, ok := groupMin[key]; ok {
 			if price < existing.minPrice {
 				existing.minPrice = price
 			}
+			if up {
+				existing.isUpscale = true
+			}
 		} else {
-			groupMin[key] = &groupEntry{capName: m.Capability, name: name, minPrice: price}
+			groupMin[key] = &groupEntry{capName: m.Capability, name: name, isUpscale: up, minPrice: price}
 		}
 	}
 
@@ -405,6 +420,9 @@ func assignAIGCPriceSorting(models []ClientV1AIGCModelDTO) []string {
 		ci, cj := capOrder[groups[i].capName], capOrder[groups[j].capName]
 		if ci != cj {
 			return ci < cj
+		}
+		if groups[i].isUpscale != groups[j].isUpscale {
+			return !groups[i].isUpscale
 		}
 		if groups[i].minPrice != groups[j].minPrice {
 			return groups[i].minPrice < groups[j].minPrice
@@ -552,7 +570,7 @@ func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRat
 		ModelKey:         modelKey,
 		ProviderModelKey: modelKey,
 		DisplayName:      deriveAIGCDisplayName(capability, modelKey, item.RouteRoot, vendorName),
-		ChannelLabel:     modelKey,
+		ChannelLabel:     deriveAIGCChannelLabel(capability, modelKey),
 		Description:      truncateRunesAIGC(strings.TrimSpace(item.Description), 500),
 		Icon:             deriveAIGCIcon(item.Icon, modelKey, vendorName),
 		Tags:             convertAIGCTags(item.Tags),
@@ -590,7 +608,7 @@ func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRat
 	if len(dto.PriceTiers) == 0 {
 		return ClientV1AIGCModelDTO{}, false
 	}
-	dto.Description = deriveAIGCDescription(dto.Capability, dto.Protocol, modelKey, item.Description, dto.BillingMode, dto.ReferenceVideoBilling, dto.CapabilityConfig)
+	dto.Description = sanitizeAIGCOverseasCopy(deriveAIGCDescription(dto.Capability, dto.Protocol, modelKey, item.Description, dto.BillingMode, dto.ReferenceVideoBilling, dto.CapabilityConfig))
 	return dto, true
 }
 
@@ -602,18 +620,58 @@ func truncateRunesAIGC(s string, maxRunes int) string {
 	return string(r[:maxRunes])
 }
 
+var (
+	reOverseasTagDrop = regexp.MustCompile(`(?i)^(openai|gpt|anthropic|claude|google|gemini|midjourney|mj|grok|xai|veo|topaz|meta)$`)
+	aigcBrandReplaces = []struct {
+		re   *regexp.Regexp
+		repl string
+	}{
+		{regexp.MustCompile(`(?i)\bAnthropic\s+Claude\b`), "Mouli C"},
+		{regexp.MustCompile(`(?i)\bOpenAI\s+GPT\b`), "Mouli AI"},
+		{regexp.MustCompile(`(?i)\bGoogle\s+Gemini\b`), "Mouli G"},
+		{regexp.MustCompile(`(?i)\bOpenAI\b`), "Mouli AI"},
+		{regexp.MustCompile(`(?i)\bAnthropic\b`), "Mouli C"},
+		{regexp.MustCompile(`(?i)\bClaude\b`), "Mouli C"},
+		{regexp.MustCompile(`(?i)\bGemini\b`), "Mouli G"},
+		{regexp.MustCompile(`(?i)\bGoogle\b`), "Mouli G"},
+		{regexp.MustCompile(`(?i)\bMidjourney\b`), "Mouli MJ"},
+		{regexp.MustCompile(`(?i)\bGrok\b`), "Mouli X"},
+		{regexp.MustCompile(`(?i)\bxAI\b`), "Mouli X"},
+		{regexp.MustCompile(`(?i)\bVeo\b`), "Mouli V"},
+		{regexp.MustCompile(`(?i)\bTopaz\b`), "超分引擎"},
+		{regexp.MustCompile(`(?i)\bMeta\b`), "Mouli Muse"},
+		{regexp.MustCompile(`(?i)GPT-`), "Mouli "},
+		{regexp.MustCompile(`(?i)\bGPT\b`), "Mouli"},
+	}
+)
+
+func sanitizeAIGCOverseasCopy(s string) string {
+	out := strings.TrimSpace(s)
+	if out == "" {
+		return ""
+	}
+	for _, pair := range aigcBrandReplaces {
+		out = pair.re.ReplaceAllString(out, pair.repl)
+	}
+	return truncateRunesAIGC(out, 500)
+}
+
 func convertAIGCTags(raw string) []ClientV1AIGCModelTag {
 	if strings.TrimSpace(raw) == "" {
 		return []ClientV1AIGCModelTag{}
 	}
 	colorCycle := []string{"blue", "green", "violet", "amber"}
 	out := make([]ClientV1AIGCModelTag, 0, 4)
-	for i, part := range strings.Split(raw, ",") {
+	for _, part := range strings.Split(raw, ",") {
 		tag := strings.TrimSpace(part)
+		if tag == "" || len([]rune(tag)) > 16 || reOverseasTagDrop.MatchString(tag) {
+			continue
+		}
+		tag = sanitizeAIGCOverseasCopy(tag)
 		if tag == "" || len([]rune(tag)) > 16 {
 			continue
 		}
-		out = append(out, ClientV1AIGCModelTag{Text: tag, Color: colorCycle[i%len(colorCycle)]})
+		out = append(out, ClientV1AIGCModelTag{Text: tag, Color: colorCycle[len(out)%len(colorCycle)]})
 		if len(out) >= 4 {
 			break
 		}
@@ -843,11 +901,11 @@ func deriveAIGCDescription(capability, protocol, modelKey, rawDesc, billingMode 
 		case strings.HasPrefix(lower, "hy4") || strings.HasPrefix(lower, "hy-"):
 			role = "腾讯混元对话与推理模型"
 		case strings.HasPrefix(lower, "gemini-"):
-			role = "Google Gemini 多模态高速对话模型"
+			role = "Mouli G 多模态高速对话模型"
 		case strings.HasPrefix(lower, "claude-"):
-			role = "Anthropic Claude 编程与推理模型"
+			role = "Mouli C 编程与推理模型"
 		case strings.HasPrefix(lower, "gpt-"):
-			role = "OpenAI GPT 对话与推理模型"
+			role = "Mouli AI 对话与推理模型"
 		}
 		parts := []string{role}
 		txt, _ := capCfg["text"].(map[string]any)
@@ -875,6 +933,114 @@ func deriveAIGCDescription(capability, protocol, modelKey, rawDesc, billingMode 
 	return modelKey
 }
 
+func deriveAIGCChannelLabel(capability, modelKey string) string {
+	key := strings.TrimSpace(modelKey)
+	lower := strings.ToLower(key)
+
+	// Upscale models
+	switch lower {
+	case "relayvsr-图片超分-2k":
+		return "图片超分 2K"
+	case "relayvsr-图片超分-4k":
+		return "图片超分 4K"
+	case "relayvsr-图片超分-8k":
+		return "图片超分 8K"
+	case "topaz-starlight2.6":
+		return "Starlight 2.6 超分"
+	}
+
+	// Exact overseas protocol-word aliases
+	exact := map[string]string{
+		"gpt-image2":                  "Mouli Image 2 (B)",
+		"gpt-image2-1k2k4k":           "Mouli Image 2-1k2k4k",
+		"gemini-2.5-flash-image":      "Mouli G2.5 Flash Image",
+		"gemini-3.1-flash-lite-image": "Mouli G3.1 Flash Lite Image",
+		"nano-banana":                 "Mouli Banana",
+		"nano-banana-2":               "Mouli Banana 2",
+		"nano-banana-2-lite":          "Mouli Banana 2 Lite",
+		"banana2":                     "Mouli Banana 2 (B)",
+		"banana-2 async":              "Mouli Banana 2 Async",
+		"nano-banana-2.1":             "Mouli Banana 2.1",
+		"banana-2.1":                  "Mouli Banana 2.1 (B)",
+		"banana-2.1 async":            "Mouli Banana 2.1 Async",
+		"nano-banana-pro":             "Mouli Banana Pro",
+		"banana-pro":                  "Mouli Banana Pro (B)",
+		"nano-banana-3":               "Mouli Banana 3",
+		"banana-3":                    "Mouli Banana 3 (B)",
+		"gemini-nano-banana-3":        "Mouli Banana 3 (G)",
+		"midjourney-全系列":              "Mouli MJ 全系列",
+		"midjourney全系列-x":             "Mouli MJ 全系列-X",
+		"midjourney-niji-8":           "Mouli MJ Niji 8",
+		"mj-niji_8":                   "Mouli MJ Niji 8 (S)",
+		"mj-niji8":                    "Mouli MJ Niji 8 (F)",
+		"meta-muse-image-2":           "Mouli Muse Image 2",
+		"muse-image-2.0":              "Mouli Muse Image 2.0",
+		"muse-image-2-稳定":             "Mouli Muse Image 2-稳定",
+		"muse-image":                  "Mouli Muse Image",
+		"krea-3":                      "Mouli Krea 3",
+		"veo3.1-lite":                 "Mouli V3.1 Lite",
+		"veo3.1-lite-hd":              "Mouli V3.1 Lite HD",
+		"gemini omni flash":           "Mouli G-Omni Flash",
+		"gemini omni 1.2 flash":       "Mouli G-Omni 1.2 Flash",
+		"muse-2.0":                    "Mouli Muse 2.0",
+		"muse-video":                  "Mouli Muse Video",
+		"muse-video 2.0":              "Mouli Muse Video 2.0",
+		"muse-video-2.0-y":            "Mouli Muse Video 2.0-Y",
+		"muse-video-2-tj":             "Mouli Muse Video 2-tj",
+		"muse-video-2":                "Mouli Muse Video 2",
+	}
+	if alias, ok := exact[lower]; ok {
+		return alias
+	}
+
+	titleWords := func(s string) string {
+		s = strings.ReplaceAll(s, "-official", "-官方")
+		parts := strings.Split(s, "-")
+		for i, p := range parts {
+			switch strings.ToLower(p) {
+			case "flare", "sunburst", "vol", "async", "haiku", "sonnet", "opus", "fable", "sol", "astra", "terra", "hydrogen", "neon", "flash", "pro", "lite":
+				if len(p) > 0 {
+					parts[i] = strings.ToUpper(p[:1]) + p[1:]
+				}
+			}
+		}
+		return strings.Join(parts, " ")
+	}
+
+	switch {
+	case strings.HasPrefix(lower, "gpt-image-"):
+		rest := key[len("gpt-image-"):]
+		rest = strings.ReplaceAll(rest, "-official", "-官方")
+		rest = strings.ReplaceAll(rest, "-flare", " Flare")
+		rest = strings.ReplaceAll(rest, "-sunburst", " Sunburst")
+		rest = strings.ReplaceAll(rest, "sunburst1k2k4k", "Sunburst-1k2k4k")
+		return "Mouli Image " + rest
+	case strings.HasPrefix(lower, "image2."):
+		rest := key[len("image"):]
+		rest = strings.ReplaceAll(rest, "-flare", " Flare")
+		rest = strings.ReplaceAll(rest, "-sunburst", " Sunburst")
+		rest = strings.ReplaceAll(rest, " vol", " Vol")
+		return "Mouli Image " + rest
+	case strings.HasPrefix(lower, "grok-imagine-image"):
+		rest := key[len("grok-imagine-image"):]
+		if strings.HasPrefix(rest, "-") {
+			rest = " " + rest[1:]
+		}
+		return "Mouli X-Image" + rest
+	case strings.HasPrefix(lower, "gpt-") && capability == "text":
+		return "Mouli " + titleWords(key[len("gpt-"):])
+	case strings.HasPrefix(lower, "claude-") && capability == "text":
+		rest := titleWords(key[len("claude-"):])
+		rest = strings.ReplaceAll(rest, " 5 5", " 5.5")
+		rest = strings.ReplaceAll(rest, " 4 8", " 4.8")
+		return "Mouli C-" + rest
+	case strings.HasPrefix(lower, "gemini-") && capability == "text":
+		return "Mouli G" + titleWords(key[len("gemini-"):])
+	default:
+		return sanitizeAIGCOverseasCopy(key)
+	}
+}
+
 func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) string {
 	key := strings.ToLower(strings.TrimSpace(routeRoot))
 	if key == "" {
@@ -883,30 +1049,12 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 	switch capability {
 	case "video":
 		switch {
-		case strings.Contains(key, "seedance-2-6-flash") || strings.Contains(key, "seedance-2.6-flash") || strings.Contains(key, "seedance2.6-flash"):
-			return "Seedance 2.6 Flash"
-		case strings.Contains(key, "seedance-2-6") || strings.Contains(key, "seedance-2.6") || strings.Contains(key, "seedance2.6"):
-			return "Seedance 2.6"
-		case strings.Contains(key, "seedance-2-5-flash") || strings.Contains(key, "seedance-2.5-flash") || strings.Contains(key, "seedance2.5-flash"):
-			return "Seedance 2.5 Flash"
-		case strings.Contains(key, "seedance-2-5") || strings.Contains(key, "seedance-2.5") || strings.Contains(key, "seedance2.5"):
-			return "Seedance 2.5"
-		case strings.Contains(key, "seedance-2-0-fast") || strings.Contains(key, "seedance-2.0-fast") || strings.Contains(key, "seedance2.0-fast"):
-			return "Seedance 2.0 Fast"
-		case strings.Contains(key, "seedance-2-0-mini") || strings.Contains(key, "seedance-2.0-mini") || strings.Contains(key, "seedance2.0-mini"):
-			return "Seedance 2.0 Mini"
-		case strings.Contains(key, "seedance"):
-			return "Seedance 2.0"
-		case strings.Contains(key, "artsdance"):
-			return "ArtsDance"
-		case strings.Contains(key, "qqdance"):
-			return "QQDance"
-		case strings.Contains(key, "wan3.0-video-prime"):
-			return "Wan 3.0 Prime"
-		case strings.Contains(key, "wan"):
-			return "Wan 3.0"
-		case strings.Contains(key, "happywan"):
-			return "HappyWan"
+		case strings.Contains(key, "topaz"):
+			return "视频超分"
+		case strings.Contains(key, "seedance") || strings.Contains(key, "artsdance") || strings.Contains(key, "qqdance"):
+			return "Seedance"
+		case strings.Contains(key, "wan") || strings.Contains(key, "happywan"):
+			return "Wan"
 		case strings.Contains(key, "kling"):
 			return "Kling"
 		case strings.Contains(key, "minimax"):
@@ -917,70 +1065,46 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 			return "PixVerse"
 		case strings.Contains(key, "vidu"):
 			return "Vidu"
-		case strings.Contains(key, "veo"):
-			return "Veo"
-		case strings.Contains(key, "gemini"):
-			return "Gemini Video"
+		case strings.Contains(key, "veo") || strings.Contains(key, "gemini"):
+			return "Mouli G-Video"
 		case strings.Contains(key, "muse"):
-			return "Muse Video"
-		case strings.Contains(key, "topaz"):
-			return "Topaz Video"
+			return "Mouli Muse Video"
 		}
 	case "image":
 		switch {
-		case strings.Contains(key, "seedream-5-5") || strings.Contains(key, "seedream-5.5"):
-			return "Seedream 5.5"
-		case strings.Contains(key, "seedream-5-0-pro") || strings.Contains(key, "seedream-5.0-pro"):
-			return "Seedream 5.0 Pro"
-		case strings.Contains(key, "seedream-5-0-flash") || strings.Contains(key, "seedream-5.0-flash"):
-			return "Seedream 5.0 Flash"
+		case strings.Contains(key, "relayvsr"):
+			return "图片超分"
 		case strings.Contains(key, "seedream"):
 			return "Seedream"
-		case strings.Contains(key, "banana-3") || strings.Contains(key, "banana3"):
-			return "Nano Banana 3"
-		case strings.Contains(key, "banana-2.1"):
-			return "Nano Banana 2.1"
-		case strings.Contains(key, "banana-pro"):
-			return "Nano Banana Pro"
-		case strings.Contains(key, "banana"):
-			return "Nano Banana 2"
-		case strings.Contains(key, "gpt-image-2.6") || strings.Contains(key, "image2.6"):
-			return "GPT Image 2.6"
-		case strings.Contains(key, "gpt-image-2.5") || strings.Contains(key, "image2.5"):
-			return "GPT Image 2.5"
-		case strings.Contains(key, "gpt-image"):
-			return "GPT Image 2"
-		case strings.Contains(key, "midjourney") || strings.HasPrefix(key, "mj-"):
-			return "Midjourney"
+		case strings.Contains(key, "banana") || strings.Contains(key, "gemini"):
+			return "Mouli Banana"
+		case strings.Contains(key, "gpt-image") || strings.Contains(key, "image2."):
+			return "Mouli Image"
+		case strings.Contains(key, "midjourney") || strings.HasPrefix(key, "mj-") || strings.Contains(key, "niji"):
+			return "Mouli MJ"
 		case strings.Contains(key, "grok"):
-			return "Grok Image"
+			return "Mouli X-Image"
 		case strings.Contains(key, "krea"):
-			return "Krea Image"
+			return "Mouli Krea"
 		case strings.Contains(key, "muse"):
-			return "Muse Image"
-		case strings.Contains(key, "gemini"):
-			return "Gemini Image"
+			return "Mouli Muse Image"
 		case strings.Contains(key, "qwen"):
 			return "Qwen Image"
 		case strings.Contains(key, "hy-image"):
 			return "Hunyuan Image"
+		case strings.Contains(key, "minimax"):
+			return "MiniMax Image"
 		}
 	case "audio":
-		if strings.Contains(key, "tts") {
-			return "Seed TTS"
-		}
-		if strings.Contains(key, "seed-audio") {
-			return "Seed Audio"
-		}
-		return "Audio"
+		return "Doubao Audio"
 	case "text":
 		switch {
 		case strings.Contains(key, "claude"):
-			return "Claude"
+			return "Mouli C"
 		case strings.Contains(key, "gpt"):
-			return "GPT"
+			return "Mouli AI"
 		case strings.Contains(key, "gemini"):
-			return "Gemini"
+			return "Mouli G"
 		case strings.Contains(key, "deepseek"):
 			return "DeepSeek"
 		case strings.Contains(key, "kimi"):
@@ -998,9 +1122,9 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 		}
 	}
 	if strings.TrimSpace(vendorName) != "" {
-		return strings.TrimSpace(vendorName)
+		return sanitizeAIGCOverseasCopy(strings.TrimSpace(vendorName))
 	}
-	return modelKey
+	return sanitizeAIGCOverseasCopy(modelKey)
 }
 
 // --- AST Billing Expression Decomposition ---

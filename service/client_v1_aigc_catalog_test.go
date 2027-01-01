@@ -4,6 +4,8 @@ import (
 	"compress/gzip"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -741,6 +743,9 @@ func TestAuditAllLiveModelsNoUndercharge(t *testing.T) {
 
 	prevCap := ""
 	var prevPrice int64
+	var prevUpscale bool
+	reForbiddenBrand := regexp.MustCompile(`(?i)(openai|\bgpt\b|gpt-|anthropic|\bclaude\b|claude-|\bgoogle\b|\bgemini\b|gemini-|midjourney|\bgrok\b|grok-|\bxai\b|\bveo\b|veo3|\btopaz\b|topaz-|\bmeta\b|meta-)`)
+	groupCounts := map[string]int{}
 	for _, m := range exported {
 		assert.NotEmpty(t, m.Description, "empty description: %s", m.ModelKey)
 		assert.NotEmpty(t, m.Icon, "empty icon: %s", m.ModelKey)
@@ -750,13 +755,41 @@ func TestAuditAllLiveModelsNoUndercharge(t *testing.T) {
 		if len(validIcons) > 0 {
 			assert.True(t, validIcons[m.Icon], "icon not in @lobehub/icons toc.json: %s -> %s", m.ModelKey, m.Icon)
 		}
+		assert.False(t, reForbiddenBrand.MatchString(m.DisplayName), "forbidden brand in displayName: %s -> %s", m.ModelKey, m.DisplayName)
+		assert.False(t, reForbiddenBrand.MatchString(m.ChannelLabel), "forbidden brand in channelLabel: %s -> %s", m.ModelKey, m.ChannelLabel)
+		assert.False(t, reForbiddenBrand.MatchString(m.Description), "forbidden brand in description: %s -> %s", m.ModelKey, m.Description)
+		for _, tag := range m.Tags {
+			assert.False(t, reForbiddenBrand.MatchString(tag.Text), "forbidden brand in tag: %s -> %s", m.ModelKey, tag.Text)
+		}
+		groupCounts[m.DisplayName]++
+		up := isAIGCUpscaleModel(m)
 		p := aigcModelSortPrice(m)
 		if m.Capability == prevCap {
-			assert.LessOrEqual(t, prevPrice, p, "sort price not ascending for %s", m.ModelKey)
+			if prevUpscale {
+				assert.True(t, up, "non-upscale model sorted after upscale: %s", m.ModelKey)
+			}
+			if prevUpscale == up {
+				assert.LessOrEqual(t, prevPrice, p, "sort price not ascending for %s", m.ModelKey)
+			}
 		}
 		prevCap = m.Capability
 		prevPrice = p
+		prevUpscale = up
 	}
+
+	assert.LessOrEqual(t, len(displayGroupOrder), 35, "expected consolidated vendor groups, got %d: %v", len(displayGroupOrder), displayGroupOrder)
+	assert.Equal(t, 20, groupCounts["Mouli Image"])
+	assert.Equal(t, 15, groupCounts["Mouli Banana"])
+	assert.Equal(t, 13, groupCounts["Seedream"])
+	assert.Equal(t, 45, groupCounts["Seedance"])
+	assert.Equal(t, 10, groupCounts["Wan"])
+	assert.Equal(t, 3, groupCounts["图片超分"])
+	assert.Equal(t, 1, groupCounts["视频超分"])
+	assert.Equal(t, 7, groupCounts["Doubao Audio"])
+	assert.Equal(t, "图片超分", displayGroupOrder[slices.Index(displayGroupOrder, "图片超分")])
+	// 图片超分 must be right before the first video group; 视频超分 must be right before the first text group.
+	assert.Equal(t, "图片超分", displayGroupOrder[10])
+	assert.Equal(t, "视频超分", displayGroupOrder[20])
 
 	if outPath := os.Getenv("AIGC_CATALOG_EXPORT"); outPath != "" {
 		raw, err := common.Marshal(ClientV1AIGCCatalog{
