@@ -41,6 +41,30 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 			wantPath: "https://direct-api.cangyuansuanli.cn/v1/music",
 		},
 		{
+			key:      "cangyuan-3d",
+			protocol: "openai_3d",
+			model:    "tripo3d-v3.1",
+			baseURL:  "https://direct-api.cangyuansuanli.cn",
+			body:     map[string]any{"model": "tripo3d-v3.1", "prompt": "a wooden sailing boat"},
+			wantPath: "https://direct-api.cangyuansuanli.cn/v1/3d/generations",
+		},
+		{
+			key:      "cangyuan-video",
+			protocol: "openai_video",
+			model:    "dreamina-seedance-2.6",
+			baseURL:  "https://direct-api.cangyuansuanli.cn",
+			body:     map[string]any{"model": "dreamina-seedance-2.6", "prompt": "neon rain alley", "seconds": 5, "resolution": "720p"},
+			wantPath: "https://direct-api.cangyuansuanli.cn/v1/videos",
+		},
+		{
+			key:      "cangyuan-audio",
+			protocol: "openai_audio",
+			model:    "minimax-speech-2.8-hd",
+			baseURL:  "https://direct-api.cangyuansuanli.cn",
+			body:     map[string]any{"model": "minimax-speech-2.8-hd", "input": "hello moulimouli", "voice_id": "male-qn-qingse"},
+			wantPath: "https://direct-api.cangyuansuanli.cn/v1/audio/speech",
+		},
+		{
 			key:      "cangyuan-image",
 			protocol: "openai_image",
 			model:    "gpt-image-2",
@@ -216,6 +240,82 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 		require.Len(t, artifacts, 2)
 		assert.Equal(t, "audio-0", artifacts[0].(map[string]any)["key"])
 		assert.Equal(t, "audio-1", artifacts[1].(map[string]any)["key"])
+
+		taskArtifactsRaw, err := plugin.Engine.Call(t.Context(), "listArtifacts", map[string]any{
+			"status": "SUCCESS",
+			"data": map[string]any{"data": []any{
+				map[string]any{"kind": "audio", "url": "https://cdn.example/0.mp3", "metadata": map[string]any{"audio_id": "a0", "title": "Rain"}},
+				map[string]any{"kind": "text", "text": "lyrics here"},
+				map[string]any{"kind": "audio", "url": "https://cdn.example/1.mp3", "metadata": map[string]any{"audio_id": "a1"}},
+			}},
+		})
+		require.NoError(t, err)
+		taskArtifacts := taskArtifactsRaw.([]any)
+		require.Len(t, taskArtifacts, 2)
+		assert.Equal(t, "audio-0", taskArtifacts[0].(map[string]any)["key"])
+		assert.Equal(t, "audio-1", taskArtifacts[1].(map[string]any)["key"])
+
+		elSchema, _ := plugin.Meta.UsageForModel("elevenlabs-music")
+		require.NoError(t, billing_setting.SmokeTestTaskExpr(`u("output_format") == "mp3_hq" ? tier("hq", u("count") * 1.6) : tier("std", u("count") * 1.2)`, elSchema))
+	})
+
+	t.Run("cangyuan-3d validates trellis image_url and tripo3d point billing", func(t *testing.T) {
+		plugin := loadSupplierPlugin(t, "cangyuan-3d")
+		_, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_3d", jsplugin.ProtocolRequestContext{
+			RouteRequestContext: jsplugin.RouteRequestContext{Path: "/v1/3d", Method: "POST", Body: map[string]any{"kind": "json", "value": map[string]any{"model": "trellis"}}},
+			Protocol: "openai_3d", Operation: "create", Model: "trellis",
+		})
+		require.ErrorContains(t, err, "image_url")
+
+		trellisSchema, _ := plugin.Meta.UsageForModel("trellis")
+		require.NoError(t, billing_setting.SmokeTestTaskExpr(`tier("base", u("count") * 0.05)`, trellisSchema))
+		tripoSchema, _ := plugin.Meta.UsageForModel("tripo3d-v3.1")
+		require.NoError(t, billing_setting.SmokeTestTaskExpr(`tier("default", u("points") * 0.005715)`, tripoSchema))
+
+		artifactsRaw, err := plugin.Engine.Call(t.Context(), "listArtifacts", map[string]any{
+			"status": "SUCCESS",
+			"data":   map[string]any{"data": []any{map[string]any{"url": "https://cdn.example/model.glb"}}},
+		})
+		require.NoError(t, err)
+		artifacts := artifactsRaw.([]any)
+		require.Len(t, artifacts, 1)
+		assert.Equal(t, "file", artifacts[0].(map[string]any)["type"])
+		assert.Equal(t, "model/gltf-binary", artifacts[0].(map[string]any)["mimeType"])
+	})
+
+	t.Run("cangyuan-video supports prompt-optional topaz and token billing profiles", func(t *testing.T) {
+		plugin := loadSupplierPlugin(t, "cangyuan-video")
+		decoded, err := decodeVideoRequest(t, plugin, "topaz-video-upscale", map[string]any{"model": "topaz-video-upscale", "videos": []any{"https://cdn.example/in.mp4"}})
+		require.NoError(t, err)
+		assert.Equal(t, "submit", decoded["kind"])
+		tokSchema, _ := plugin.Meta.UsageForModel("doubao-seedance-2.0")
+		require.NoError(t, billing_setting.SmokeTestTaskExpr(`u("reference_video") == "yes" ? tier("ref", u("tokens") / 1e6 * 2.6) : tier("base", u("tokens") / 1e6 * 4.28)`, tokSchema))
+	})
+
+	t.Run("cangyuan-image supports topaz upscale without prompt and midjourney profile", func(t *testing.T) {
+		plugin := loadSupplierPlugin(t, "cangyuan-image")
+		decoded, err := plugin.CallProtocolDecode(t.Context(), 0, "openai_image", jsplugin.ProtocolRequestContext{
+			RouteRequestContext: jsplugin.RouteRequestContext{Path: "/v1/images/generations", Method: "POST", Body: map[string]any{"kind": "json", "value": map[string]any{"model": "topaz-upscale-precision", "image_url": "https://cdn.example/in.png"}}},
+			Protocol: "openai_image", Operation: "generate", Model: "topaz-upscale-precision",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "submit", decoded.Result["kind"])
+		mjSchema, _ := plugin.Meta.UsageForModel("midjourney")
+		require.NoError(t, billing_setting.SmokeTestTaskExpr(`u("speed") == "fast" ? tier("fast", u("count") * 0.1072) : tier("relax", u("count") * 0.0786)`, mjSchema))
+	})
+
+	t.Run("cangyuan-audio supports char billing and seed-audio-1.5 seconds profile", func(t *testing.T) {
+		plugin := loadSupplierPlugin(t, "cangyuan-audio")
+		charSchema, _ := plugin.Meta.UsageForModel("minimax-speech-2.8-hd")
+		require.NoError(t, billing_setting.SmokeTestTaskExpr(`tier("chars", u("characters") / 1000 * 0.115715)`, charSchema))
+		secSchema, _ := plugin.Meta.UsageForModel("seed-audio-1.5")
+		require.NoError(t, billing_setting.SmokeTestTaskExpr(`u("video_input") == "yes" ? tier("vid", u("seconds") * 0.010715) : tier("aud", u("seconds") * 0.001786)`, secSchema))
+		usage, err := plugin.CallUsage(t.Context(), "extractUsage", map[string]any{
+			"model": "minimax-speech-2.8-hd", "upstreamModel": "minimax-speech-2.8-hd",
+			"requestBody": map[string]any{"input": "你好世界"},
+		})
+		require.NoError(t, err)
+		assert.EqualValues(t, 4, usage["characters"])
 	})
 
 	t.Run("yuxibox-video v2 usage profiles cover all 47 models", func(t *testing.T) {

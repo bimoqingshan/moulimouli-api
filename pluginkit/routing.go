@@ -114,6 +114,13 @@ var hostProtocols = []HostProtocolDefinition{
 		{Name: "retrieve", Methods: []string{http.MethodGet}, Path: "/v1/music/:task_id", BodyKinds: []BodyKind{BodyNone}, RequiredProtocolMembers: []string{"render"}},
 		{Name: "content", Methods: []string{http.MethodGet, http.MethodHead}, Path: "/v1/music/:task_id/content", BodyKinds: []BodyKind{BodyNone}, RequiredDriverHooks: []string{"listArtifacts", "buildContentRequest"}},
 	}},
+	// The unified 3D API mirrors openai_music: async task create, retrieve,
+	// and authenticated content proxy.
+	{Name: ProtocolOpenAI3D, Operations: []HostProtocolOperation{
+		{Name: "create", Methods: []string{http.MethodPost}, Path: "/v1/3d", BodyKinds: []BodyKind{BodyJSON}, ModelField: "model", RequiredProtocolMembers: []string{"decodeRequest"}},
+		{Name: "retrieve", Methods: []string{http.MethodGet}, Path: "/v1/3d/:task_id", BodyKinds: []BodyKind{BodyNone}, RequiredProtocolMembers: []string{"render"}},
+		{Name: "content", Methods: []string{http.MethodGet, http.MethodHead}, Path: "/v1/3d/:task_id/content", BodyKinds: []BodyKind{BodyNone}, RequiredDriverHooks: []string{"listArtifacts", "buildContentRequest"}},
+	}},
 }
 
 // ProtocolOpenAIImage is the host protocol that serves the unified Images API
@@ -127,6 +134,10 @@ const ProtocolOpenAIAudio = "openai_audio"
 // ProtocolOpenAIMusic is the host protocol that serves the unified Music API
 // (`POST /v1/music`, `GET /v1/music/:task_id`, `GET|HEAD /v1/music/:task_id/content`) from a plugin.
 const ProtocolOpenAIMusic = "openai_music"
+
+// ProtocolOpenAI3D is the host protocol that serves the unified 3D API
+// (`POST /v1/3d`, `GET /v1/3d/:task_id`, `GET|HEAD /v1/3d/:task_id/content`) from a plugin.
+const ProtocolOpenAI3D = "openai_3d"
 
 func HostProtocol(name string) (HostProtocolDefinition, bool) {
 	for _, definition := range hostProtocols {

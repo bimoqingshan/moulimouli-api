@@ -24,6 +24,7 @@ export type ModelCategory =
   | 'Video'
   | 'Audio'
   | 'Music'
+  | '3D'
   | 'Embeddings'
 
 export const CATEGORY_ORDER: ModelCategory[] = [
@@ -32,6 +33,7 @@ export const CATEGORY_ORDER: ModelCategory[] = [
   'Text',
   'Audio',
   'Music',
+  '3D',
   'Embeddings',
 ]
 
@@ -65,6 +67,12 @@ export function getModelCategory(model: PricingModel): ModelCategory {
     modelName.includes('suno')
   ) {
     return 'Music'
+  }
+  if (
+    endpoints.includes('openai-3d') ||
+    /(?:^|[/_-])(tripo3d|trellis)(?:[-_.]|$)/.test(modelName)
+  ) {
+    return '3D'
   }
   if (
     endpoints.includes('openai-audio') ||

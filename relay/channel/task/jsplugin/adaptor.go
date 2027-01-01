@@ -1137,6 +1137,63 @@ func (a *TaskAdaptor) ConvertToOpenAIMusic(task *model.Task) ([]byte, error) {
 	return common.Marshal(rendered)
 }
 
+func (a *TaskAdaptor) ConvertToOpenAI3D(task *model.Task) ([]byte, error) {
+	if task == nil {
+		return nil, fmt.Errorf("task is required")
+	}
+	claimed := slices.ContainsFunc(a.plugin.Meta.Protocols, func(claim pluginruntime.ProtocolClaim) bool {
+		return claim.Name == pluginruntime.ProtocolOpenAI3D
+	})
+	if !claimed {
+		return nil, fmt.Errorf("plugin does not claim openai_3d")
+	}
+	view, err := service.BuildTaskPluginView(task)
+	if err != nil {
+		return nil, err
+	}
+	encodedView, err := common.Marshal(view)
+	if err != nil {
+		return nil, err
+	}
+	var value any
+	err = a.plugin.Engine.CallPathInto(context.Background(), &value, "protocols", []string{pluginruntime.ProtocolOpenAI3D, "render"}, map[string]any{"protocol": pluginruntime.ProtocolOpenAI3D, "operation": "retrieve"}, pluginruntime.RawJSON(encodedView))
+	if err != nil {
+		return nil, err
+	}
+	rendered, _ := value.(map[string]any)
+	if rendered == nil {
+		return nil, fmt.Errorf("plugin returned an invalid OpenAI 3D object")
+	}
+	host := task.ToOpenAIVideo()
+	rendered["id"] = host.ID
+	rendered["object"] = "3d"
+	delete(rendered, "task_id")
+	rendered["status"] = host.Status
+	rendered["progress"] = host.Progress
+	rendered["created_at"] = host.CreatedAt
+	rendered["model"] = host.Model
+	if host.CompletedAt != 0 {
+		rendered["completed_at"] = host.CompletedAt
+	} else {
+		delete(rendered, "completed_at")
+	}
+	if task.Status == model.TaskStatusSuccess {
+		if rawData, ok := rendered["data"].([]any); ok {
+			for i, entry := range rawData {
+				item, isMap := entry.(map[string]any)
+				if !isMap {
+					continue
+				}
+				if _, hasIdx := item["index"]; !hasIdx {
+					item["index"] = i
+				}
+				item["url"] = fmt.Sprintf("/v1/3d/%s/content?index=%d", url.PathEscape(host.ID), i)
+			}
+		}
+	}
+	return common.Marshal(rendered)
+}
+
 func (a *TaskAdaptor) RenderOpenAIImageRaw(task *model.Task) (map[string]any, error) {
 	if task == nil {
 		return nil, fmt.Errorf("task is required")

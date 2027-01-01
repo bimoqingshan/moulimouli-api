@@ -526,11 +526,15 @@ func detectAIGCCapability(item model.Pricing, expr string) (capability, protocol
 	switch {
 	case has(constant.EndpointTypeOpenAIVideo):
 		return "video", "moulimouli-video", true
+	case has(constant.EndpointTypeOpenAIMusic):
+		return "audio", "moulimouli-music", true
 	case has(constant.EndpointTypeOpenAIAudio) || strings.Contains(tagsLower, "audio"):
-		if strings.Contains(lowerName, "tts") || (strings.Contains(expr, `tier("characters"`) && !strings.Contains(expr, `u(`)) {
+		if strings.Contains(lowerName, "tts") || strings.Contains(lowerName, "speech") || strings.Contains(lowerName, "voice") || strings.Contains(lowerName, "elevenlabs") || strings.Contains(expr, `u("characters")`) || (strings.Contains(expr, `tier("characters"`) && !strings.Contains(expr, `u(`)) {
 			return "audio", "moulimouli-tts", true
 		}
 		return "audio", "moulimouli-audio", true
+	case has(constant.EndpointTypeOpenAI3D):
+		return "", "", false
 	case has(constant.EndpointTypeImageGeneration):
 		return "image", "moulimouli-image", true
 	case has(constant.EndpointTypeEmbeddings) && !has(constant.EndpointTypeOpenAI):
@@ -686,6 +690,7 @@ var validAIGCLobeIcons = map[string]bool{
 	"Grok": true, "PixVerse": true, "Vidu": true, "Hunyuan": true, "Meta": true,
 	"Krea": true, "TopazLabs": true, "Magic": true, "ByteDance": true, "Alibaba": true,
 	"Google": true, "Anthropic": true, "Tencent": true, "XAI": true, "Hailuo": true,
+	"Flux": true, "Suno": true, "ElevenLabs": true, "Microsoft": true,
 }
 
 func deriveAIGCIcon(rawIcon, modelKey, vendorName string) string {
@@ -731,6 +736,14 @@ func deriveAIGCIcon(rawIcon, modelKey, vendorName string) string {
 		return "Midjourney"
 	case strings.Contains(keyLower, "grok") || strings.Contains(keyLower, "xai"):
 		return "Grok"
+	case strings.Contains(keyLower, "flux"):
+		return "Flux"
+	case strings.Contains(keyLower, "suno"):
+		return "Suno"
+	case strings.Contains(keyLower, "elevenlabs"):
+		return "ElevenLabs"
+	case strings.Contains(keyLower, "mai-image"):
+		return "Microsoft"
 	case strings.Contains(keyLower, "pixverse"):
 		return "PixVerse"
 	case strings.Contains(keyLower, "vidu"):
@@ -1027,6 +1040,29 @@ func deriveAIGCChannelLabel(capability, modelKey string) string {
 			rest = " " + rest[1:]
 		}
 		return "Mouli X-Image" + rest
+	case strings.HasPrefix(lower, "grok-imagine-video"):
+		rest := key[len("grok-imagine-video"):]
+		if strings.HasPrefix(rest, "-") {
+			rest = " " + rest[1:]
+		}
+		return "Mouli X-Video" + rest
+	case strings.HasPrefix(lower, "grok-imagine"):
+		rest := key[len("grok-imagine"):]
+		return "Mouli X-Imagine" + rest
+	case strings.HasPrefix(lower, "grok-voice"):
+		return "Mouli X-Voice"
+	case strings.HasPrefix(lower, "grok-"):
+		return "Mouli X " + key[len("grok-"):]
+	case lower == "topaz-denoise":
+		return "图片降噪"
+	case lower == "topaz-sharpen":
+		return "图片锐化"
+	case lower == "topaz-upscale-generative":
+		return "图片超分 生成式"
+	case lower == "topaz-upscale-precision":
+		return "图片超分 精准"
+	case lower == "topaz-video-upscale":
+		return "视频超分 精准"
 	case strings.HasPrefix(lower, "gpt-") && capability == "text":
 		return "Mouli " + titleWords(key[len("gpt-"):])
 	case strings.HasPrefix(lower, "claude-") && capability == "text":
@@ -1067,12 +1103,16 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 			return "Vidu"
 		case strings.Contains(key, "veo") || strings.Contains(key, "gemini"):
 			return "Mouli G-Video"
+		case strings.Contains(key, "grok"):
+			return "Mouli X-Video"
+		case strings.Contains(key, "enhance-video"):
+			return "视频超分"
 		case strings.Contains(key, "muse"):
 			return "Mouli Muse Video"
 		}
 	case "image":
 		switch {
-		case strings.Contains(key, "relayvsr"):
+		case strings.Contains(key, "relayvsr") || strings.Contains(key, "topaz"):
 			return "图片超分"
 		case strings.Contains(key, "seedream"):
 			return "Seedream"
@@ -1082,6 +1122,12 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 			return "Mouli Image"
 		case strings.Contains(key, "midjourney") || strings.HasPrefix(key, "mj-") || strings.Contains(key, "niji"):
 			return "Mouli MJ"
+		case strings.Contains(key, "flux"):
+			return "Flux"
+		case strings.Contains(key, "mai-image"):
+			return "MAI Image"
+		case strings.Contains(key, "z-image"):
+			return "Z-Image"
 		case strings.Contains(key, "grok"):
 			return "Mouli X-Image"
 		case strings.Contains(key, "krea"):
@@ -1096,7 +1142,28 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 			return "MiniMax Image"
 		}
 	case "audio":
-		return "Doubao Audio"
+		switch {
+		case strings.Contains(key, "suno"):
+			return "Suno Music"
+		case strings.Contains(key, "minimax-music") || strings.Contains(key, "mureka") || strings.Contains(key, "ace-step") || strings.Contains(key, "sonauto"):
+			return "AI Music"
+		case strings.Contains(key, "elevenlabs-music"):
+			return "Mouli E-Music"
+		case strings.Contains(key, "elevenlabs"):
+			return "Mouli E-Voice"
+		case strings.Contains(key, "minimax-speech") || strings.Contains(key, "minimax-voice"):
+			return "MiniMax Audio"
+		case strings.Contains(key, "qwen"):
+			return "Qwen Audio"
+		case strings.Contains(key, "gemini"):
+			return "Mouli G-Audio"
+		case strings.Contains(key, "grok"):
+			return "Mouli X-Audio"
+		case strings.Contains(key, "muse"):
+			return "Mouli Muse Audio"
+		default:
+			return "Doubao Audio"
+		}
 	case "text":
 		switch {
 		case strings.Contains(key, "claude"):
@@ -1105,6 +1172,8 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 			return "Mouli AI"
 		case strings.Contains(key, "gemini"):
 			return "Mouli G"
+		case strings.Contains(key, "grok"):
+			return "Mouli X"
 		case strings.Contains(key, "deepseek"):
 			return "DeepSeek"
 		case strings.Contains(key, "kimi"):
@@ -1350,6 +1419,13 @@ func extractTermCoeff(varNode, numNode ast.Node) (string, float64, bool) {
 		if id, ok := call.Callee.(*ast.IdentifierNode); ok && id.Value == "u" && len(call.Arguments) == 1 {
 			if name, ok := nodeString(call.Arguments[0]); ok {
 				return "u:" + name, v, true
+			}
+		}
+	}
+	if bin, ok := varNode.(*ast.BinaryNode); ok && bin.Operator == "/" {
+		if denom, ok := nodeNumber(bin.Right); ok && denom != 0 {
+			if k, inner, ok := extractTermCoeff(bin.Left, &ast.FloatNode{Value: v / denom}); ok {
+				return k, inner, true
 			}
 		}
 	}
@@ -2701,17 +2777,45 @@ func buildAIGCAudioPriceTiers(modelKey, protocol string, exprMains []string, ite
 				if coeffs["p"] > pUSD {
 					pUSD = coeffs["p"]
 				}
+				// Task-plugin character pricing returns USD per character (or per 1k chars already divided).
+				if coeffs["u:characters"] > 0 && coeffs["u:characters"]*1_000_000 > pUSD {
+					pUSD = coeffs["u:characters"] * 1_000_000
+				}
 			}
 		}
-		if pUSD <= 0 && item.ModelRatio > 0 {
+		joined := strings.Join(exprMains, "\n")
+		if pUSD <= 0 && !strings.Contains(joined, `u("count")`) && item.ModelRatio > 0 {
 			pUSD = item.ModelRatio * 2
 		}
-		return "token", []ClientV1AIGCPriceTier{{
-			Selector:                    map[string]string{},
-			Resolution:                  "*",
-			ProviderModelKey:            modelKey,
-			BillingMode:                 "token",
-			InputTokenPriceMicrocredits: aigcUSDToMicrocredits(pUSD, rate),
+		if pUSD > 0 {
+			return "token", []ClientV1AIGCPriceTier{{
+				Selector:                    map[string]string{},
+				Resolution:                  "*",
+				ProviderModelKey:            modelKey,
+				BillingMode:                 "token",
+				InputTokenPriceMicrocredits: aigcUSDToMicrocredits(pUSD, rate),
+			}}
+		}
+		var bestMC int64
+		for _, exprMain := range exprMains {
+			for _, b := range parseAIGCExprBranches(exprMain) {
+				coeffs := map[string]float64{}
+				extractLinearCoeffs(b.value, coeffs)
+				usd := coeffs["u:count"]
+				if usd <= 0 {
+					usd = coeffs["fixed"]
+				}
+				if mc := aigcUSDToMicrocredits(usd, rate); mc > bestMC {
+					bestMC = mc
+				}
+			}
+		}
+		return "fixed_request", []ClientV1AIGCPriceTier{{
+			Selector:              map[string]string{},
+			Resolution:            "*",
+			ProviderModelKey:      modelKey,
+			BillingMode:           "fixed_request",
+			UnitPriceMicrocredits: bestMC,
 		}}
 	}
 
@@ -3827,6 +3931,20 @@ func buildAIGCAudioCapabilityConfig(modelKey, protocol, desc string) map[string]
 	_ = desc
 	lower := strings.ToLower(modelKey)
 	formats := []string{"mp3", "wav", "ogg_opus", "pcm"}
+	if protocol == "moulimouli-music" {
+		return map[string]any{
+			"version": 1,
+			"audio": map[string]any{
+				"promptMaxChars":       5000,
+				"instructionsMaxChars": 2000,
+				"options": map[string]any{
+					"audioFormat": map[string]any{
+						"values": []string{"mp3", "wav"},
+					},
+				},
+			},
+		}
+	}
 	if protocol != "moulimouli-tts" && (strings.Contains(lower, "1.5") || strings.Contains(lower, "1-5")) {
 		formats = []string{"mp3", "wav", "ogg_opus"}
 	}

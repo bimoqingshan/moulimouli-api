@@ -208,7 +208,7 @@ func taskDeliveredInline(c *gin.Context, task *model.Task) bool {
 	if pinnedValue, exists := c.Get(jsplugin.ContextKeyPinnedEndpoint); exists {
 		if pinned, ok := pinnedValue.(jsplugin.PinnedEndpoint); ok {
 			switch pinned.Protocol {
-			case jsplugin.ProtocolOpenAIImage, jsplugin.ProtocolOpenAIAudio, "openai_video", jsplugin.ProtocolOpenAIMusic:
+			case jsplugin.ProtocolOpenAIImage, jsplugin.ProtocolOpenAIAudio, "openai_video", jsplugin.ProtocolOpenAIMusic, jsplugin.ProtocolOpenAI3D:
 				return false
 			}
 		}

@@ -1,3 +1,90 @@
+const STANDARD_IMAGE_MODELS = [
+  "z-image-turbo",
+  "doubao-seedream-5-0-pro",
+  "doubao-seedream-5-5",
+  "flux-1-dev",
+  "flux-2-pro",
+  "flux-3-image",
+  "flux-3-klein",
+  "gemini-3-pro-image",
+  "gemini-3.1-flash-image",
+  "gemini-nano-banana-2.1",
+  "gemini-nano-banana-3",
+  "gpt-image-2",
+  "gpt-image-2-1k",
+  "gpt-image-2.5-flare",
+  "gpt-image-2.5-flare-1k",
+  "gpt-image-2.5-sunburst",
+  "gpt-image-2.5-sunburst-1k",
+  "gpt-image-2.6-flare",
+  "gpt-image-2.6-flare-1k",
+  "gpt-image-2.6-sunburst",
+  "gpt-image-2.6-sunburst-1k",
+  "grok-imagine",
+  "grok-imagine-2.0",
+  "grok-imagine-image",
+  "grok-imagine-image-2.0",
+  "mai-image-2.6",
+  "mai-image-2.6-flash",
+  "minimax-h3-image",
+  "muse-image-2.0",
+  "nano-banana-pro-1k",
+  "nano-banana2-1k",
+];
+
+const MIDJOURNEY_MODELS = ["midjourney", "midjourney-niji8"];
+
+const TOPAZ_IMAGE_MODELS = [
+  "topaz-denoise",
+  "topaz-sharpen",
+  "topaz-upscale-generative",
+  "topaz-upscale-precision",
+];
+
+const ALL_IMAGE_MODELS = [].concat(STANDARD_IMAGE_MODELS, MIDJOURNEY_MODELS, TOPAZ_IMAGE_MODELS);
+
+const STANDARD_USAGE_SCHEMA = {
+  image_count: {
+    type: "number",
+    unit: "count",
+    unitLabel: { en: "image", zh: "张" },
+    description: { en: "Image generation unit price", zh: "图片生成单价" },
+  },
+  resolution: {
+    enum: ["1k", "2k", "4k"],
+    description: { en: "Output image resolution", zh: "输出图片分辨率" },
+  },
+  quality: {
+    enum: ["low", "medium", "high"],
+    description: { en: "Output image quality", zh: "输出图片质量" },
+  },
+};
+
+const MIDJOURNEY_USAGE_SCHEMA = {
+  count: {
+    type: "number",
+    unit: "count",
+    unitLabel: { en: "request", zh: "次" },
+    description: { en: "Image generation unit price", zh: "图片生成单价" },
+  },
+  speed: {
+    enum: ["relax", "fast"],
+    description: { en: "Generation speed mode", zh: "生成速度档位" },
+  },
+  resolution: {
+    enum: ["1k", "2k", "4k"],
+    description: { en: "Output image resolution", zh: "输出图片分辨率" },
+  },
+};
+
+const TOPAZ_USAGE_SCHEMA = {
+  points: {
+    type: "number",
+    unit: "credit",
+    description: { en: "Image processing point unit price", zh: "图像处理点数单价" },
+  },
+};
+
 export const meta = {
   apiVersion: 1,
   key: "cangyuan-image",
@@ -7,42 +94,34 @@ export const meta = {
     en: "Cangyuan image generation via unified OpenAI Images API",
     zh: "沧元图片生成统一协议适配",
   },
-  version: "1.0.1",
+  version: "1.1.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://direct-api.cangyuansuanli.cn",
-  models: [
-    "gpt-image-2",
-    "gpt-image-2-1k",
-    "gpt-image-2.5-flare-1k",
-    "gpt-image-2.5-sunburst-1k",
-    "gpt-image-2.6-flare-1k",
-    "gpt-image-2.6-sunburst-1k",
-    "nano-banana2-1k",
-    "nano-banana-pro-1k",
-    "gemini-nano-banana-2.1",
-  ],
+  models: ALL_IMAGE_MODELS,
   fetchMode: "per_task",
   protocols: ["openai_image"],
-  usageSchema: {
-    image_count: {
-      type: "number",
-      unit: "count",
-      unitLabel: { en: "image", zh: "张" },
-      description: { en: "Image generation unit price", zh: "图片生成单价" },
-    },
-    resolution: {
-      enum: ["1k", "2k", "4k"],
-      description: { en: "Output image resolution", zh: "输出图片分辨率" },
-    },
-  },
+  usageSchema: STANDARD_USAGE_SCHEMA,
+  usageProfiles: [
+    { models: STANDARD_IMAGE_MODELS, schema: STANDARD_USAGE_SCHEMA },
+    { models: MIDJOURNEY_MODELS, schema: MIDJOURNEY_USAGE_SCHEMA },
+    { models: TOPAZ_IMAGE_MODELS, schema: TOPAZ_USAGE_SCHEMA },
+  ],
 };
 
 function trimmed(value) {
-  return String(value || "").trim();
+  return String(value === undefined || value === null ? "" : value).trim();
 }
 
 function baseURL(ctx) {
   return trimmed(ctx.baseUrl).replace(/\/+$/, "");
+}
+
+function isTopaz(model) {
+  return TOPAZ_IMAGE_MODELS.indexOf(trimmed(model)) >= 0;
+}
+
+function isMidjourney(model) {
+  return MIDJOURNEY_MODELS.indexOf(trimmed(model)) >= 0;
 }
 
 function collectImages(req) {
@@ -54,6 +133,7 @@ function collectImages(req) {
       urls.push(trimmed(entry.url));
     }
   };
+  if (trimmed(req.image_url)) push(req.image_url);
   if (req.image !== undefined) {
     if (Array.isArray(req.image)) req.image.forEach(push);
     else push(req.image);
@@ -62,15 +142,40 @@ function collectImages(req) {
   return urls;
 }
 
+function normalizeImageN(req) {
+  if (req.n === undefined || req.n === null || req.n === "") return 1;
+  const n = Number(req.n);
+  if (!Number.isInteger(n) || n < 1 || n > 128) {
+    throw new Error("n must be an integer between 1 and 128");
+  }
+  return n;
+}
+
 function normalizeResolution(req) {
   const raw = trimmed(req.resolution || req.tier).toLowerCase();
-  if (raw === "4k" || raw === "2160p") return "4k";
-  if (raw === "2k" || raw === "1440p") return "2k";
-  if (raw === "1k" || raw === "1080p") return "1k";
+  if (raw === "4k" || raw === "2160p" || raw === "3k") return "4k";
+  if (raw === "2k" || raw === "1440p" || raw === "hd") return "2k";
+  if (raw === "1k" || raw === "1080p" || raw === "1.5k") return "1k";
   const size = trimmed(req.size).toLowerCase();
   if (size === "4k" || size === "4096x4096") return "4k";
   if (size === "2k" || size === "2048x2048") return "2k";
   return "1k";
+}
+
+function normalizeQuality(req) {
+  const raw = trimmed(req.quality).toLowerCase();
+  if (raw === "low") return "low";
+  if (raw === "high" || raw === "xhigh" || raw === "max") return "high";
+  return "medium";
+}
+
+function normalizeSpeed(req) {
+  const raw = trimmed(req.speed).toLowerCase();
+  const prompt = trimmed(req.prompt).toLowerCase();
+  if (raw === "fast" || raw === "turbo" || prompt.indexOf("--fast") >= 0 || prompt.indexOf("--turbo") >= 0) {
+    return "fast";
+  }
+  return "relax";
 }
 
 function normalizeSizeRatio(req) {
@@ -125,7 +230,7 @@ function extractEntries(data) {
     if (trimmed(item.url)) entry.url = trimmed(item.url);
     if (trimmed(item.b64_json)) entry.b64_json = trimmed(item.b64_json);
     if (trimmed(item.revised_prompt)) entry.revised_prompt = trimmed(item.revised_prompt);
-    for (const key of ["size", "z_index", "name", "description", "bounding_box", "text_recognition"]) {
+    for (const key of ["size", "z_index", "name", "description", "bounding_box", "text_recognition", "metadata"]) {
       if (item[key] !== undefined) entry[key] = item[key];
     }
     if (entry.url || entry.b64_json) result.push(entry);
@@ -141,87 +246,162 @@ function errorMessage(body) {
 }
 
 function decodeBody(ctx) {
+  const model = trimmed(ctx.upstreamModel || ctx.model);
   if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) {
     throw new Error("JSON or multipart body required");
   }
+  let req;
   if (ctx.body.kind === "json") {
-    const req = ctx.body.value;
+    req = ctx.body.value;
     if (!req || typeof req !== "object" || Array.isArray(req)) throw new Error("request body must be an object");
     if (req.stream === true) throw new Error("streaming is not supported");
-    validateLayerOptions(req);
-    const layered = req.layer_decomposition === true;
-    const images = collectImages(req);
-    if (layered) {
-      if (images.length === 0) throw new Error("layer decomposition requires an input image");
-    } else if (!trimmed(req.prompt)) {
-      throw new Error("prompt is required");
+  } else {
+    const fields = ctx.body.fields || {};
+    req = {};
+    for (const key of Object.keys(fields)) {
+      const values = fields[key];
+      req[key] = Array.isArray(values) && values.length > 0 ? values[0] : undefined;
     }
-    if (req.n !== undefined && Number(req.n) !== 1) throw new Error("n must be 1");
-    const edit = ctx.operation === "edit" || images.length > 0;
-    if (edit && images.length === 0) throw new Error("image is required for edits");
+    if (req.layer_decomposition !== undefined) {
+      if (req.layer_decomposition !== "true" && req.layer_decomposition !== "false") {
+        throw new Error("layer_decomposition must be true or false");
+      }
+      req.layer_decomposition = req.layer_decomposition === "true";
+    }
+    if (req.layer_decomposition_options !== undefined) {
+      try {
+        req.layer_decomposition_options = JSON.parse(req.layer_decomposition_options);
+      } catch (e) {
+        throw new Error("layer_decomposition_options must be a JSON string");
+      }
+    }
+    if (req.n !== undefined && req.n !== "") req.n = Number(req.n);
+    if (req.source_megapixels !== undefined && req.source_megapixels !== "") req.source_megapixels = Number(req.source_megapixels);
+    if (req.output_megapixels !== undefined && req.output_megapixels !== "") req.output_megapixels = Number(req.output_megapixels);
+  }
+  validateLayerOptions(req);
+  normalizeImageN(req);
+  const images = collectImages(req);
+  if (isTopaz(model)) {
+    if (images.length === 0) throw new Error("image_url is required for topaz image processing");
     return {
       kind: "submit",
       model: ctx.model,
-      action: edit ? "edit_image" : "generate_image",
-      requestBody: Object.assign({}, req, { model: ctx.model, images: images }),
+      action: "generate_image",
+      requestBody: Object.assign({}, req, { model: ctx.model, image_url: images[0], images: images }),
     };
   }
-  const fields = ctx.body.fields || {};
-  const first = function (name) {
-    const values = fields[name];
-    return Array.isArray(values) && values.length > 0 ? values[0] : undefined;
-  };
-  const req = {};
-  for (const key of Object.keys(fields)) {
-    req[key] = first(key);
-  }
-  if (req.layer_decomposition !== undefined) {
-    if (req.layer_decomposition !== "true" && req.layer_decomposition !== "false") {
-      throw new Error("layer_decomposition must be true or false");
-    }
-    req.layer_decomposition = req.layer_decomposition === "true";
-  }
-  if (req.layer_decomposition_options !== undefined) {
-    try {
-      req.layer_decomposition_options = JSON.parse(req.layer_decomposition_options);
-    } catch (e) {
-      throw new Error("layer_decomposition_options must be a JSON string");
-    }
-  }
-  validateLayerOptions(req);
   const layered = req.layer_decomposition === true;
-  if (!layered && !trimmed(req.prompt)) throw new Error("prompt is required");
-  if (req.n !== undefined && Number(req.n) !== 1) throw new Error("n must be 1");
-  const images = collectImages(req);
-  if (images.length === 0) throw new Error(layered ? "layer decomposition requires an input image" : "image URL is required for Cangyuan image edits");
+  if (layered) {
+    if (images.length === 0) throw new Error("layer decomposition requires an input image");
+  } else if (!trimmed(req.prompt)) {
+    throw new Error("prompt is required");
+  }
+  const edit = ctx.operation === "edit" || images.length > 0;
+  if (edit && images.length === 0) throw new Error("image is required for edits");
   return {
     kind: "submit",
     model: ctx.model,
-    action: "edit_image",
+    action: edit ? "edit_image" : "generate_image",
     requestBody: Object.assign({}, req, { model: ctx.model, images: images }),
   };
 }
 
+const UPSTREAM_MODEL_MAP = {
+  "z-image-turbo": "Z-Image-Turbo",
+};
+
+function upstreamModelName(model) {
+  const m = trimmed(model);
+  return UPSTREAM_MODEL_MAP[m] || m;
+}
+
 export function buildSubmitRequest(ctx) {
   const req = ctx.requestBody || {};
+  const model = upstreamModelName(ctx.upstreamModel || ctx.model);
   const images = collectImages(req);
+  if (isTopaz(model)) {
+    if (images.length === 0) throw new Error("image_url is required for topaz image processing");
+    const body = {
+      model: model,
+      image_url: images[0],
+    };
+    body["async"] = true;
+    const srcMP = Number(req.source_megapixels);
+    body.source_megapixels = Number.isFinite(srcMP) && srcMP > 0 ? srcMP : 1;
+    if (model === "topaz-upscale-generative" || model === "topaz-upscale-precision") {
+      const outMP = Number(req.output_megapixels);
+      body.output_megapixels = Number.isFinite(outMP) && outMP > 0 ? outMP : body.source_megapixels * 4;
+    }
+    for (const key of ["output_format", "face_enhancement", "topaz_model", "upscale_factor"]) {
+      if (req[key] !== undefined && req[key] !== null) body[key] = req[key];
+    }
+    return {
+      url: baseURL(ctx) + "/v1/images/generations",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: "Bearer " + ctx.apiKey,
+      },
+      body: body,
+    };
+  }
+
   const layered = req.layer_decomposition === true;
   const edit = ctx.action === "edit_image" || images.length > 0;
+  const n = normalizeImageN(req);
   const body = {
-    model: ctx.upstreamModel || ctx.model,
-    n: 1,
+    model: model,
+    n: n,
     size: normalizeSizeRatio(req),
-    tier: normalizeResolution(req),
   };
+  body["async"] = true;
+  if (!isMidjourney(model)) {
+    body.tier = normalizeResolution(req);
+    body.resolution = normalizeResolution(req);
+  } else {
+    if (trimmed(req.resolution)) body.resolution = trimmed(req.resolution);
+    if (trimmed(req.speed)) body.speed = trimmed(req.speed);
+  }
   const prompt = trimmed(req.prompt);
   if (prompt) body.prompt = prompt;
   else if (!layered) body.prompt = "";
-  body["async"] = true;
   if (trimmed(req.quality)) body.quality = trimmed(req.quality);
   if (images.length > 0) body.images = images;
-  if (req.layer_decomposition !== undefined) body.layer_decomposition = req.layer_decomposition;
-  if (req.layer_decomposition_options && typeof req.layer_decomposition_options === "object" && !Array.isArray(req.layer_decomposition_options)) {
-    body.layer_decomposition_options = req.layer_decomposition_options;
+  for (const key of [
+    "background",
+    "output_format",
+    "output_compression",
+    "moderation",
+    "mask",
+    "negative_prompt",
+    "seed",
+    "style",
+    "version",
+    "niji_version",
+    "chaos",
+    "cref",
+    "cw",
+    "hd",
+    "iw",
+    "no",
+    "oref",
+    "ow",
+    "raw",
+    "sref",
+    "stop",
+    "stylize",
+    "sw",
+    "tile",
+    "weird",
+    "variant",
+    "layer_decomposition",
+    "layer_decomposition_options",
+    "optimize_prompt_options",
+    "watermark",
+  ]) {
+    if (req[key] !== undefined && req[key] !== null) body[key] = req[key];
   }
   return {
     url: baseURL(ctx) + (edit ? "/v1/images/edits" : "/v1/images/generations"),
@@ -237,7 +417,8 @@ export function buildSubmitRequest(ctx) {
 
 export function parseSubmitResponse(ctx, resp) {
   const body = resp && resp.body && typeof resp.body === "object" ? resp.body : {};
-  const edit = ctx.action === "edit_image" || collectImages(ctx.requestBody || {}).length > 0;
+  const model = trimmed(ctx.upstreamModel || ctx.model);
+  const edit = !isTopaz(model) && (ctx.action === "edit_image" || collectImages(ctx.requestBody || {}).length > 0);
   const immediateCount = countImagePayloads(body);
   const taskId = trimmed(body.id || body.task_id);
   if (immediateCount > 0) {
@@ -253,14 +434,32 @@ export function parseSubmitResponse(ctx, resp) {
 }
 
 export function extractUsage(ctx) {
+  const model = trimmed(ctx.upstreamModel || ctx.model);
   const req = ctx.requestBody || {};
-  let imageCount = 1;
+  if (isTopaz(model)) {
+    const outMP = Number(req.output_megapixels);
+    const srcMP = Number(req.source_megapixels);
+    const mp = Number.isFinite(outMP) && outMP > 0 ? outMP : Number.isFinite(srcMP) && srcMP > 0 ? srcMP : 1;
+    return { points: Math.max(1, Math.min(100000, Math.ceil(mp * 1000))) };
+  }
+  if (isMidjourney(model)) {
+    return {
+      count: 1,
+      speed: normalizeSpeed(req),
+      resolution: normalizeResolution(req),
+    };
+  }
+  let imageCount = normalizeImageN(req);
   if (req.layer_decomposition === true) {
     const opts = req.layer_decomposition_options && typeof req.layer_decomposition_options === "object" ? req.layer_decomposition_options : {};
     const maxImages = Number.isInteger(opts.max_images) && opts.max_images >= 2 ? opts.max_images : 17;
     imageCount = Math.min(maxImages, 128);
   }
-  return { image_count: imageCount, resolution: normalizeResolution(req) };
+  return {
+    image_count: imageCount,
+    resolution: normalizeResolution(req),
+    quality: normalizeQuality(req),
+  };
 }
 
 export function buildQueryRequest(ctx) {
@@ -298,6 +497,22 @@ export function parseTaskResult(ctx, body) {
 }
 
 export function extractUsageOnComplete(task, taskResult, body) {
+  const model = trimmed(task && (task.upstreamModel || task.model));
+  if (isTopaz(model)) {
+    const payload = body && typeof body === "object" ? body : {};
+    const metaObj = payload.metadata && typeof payload.metadata === "object" ? payload.metadata : {};
+    const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : {};
+    const pts = Number(usage.points ?? usage.pts ?? usage.credits);
+    if (Number.isFinite(pts) && pts > 0 && pts <= 100000) {
+      return { points: Math.ceil(pts) };
+    }
+    const mp = Number(metaObj.output_megapixels ?? metaObj.source_megapixels);
+    if (Number.isFinite(mp) && mp > 0 && mp <= 10000) {
+      return { points: Math.max(1, Math.min(100000, Math.ceil(mp * 1000))) };
+    }
+    return {};
+  }
+  if (isMidjourney(model)) return {};
   const count = countImagePayloads(body);
   if (count > 0) return { image_count: Math.min(count, 128) };
   return {};

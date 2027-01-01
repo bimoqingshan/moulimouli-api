@@ -21,6 +21,7 @@ const (
 	EndpointTypeOpenAIVideo           = types.EndpointTypeOpenAIVideo
 	EndpointTypeOpenAIAudio           = types.EndpointTypeOpenAIAudio
 	EndpointTypeOpenAIMusic           = types.EndpointTypeOpenAIMusic
+	EndpointTypeOpenAI3D              = types.EndpointTypeOpenAI3D
 )
 
 // Model names the distributor assigns to /v1/tools/search and /v1/tools/fetch,

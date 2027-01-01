@@ -2310,6 +2310,64 @@ func TestAudioAndMusicProtocolBridge(t *testing.T) {
 		assert.Equal(t, "/v1/music/task_music_42/content?index=0", track["audio_url"])
 		assert.Equal(t, "Track 1", track["title"])
 	})
+
+	t.Run("3d convert rewrites url and enforces host fields", func(t *testing.T) {
+		source := `export const meta = {
+			apiVersion: 1,
+			key: "threed-bridge-probe",
+			name: "3D Bridge Probe",
+			version: "1.0.0",
+			author: { name: "Test" },
+			models: ["probe-3d"],
+			fetchMode: "per_task",
+			protocols: ["openai_3d"],
+			usageSchema: { count: { type: "number", unit: "count", description: { en: "3D generation unit price" } } }
+		};
+		export function buildSubmitRequest(ctx) { return { url: ctx.baseUrl + "/3d", method: "POST", body: ctx.requestBody }; }
+		export function parseSubmitResponse() { return { taskId: "d-1" }; }
+		export function buildQueryRequest(ctx) { return { url: ctx.baseUrl + "/3d/" + ctx.taskId, method: "GET" }; }
+		export function parseTaskResult() { return { status: "SUCCESS", progress: "100%" }; }
+		export function listArtifacts(task) { return task.status === "SUCCESS" ? [{ key: "file-0", type: "file", mimeType: "model/gltf-binary" }] : []; }
+		export function buildContentRequest(ctx) { return { url: "https://cdn.example/mesh.glb", method: "GET", credentialless: true }; }
+		export function extractUsage() { return { count: 1 }; }
+		export const protocols = {
+			openai_3d: {
+				decodeRequest(ctx) { return { kind: "submit", model: ctx.model, action: "generate_3d", requestBody: ctx.body.value }; },
+				render(ctx, task) {
+					return { id: "spoofed", object: "wrong", data: [{ format: "glb", url: "https://upstream.example/raw.glb" }] };
+				}
+			}
+		};`
+		plugin, err := pluginruntime.CompilePlugin(source, pluginruntime.Options{})
+		require.NoError(t, err)
+		adaptor := taskjsplugin.New(plugin)
+		task := &model.Task{
+			TaskID:     "task_3d_99",
+			Platform:   constant.TaskPlatform(plugin.Meta.Key),
+			Status:     model.TaskStatusSuccess,
+			Progress:   "100%",
+			CreatedAt:  1700000000,
+			FinishTime: 1700000090,
+			Properties: model.Properties{OriginModelName: "probe-3d"},
+			Data:       []byte(`{"data":[{"url":"https://cdn.example/mesh.glb","format":"glb"}]}`),
+		}
+		raw, err := adaptor.ConvertToOpenAI3D(task)
+		require.NoError(t, err)
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(raw, &out))
+		assert.Equal(t, "task_3d_99", out["id"])
+		assert.Equal(t, "3d", out["object"])
+		assert.Equal(t, "completed", out["status"])
+		assert.Equal(t, "probe-3d", out["model"])
+		assert.EqualValues(t, 1700000090, out["completed_at"])
+		data, ok := out["data"].([]any)
+		require.True(t, ok)
+		require.Len(t, data, 1)
+		asset := data[0].(map[string]any)
+		assert.EqualValues(t, 0, asset["index"])
+		assert.Equal(t, "/v1/3d/task_3d_99/content?index=0", asset["url"])
+		assert.Equal(t, "glb", asset["format"])
+	})
 }
 
 func TestAsyncMediaTerminalMetrics(t *testing.T) {

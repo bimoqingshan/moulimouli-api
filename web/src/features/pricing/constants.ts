@@ -100,6 +100,7 @@ export const ENDPOINT_TYPES = {
   OPENAI_VIDEO: 'openai-video',
   OPENAI_AUDIO: 'openai-audio',
   OPENAI_MUSIC: 'openai-music',
+  OPENAI_3D: 'openai-3d',
 } as const
 
 export type EndpointTypeOption =
@@ -121,6 +122,7 @@ export function getEndpointTypeLabels(
     [ENDPOINT_TYPES.OPENAI_VIDEO]: t('Video'),
     [ENDPOINT_TYPES.OPENAI_AUDIO]: t('Audio'),
     [ENDPOINT_TYPES.OPENAI_MUSIC]: t('Music'),
+    [ENDPOINT_TYPES.OPENAI_3D]: t('3D'),
   }
 }
 

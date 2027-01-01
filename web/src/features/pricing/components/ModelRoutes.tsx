@@ -212,6 +212,8 @@ export function ModelRoutes(props: {
                 return endpoint === 'openai-video'
               case 'Music':
                 return endpoint === 'openai-music'
+              case '3D':
+                return endpoint === 'openai-3d'
               case 'Audio':
                 return endpoint === 'openai-audio'
               default:

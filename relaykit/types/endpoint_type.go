@@ -20,6 +20,7 @@ const (
 	EndpointTypeOpenAIVideo           EndpointType = "openai-video"
 	EndpointTypeOpenAIAudio           EndpointType = "openai-audio"
 	EndpointTypeOpenAIMusic           EndpointType = "openai-music"
+	EndpointTypeOpenAI3D              EndpointType = "openai-3d"
 )
 
 // Finish reasons shared by the OpenAI-compatible response formats.

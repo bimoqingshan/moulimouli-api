@@ -170,6 +170,7 @@ export const ENDPOINT_TEMPLATES: Record<
   'openai-video': { path: '/v1/videos', method: 'POST' },
   'openai-audio': { path: '/v1/audio/generations', method: 'POST' },
   'openai-music': { path: '/v1/music', method: 'POST' },
+  'openai-3d': { path: '/v1/3d', method: 'POST' },
 }
 
 // ============================================================================

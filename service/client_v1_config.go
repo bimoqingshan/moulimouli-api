@@ -267,6 +267,7 @@ func InferClientV1ModelCategory(modelID string, endpoints []constant.EndpointTyp
 	hasImageEP := false
 	hasEmbeddingEP := false
 	hasAudioEP := false
+	has3DEP := false
 	for _, ep := range endpoints {
 		switch ep {
 		case constant.EndpointTypeOpenAIVideo:
@@ -277,6 +278,8 @@ func InferClientV1ModelCategory(modelID string, endpoints []constant.EndpointTyp
 			hasEmbeddingEP = true
 		case constant.EndpointTypeOpenAIAudio, constant.EndpointTypeOpenAIMusic:
 			hasAudioEP = true
+		case constant.EndpointTypeOpenAI3D:
+			has3DEP = true
 		}
 	}
 	if hasVideoEP {
@@ -290,6 +293,9 @@ func InferClientV1ModelCategory(modelID string, endpoints []constant.EndpointTyp
 	}
 	if hasAudioEP {
 		return "audio"
+	}
+	if has3DEP {
+		return "3d"
 	}
 
 	lower := strings.ToLower(strings.TrimSpace(modelID))

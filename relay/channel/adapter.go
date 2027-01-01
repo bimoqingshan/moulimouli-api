@@ -105,6 +105,10 @@ type OpenAIMusicConverter interface {
 	ConvertToOpenAIMusic(originTask *model.Task) ([]byte, error)
 }
 
+type OpenAI3DConverter interface {
+	ConvertToOpenAI3D(originTask *model.Task) ([]byte, error)
+}
+
 type OpenAIImageConverter interface {
 	ConvertToOpenAIImage(originTask *model.Task) ([]byte, error)
 }

@@ -475,6 +475,7 @@ func noteTaskQuotaClamp(info *relaycommon.RelayInfo, clamp *common.QuotaClamp) {
 var fetchRespBuilders = map[int]func(c *gin.Context) (respBody []byte, taskResp *dto.TaskError){
 	relayconstant.RelayModeVideoFetchByID: videoFetchByIDRespBodyBuilder,
 	relayconstant.RelayModeMusicFetchByID: musicFetchByIDRespBodyBuilder,
+	relayconstant.RelayMode3DFetchByID:    threeDFetchByIDRespBodyBuilder,
 	relayconstant.RelayModeImageFetchByID: imageFetchByIDRespBodyBuilder,
 	relayconstant.RelayModeAudioFetchByID: audioFetchByIDRespBodyBuilder,
 }
@@ -590,6 +591,41 @@ func musicFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 		return
 	}
 	respBody = openAIMusicData
+	return
+}
+
+func threeDFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *dto.TaskError) {
+	taskId := c.Param("task_id")
+	if taskId == "" {
+		taskId = c.GetString("task_id")
+	}
+	userId := c.GetInt("id")
+
+	originTask, exist, err := model.GetByTaskId(userId, taskId)
+	if err != nil {
+		taskResp = service.TaskErrorWrapper(err, "get_task_failed", http.StatusInternalServerError)
+		return
+	}
+	if !exist || !originTask.ResultRetrievable() {
+		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusBadRequest)
+		return
+	}
+	adaptor := GetTaskAdaptor(originTask.Platform)
+	if adaptor == nil {
+		taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("invalid channel id: %d", originTask.ChannelId), "invalid_channel_id", http.StatusBadRequest)
+		return
+	}
+	converter, ok := adaptor.(channel.OpenAI3DConverter)
+	if !ok {
+		taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("not_implemented:%s", originTask.Platform), "not_implemented", http.StatusNotImplemented)
+		return
+	}
+	openAI3DData, err := converter.ConvertToOpenAI3D(originTask)
+	if err != nil {
+		taskResp = service.TaskErrorWrapper(err, "convert_to_openai_3d_failed", http.StatusInternalServerError)
+		return
+	}
+	respBody = openAI3DData
 	return
 }
 

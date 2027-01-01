@@ -207,6 +207,78 @@ func MusicProxy(c *gin.Context) {
 	}
 }
 
+func ThreeDProxy(c *gin.Context) {
+	taskID := c.Param("task_id")
+	if taskID == "" {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "task_id is required")
+		return
+	}
+	index, ok := parseMediaArtifactIndex(c)
+	if !ok {
+		return
+	}
+	task, exists, err := getTaskForArtifactRequest(c, taskID)
+	if err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("Failed to query task %s: %s", taskID, err.Error()))
+		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to query task")
+		return
+	}
+	if !exists || task == nil {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
+		return
+	}
+	if task.Status != model.TaskStatusSuccess {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error",
+			fmt.Sprintf("Task is not completed yet, current status: %s", task.Status))
+		return
+	}
+	if !taskHasPluginExecution(task) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "3D artifact not found")
+		return
+	}
+	artifacts, projectionErr := projectTaskArtifacts(task)
+	if projectionErr != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to project plugin 3D artifacts for task %s", taskID))
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "3D artifact not found")
+		return
+	}
+	selected := make([]relaychannel.TaskArtifact, 0, len(artifacts))
+	for _, artifact := range artifacts {
+		if artifact.Type == "file" {
+			selected = append(selected, artifact)
+		}
+	}
+	if len(selected) == 0 {
+		selected = artifacts
+	}
+	if index >= len(selected) {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "3D artifact index not found")
+		return
+	}
+	adaptor, adaptorErr := initTaskArtifactAdaptor(task)
+	if adaptorErr != nil {
+		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to load 3D plugin")
+		return
+	}
+	provider, ok := adaptor.(relaychannel.TaskContentRequestProvider)
+	if !ok {
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "3D artifact content provider unavailable")
+		return
+	}
+	descriptor, err := provider.BuildContentRequest(c.Request.Context(), task, selected[index].Key, relaychannel.TaskArtifactClientRequest{
+		Method:  c.Request.Method,
+		Headers: taskArtifactClientHeaders(c.Request.Header),
+	})
+	if err != nil {
+		logger.LogWarn(c.Request.Context(), common.LogText("Failed to resolve plugin 3D content for task %s: %v", taskID, err))
+		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "3D artifact content unavailable")
+		return
+	}
+	if err := proxyTaskMedia(c, task, descriptor); err != nil {
+		writeTaskMediaProxyError(c, err)
+	}
+}
+
 func parseMediaArtifactIndex(c *gin.Context) (int, bool) {
 	rawIndex := strings.TrimSpace(c.Query("index"))
 	if rawIndex == "" {

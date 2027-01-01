@@ -5,7 +5,7 @@
 ## 一、核心原则
 
 1. **文本模型**：兼容四套主流厂商协议（OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini）。
-2. **非文本模型（图片、视频、音频、音乐）**：对外**每种模态严格只暴露一套标准协议**。无论底层上游是官方、聚合中转还是私有 API，一切路径、鉴权头、请求字段、状态枚举、异步轮询、产物代理和错误结构都必须在网关内部（Task Plugin）完成转换。
+2. **非文本模型（图片、视频、音频、音乐、3D）**：对外**每种模态严格只暴露一套标准协议**。无论底层上游是官方、聚合中转还是私有 API，一切路径、鉴权头、请求字段、状态枚举、异步轮询、产物代理和错误结构都必须在网关内部（Task Plugin）完成转换。
 3. **禁止污染对外文档**：`/docs` 页面（`web/src/features/docs/reference/`）禁止再为单个供应商或模型家族新增独立协议文档，也禁止在公开文档正文中出现内部供应商名单或「无论底层上游是……」等路由宣传语。旧链接 ID 通过 `legacyOperationAliases` 自动跳转到对应模态的统一文档。
 
 ---
@@ -19,6 +19,7 @@
 | 视频 | `openai_video` | `openai-video` | `POST /v1/videos`、`GET /v1/videos/{id}`、`GET\|HEAD /v1/videos/{id}/content` | 异步任务 |
 | 音频 | `openai_audio` | `openai-audio` | `POST /v1/audio/generations`、`POST /v1/audio/speech`、`POST /v1/audio/transcriptions`、`POST /v1/audio/translations`、`GET /v1/audio/{id}`、`GET\|HEAD /v1/audio/{id}/content?index=N` | 异步任务 |
 | 音乐 | `openai_music` | `openai-music` | `POST /v1/music`、`GET /v1/music/{id}`、`GET\|HEAD /v1/music/{id}/content?index=N` | 异步任务 |
+| 3D | `openai_3d` | `openai-3d` | `POST /v1/3d`、`GET /v1/3d/{id}`、`GET\|HEAD /v1/3d/{id}/content?index=N` | 异步任务 |
 
 ### 统一响应与状态契约
 
@@ -33,6 +34,7 @@
   - 按需返回的 `video_url`、`subtitles[].url` 和 `subtitles_source[].url` 分别使用同一任务的 `/content?asset=video`、`/content?asset=subtitles&index={i}` 和 `/content?asset=subtitles_source&index={i}`。全部下载支持鉴权的 `GET` 和 `HEAD`，音轨、译文字幕和原文字幕各自从 0 编号。
   - 语音转写（`/v1/audio/transcriptions`）与语音翻译（`/v1/audio/translations`）由网关包装为 `relay_audio` 异步任务，完成后在 `GET /v1/audio/{id}` 返回 `text`、`result`（JSON 响应时）与 `content_url: "/v1/audio/{id}/content"`。
 - **音乐（`openai_music`）**：创建返回 `{ id, object: "music", model, status, progress, created_at }`；查询状态固定为 `queued | in_progress | completed | failed`，完成后返回 `data: [{ index, id?, title?, audio_url: "/v1/music/{id}/content?index={i}", image_url?, duration?, lyrics? }]`；音轨统一经 `GET /v1/music/{id}/content?index=N` 代理下载。
+- **3D（`openai_3d`）**：创建返回 `{ id, object: "3d", model, status, progress, created_at }`；查询状态固定为 `queued | in_progress | completed | failed`，完成后返回 `data: [{ index, url: "/v1/3d/{id}/content?index={i}", format?, kind?, preview_url?, metadata? }]`；网格与预览产物统一经 `GET /v1/3d/{id}/content?index=N` 代理下载。
 
 ---
 
@@ -98,7 +100,10 @@ Type-61 插件渠道计费**禁止**使用 `fixed(...)` 函数，必须在 `bill
 | 影策中转站 · 视频+生图 | Type 60 | — | 图片（OpenAI Images 兼容） | `https://api.yingce.tv` |
 | 卡藏 | Type 60 | — | 图片（OpenAI Images 兼容） | `https://newapi.prompt-hubs.com` |
 | 沧元 · 生图 | Type 61 | `cangyuan-image` | 图片（`openai_image`） | `https://direct-api.cangyuansuanli.cn` |
+| 沧元 · 视频 | Type 61 | `cangyuan-video` | 视频（`openai_video`） | `https://direct-api.cangyuansuanli.cn` |
+| 沧元 · 音频 | Type 61 | `cangyuan-audio` | 音频（`openai_audio`） | `https://direct-api.cangyuansuanli.cn` |
 | 沧元 · 音乐 | Type 61 | `cangyuan-music` | 音乐（`openai_music`） | `https://direct-api.cangyuansuanli.cn` |
+| 沧元 · 3D | Type 61 | `cangyuan-3d` | 3D（`openai_3d`） | `https://direct-api.cangyuansuanli.cn` |
 | 源点 · 视频 | Type 61 | `tack2ai-video` | 视频（`openai_video`） | `https://ai.tack2ai.cn` |
 | 源点 · 生图 | Type 61 | `tack2ai-image` | 图片（`openai_image`） | `https://ai.tack2ai.cn` |
 | 源点 · 音频 | Type 61 | `tack2ai-audio` | 音频（`openai_audio`） | `https://ai.tack2ai.cn` |

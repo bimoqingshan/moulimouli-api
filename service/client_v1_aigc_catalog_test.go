@@ -179,6 +179,47 @@ func TestConvertPricingItemToAIGC(t *testing.T) {
 			},
 		},
 		{
+			name: "music plugin maps to moulimouli-music",
+			item: model.Pricing{
+				ModelName:              "suno-v6",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAIMusic},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("default", u("count") * 0.1)`},
+				},
+			},
+			wantOK: true, wantCap: "audio", wantProto: "moulimouli-music", wantMode: "fixed_request",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				require.Len(t, dto.PriceTiers, 1)
+				assert.Equal(t, int64(700000), dto.PriceTiers[0].UnitPriceMicrocredits)
+			},
+		},
+		{
+			name: "audio plugin character billing maps to moulimouli-tts token rate",
+			item: model.Pricing{
+				ModelName:              "minimax-speech-2.8-hd",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAIAudio},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("chars", u("characters") / 1000 * 0.115715)`},
+				},
+			},
+			wantOK: true, wantCap: "audio", wantProto: "moulimouli-tts", wantMode: "token",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				require.Len(t, dto.PriceTiers, 1)
+				assert.Equal(t, int64(810005000), dto.PriceTiers[0].InputTokenPriceMicrocredits)
+			},
+		},
+		{
+			name: "3d plugin excluded from AIGC sync",
+			item: model.Pricing{
+				ModelName:              "tripo3d-v3.1",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI3D},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("default", u("points") * 0.005715)`},
+				},
+			},
+			wantOK: false,
+		},
+		{
 			name: "image 2D resolution x quality pricing",
 			item: model.Pricing{
 				ModelName:              "gpt-image-2.6-flare-official",

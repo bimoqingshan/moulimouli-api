@@ -123,6 +123,7 @@ const (
 	ProtocolOpenAIImage      = pluginkit.ProtocolOpenAIImage
 	ProtocolOpenAIAudio      = pluginkit.ProtocolOpenAIAudio
 	ProtocolOpenAIMusic      = pluginkit.ProtocolOpenAIMusic
+	ProtocolOpenAI3D         = pluginkit.ProtocolOpenAI3D
 	ProviderConverter        = pluginkit.ProviderConverter
 	ReplyHook                = pluginkit.ReplyHook
 	ReportHook               = pluginkit.ReportHook
