@@ -51,7 +51,7 @@ const STANDARD_USAGE_SCHEMA = {
     description: { en: "Image generation unit price", zh: "图片生成单价" },
   },
   resolution: {
-    enum: ["1k", "2k", "4k"],
+    enum: ["768sq", "1k", "1.5k", "2k", "4k", "8k"],
     description: { en: "Output image resolution", zh: "输出图片分辨率" },
   },
   quality: {
@@ -72,7 +72,7 @@ const MIDJOURNEY_USAGE_SCHEMA = {
     description: { en: "Generation speed mode", zh: "生成速度档位" },
   },
   resolution: {
-    enum: ["1k", "2k", "4k"],
+    enum: ["768sq", "1k", "1.5k", "2k", "4k", "8k"],
     description: { en: "Output image resolution", zh: "输出图片分辨率" },
   },
 };
@@ -94,7 +94,7 @@ export const meta = {
     en: "Cangyuan image generation via unified OpenAI Images API",
     zh: "沧元图片生成统一协议适配",
   },
-  version: "1.1.1",
+  version: "1.2.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://direct-api.cangyuansuanli.cn",
   models: ALL_IMAGE_MODELS,
@@ -152,13 +152,25 @@ function normalizeImageN(req) {
 }
 
 function normalizeResolution(req) {
-  const raw = trimmed(req.resolution || req.tier).toLowerCase();
+  let raw = trimmed(req && (req.resolution || req.tier)).toLowerCase();
+  if (!raw) {
+    const qual = trimmed(req && req.quality).toLowerCase();
+    if (qual === "1k" || qual === "2k" || qual === "4k" || qual === "8k" || qual === "1.5k" || qual === "768sq") {
+      raw = qual;
+    }
+  }
+  if (raw === "8k" || raw === "4320p") return "8k";
   if (raw === "4k" || raw === "2160p" || raw === "3k") return "4k";
   if (raw === "2k" || raw === "1440p" || raw === "hd") return "2k";
-  if (raw === "1k" || raw === "1080p" || raw === "1.5k") return "1k";
-  const size = trimmed(req.size).toLowerCase();
+  if (raw === "1.5k") return "1.5k";
+  if (raw === "768sq" || raw === "768") return "768sq";
+  if (raw === "1k" || raw === "1080p") return "1k";
+  const size = trimmed(req && req.size).toLowerCase();
+  if (size === "8k" || size === "8192x8192") return "8k";
   if (size === "4k" || size === "4096x4096") return "4k";
   if (size === "2k" || size === "2048x2048") return "2k";
+  if (size === "1.5k") return "1.5k";
+  if (size === "768sq" || size === "768x768") return "768sq";
   return "1k";
 }
 
@@ -358,8 +370,12 @@ export function buildSubmitRequest(ctx) {
   };
   body["async"] = true;
   if (!isMidjourney(model)) {
-    body.tier = normalizeResolution(req);
-    body.resolution = normalizeResolution(req);
+    const res = normalizeResolution(req);
+    body.tier = res;
+    body.resolution = res;
+    if ((model === "gemini-nano-banana-2.1" || model === "gemini-nano-banana-3") && !trimmed(req.quality) && (res === "2k" || res === "4k" || res === "8k")) {
+      body.quality = res;
+    }
   } else {
     if (trimmed(req.resolution)) body.resolution = trimmed(req.resolution);
     if (trimmed(req.speed)) body.speed = trimmed(req.speed);
@@ -440,7 +456,8 @@ export function extractUsage(ctx) {
     const outMP = Number(req.output_megapixels);
     const srcMP = Number(req.source_megapixels);
     const mp = Number.isFinite(outMP) && outMP > 0 ? outMP : Number.isFinite(srcMP) && srcMP > 0 ? srcMP : 1;
-    return { points: Math.max(1, Math.min(100000, Math.ceil(mp * 1000))) };
+    // Milli-credits: 1.12 CNY / 10.5 CNY per credit ≈ 0.10667 credits -> 107 milli-credits.
+    return { points: Math.max(107, Math.min(100000, Math.ceil(mp * 107))) };
   }
   if (isMidjourney(model)) {
     return {
@@ -503,12 +520,12 @@ export function extractUsageOnComplete(task, taskResult, body) {
     const metaObj = payload.metadata && typeof payload.metadata === "object" ? payload.metadata : {};
     const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : {};
     const pts = Number(usage.points ?? usage.pts ?? usage.credits);
-    if (Number.isFinite(pts) && pts > 0 && pts <= 100000) {
-      return { points: Math.ceil(pts) };
+    if (Number.isFinite(pts) && pts > 0 && pts <= 100) {
+      return { points: Math.max(1, Math.min(100000, Math.ceil(pts * 1000))) };
     }
     const mp = Number(metaObj.output_megapixels ?? metaObj.source_megapixels);
     if (Number.isFinite(mp) && mp > 0 && mp <= 10000) {
-      return { points: Math.max(1, Math.min(100000, Math.ceil(mp * 1000))) };
+      return { points: Math.max(107, Math.min(100000, Math.ceil(mp * 107))) };
     }
     return {};
   }

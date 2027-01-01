@@ -1,7 +1,6 @@
 const SECONDS_AUDIO_MODELS = ["seed-audio-1.5"];
 const CHAR_AUDIO_MODELS = [
   "elevenlabs-dialogue",
-  "minimax-speech-2.8-hd",
   "minimax-speech-2.8-turbo",
   "seed-tts-3.0",
 ];
@@ -11,6 +10,7 @@ const REQUEST_AUDIO_MODELS = [
   "elevenlabs-voice-clone",
   "gemini-3.8-flash-tts",
   "grok-voice-latest",
+  "minimax-speech-2.8-hd",
   "minimax-voice-clone",
   "muse-tts",
   "qwen3-tts",
@@ -59,7 +59,7 @@ export const meta = {
     en: "Cangyuan speech and audio generation via unified Audio API",
     zh: "沧元语音与音频生成统一协议适配",
   },
-  version: "1.0.0",
+  version: "1.1.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://direct-api.cangyuansuanli.cn",
   models: ALL_AUDIO_MODELS,
@@ -243,7 +243,11 @@ export function extractUsage(ctx) {
     if (!text && Array.isArray(req.dialogue)) {
       text = req.dialogue.map(function (d) { return trimmed(d && d.text); }).join("");
     }
-    return { characters: charCount(text) };
+    const chars = charCount(text);
+    if (model === "seed-tts-3.0") {
+      return { characters: Math.max(1000, Math.min(10000000, Math.ceil(chars / 1000) * 1000)) };
+    }
+    return { characters: chars };
   }
   return { count: 1 };
 }

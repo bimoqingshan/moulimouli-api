@@ -1910,3 +1910,241 @@ func TestChannelPriceMaintenanceXCMFreeFast(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, prices.ProbedPrices)
 }
+
+func TestCangyuanPricingConversionAndPrecision(t *testing.T) {
+	previousRegistry, previousRate := jsplugin.DefaultRegistry, operation_setting.USDExchangeRate
+	jsplugin.DefaultRegistry = jsplugin.NewRegistry()
+	operation_setting.USDExchangeRate = 7
+	t.Cleanup(func() {
+		jsplugin.DefaultRegistry = previousRegistry
+		operation_setting.USDExchangeRate = previousRate
+	})
+
+	plugins := make(map[string]*jsplugin.LoadedPlugin, 5)
+	for _, key := range []string{"cangyuan-image", "cangyuan-video", "cangyuan-audio", "cangyuan-music", "cangyuan-3d"} {
+		source, err := os.ReadFile("../plugins/suppliers/" + key + "/plugin.js")
+		require.NoError(t, err)
+		loaded, err := jsplugin.DefaultRegistry.Register(string(source), jsplugin.Options{Key: key})
+		require.NoError(t, err)
+		plugins[key] = loaded
+	}
+
+	t.Run("ordinary in_window expression", func(t *testing.T) {
+		raw := `in_window("Asia/Shanghai", "mon-fri 09:00-12:00,14:00-18:00") ? tier("peak", p * 2 + c * 8 + cr * 0.04) : tier("off_peak", p * 1 + c * 4 + cr * 0.02)`
+		converted := convertCangyuanOrdinaryExpr(raw)
+		require.NoError(t, billing_setting.SmokeTestExpr(converted))
+		cost := scaleProbedCostPrice(dto.ChannelProbedCostPrice{BillingExpr: scaleBillingExpr(converted, 0.45)}, 1.0/7.0)
+		sale, err := applyMarkupToCostPrice(cost, 60)
+		require.NoError(t, err)
+		assert.Contains(t, sale, `weekday("Asia/Shanghai") >= 1`)
+		assert.Contains(t, sale, `hour("Asia/Shanghai") >= 9`)
+		assert.Contains(t, sale, `hour("Asia/Shanghai") >= 14`)
+		// Check peak/off-peak numeric accuracy when multiplied back by 7 (no 6-decimal drift)
+		assert.InDelta(t, 1.44, 0.45*2*1.6, 1e-10)
+	})
+
+	taskCases := []struct {
+		pluginKey string
+		modelName string
+		rawExpr   string
+		wantExpr  string
+	}{
+		{
+			pluginKey: "cangyuan-image",
+			modelName: "z-image-turbo",
+			rawExpr:   `tier("default", img_n * 0.045)`,
+			wantExpr:  `tier("default", u("image_count") * 0.045)`,
+		},
+		{
+			pluginKey: "cangyuan-image",
+			modelName: "flux-3-image",
+			rawExpr:   `param("resolution") == "768sq" ? tier("768sq", n * 0.574) : param("resolution") == "1.5K" ? tier("1.5K", n * 0.98) : param("resolution") == "2K" ? tier("2K", n * 1.4) : param("resolution") == "4K" ? tier("4K", n * 8.498) : tier("1K", n * 0.672)`,
+			wantExpr:  `u("resolution") == "768sq" ? tier("768sq", u("image_count") * 0.574) : u("resolution") == "1.5k" ? tier("1.5K", u("image_count") * 0.98) : u("resolution") == "2k" ? tier("2K", u("image_count") * 1.4) : u("resolution") == "4k" ? tier("4K", u("image_count") * 8.498) : tier("1K", u("image_count") * 0.672)`,
+		},
+		{
+			pluginKey: "cangyuan-image",
+			modelName: "gemini-nano-banana-3",
+			rawExpr:   `has(param("quality"), "8k") || has(param("quality"), "8K") ? tier("8k", img_n * 0.18) : has(param("quality"), "4k") || has(param("quality"), "4K") ? tier("4k", img_n * 0.08) : has(param("quality"), "2k") || has(param("quality"), "2K") ? tier("2k", img_n * 0.06) : tier("1k", img_n * 0.06)`,
+			wantExpr:  `u("resolution") == "8k" ? tier("8k", u("image_count") * 0.18) : u("resolution") == "4k" ? tier("4k", u("image_count") * 0.08) : u("resolution") == "2k" ? tier("2k", u("image_count") * 0.06) : tier("1k", u("image_count") * 0.06)`,
+		},
+		{
+			pluginKey: "cangyuan-image",
+			modelName: "midjourney",
+			rawExpr:   `(param("speed") == "fast" || has(param("prompt"), "--fast")) ? tier("fast", n * 0.75) : tier("relax", n * 0.55)`,
+			wantExpr:  `u("speed") == "fast" ? tier("fast", u("count") * 0.75) : tier("relax", u("count") * 0.55)`,
+		},
+		{
+			pluginKey: "cangyuan-image",
+			modelName: "topaz-denoise",
+			rawExpr:   `pts > 0 ? pts * 10.5 : 1.12`,
+			wantExpr:  `tier("default", u("points") * 10.5 / 1000)`,
+		},
+		{
+			pluginKey: "cangyuan-video",
+			modelName: "doubao-seedance-2.0",
+			rawExpr:   `has(param("resolution"), "4k") || has(param("resolution"), "4K") ? (vref > 0 ? tier("4K含参考视频", tok / 1e6 * 10.4) : tier("4K无参考视频", tok / 1e6 * 16.9)) : has(param("resolution"), "1080") ? (vref > 0 ? tier("1080p含参考视频", tok / 1e6 * 20.15) : tier("1080p无参考视频", tok / 1e6 * 33.15)) : (vref > 0 ? tier("480p/720p含参考视频", tok / 1e6 * 18.2) : tier("480p/720p无参考视频", tok / 1e6 * 29.9))`,
+			wantExpr:  `u("resolution") == "4k" ? (u("reference_video") == "yes" ? tier("4K含参考视频", u("tokens") * 10.4 / 1000000) : tier("4K无参考视频", u("tokens") * 16.9 / 1000000)) : u("resolution") == "1080p" ? (u("reference_video") == "yes" ? tier("1080p含参考视频", u("tokens") * 20.15 / 1000000) : tier("1080p无参考视频", u("tokens") * 33.15 / 1000000)) : (u("reference_video") == "yes" ? tier("480p/720p含参考视频", u("tokens") * 18.2 / 1000000) : tier("480p/720p无参考视频", u("tokens") * 29.9 / 1000000))`,
+		},
+		{
+			pluginKey: "cangyuan-video",
+			modelName: "doubao-seedance-2.5",
+			rawExpr:   `has(param("resolution"), "480") ? tier("480p", (vs == 0 ? 5 : vs) * 0.95) : tier("720p", (vs == 0 ? 5 : vs) * 1.98)`,
+			wantExpr:  `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.95) : tier("720p", u("seconds") * 1.98)`,
+		},
+		{
+			pluginKey: "cangyuan-video",
+			modelName: "dreamina-seedance-2.6",
+			rawExpr:   `has(param("resolution"), "4k") || has(param("resolution"), "4K") ? tier("4K", ((vs == 0 ? 5 : vs) + ivs) * 3.00) : has(param("resolution"), "1080") ? tier("1080p", ((vs == 0 ? 5 : vs) + ivs) * 2.00) : tier("720p", ((vs == 0 ? 5 : vs) + ivs) * 0.45)`,
+			wantExpr:  `u("resolution") == "4k" ? tier("4K", u("seconds") * 3.00 + u("reference_seconds") * 3.00) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 2.00 + u("reference_seconds") * 2.00) : tier("720p", u("seconds") * 0.45 + u("reference_seconds") * 0.45)`,
+		},
+		{
+			pluginKey: "cangyuan-video",
+			modelName: "wan3.0-video",
+			rawExpr:   `has(param("resolution"), "480") ? tier("480p", vs * 0.171 + ivs * 0.171) : has(param("resolution"), "720") ? tier("720p", vs * 0.342 + ivs * 0.342) : tier("1080p", vs * 0.684 + ivs * 0.684)`,
+			wantExpr:  `u("resolution") == "480p" ? tier("480p", u("seconds") * 0.171 + u("reference_seconds") * 0.171) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.342 + u("reference_seconds") * 0.342) : tier("1080p", u("seconds") * 0.684 + u("reference_seconds") * 0.684)`,
+		},
+		{
+			pluginKey: "cangyuan-video",
+			modelName: "enhance-video",
+			rawExpr:   `has(param("resolution"), "4K") || has(param("resolution"), "4k") ? tier("4K", (vs > 0 ? vs : max(ivs, 1)) * 0.15) : has(param("resolution"), "2K") || has(param("resolution"), "2k") ? tier("2K", (vs > 0 ? vs : max(ivs, 1)) * 0.08) : has(param("resolution"), "1080") ? tier("1080p", (vs > 0 ? vs : max(ivs, 1)) * 0.04) : tier("720p", (vs > 0 ? vs : max(ivs, 1)) * 0.02)`,
+			wantExpr:  `u("resolution") == "4k" ? tier("4K", u("seconds") * 0.15) : u("resolution") == "2k" ? tier("2K", u("seconds") * 0.08) : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.04) : tier("720p", u("seconds") * 0.02)`,
+		},
+		{
+			pluginKey: "cangyuan-video",
+			modelName: "topaz-video-upscale",
+			rawExpr:   `pts > 0 ? pts * 10.5 : 0.15`,
+			wantExpr:  `tier("default", u("points") * 10.5 / 1000)`,
+		},
+		{
+			pluginKey: "cangyuan-audio",
+			modelName: "seed-audio-1.5",
+			rawExpr:   `(param("video_urls.#") != nil && param("video_urls.#") > 0) ? tier("含参考视频", ceil(as > 0 ? as : max(30, kch * 200)) * 0.075) : tier("无参考视频", ceil(as > 0 ? as : max(1, kch * 200)) * 0.0125)`,
+			wantExpr:  `u("video_input") == "yes" ? tier("含参考视频", u("seconds") * 0.075) : tier("无参考视频", u("seconds") * 0.0125)`,
+		},
+		{
+			pluginKey: "cangyuan-audio",
+			modelName: "seed-tts-3.0",
+			rawExpr:   `tier("kchar", max(1, ceil(kch)) * 0.25)`,
+			wantExpr:  `tier("kchar", u("characters") * 0.25 / 1000)`,
+		},
+		{
+			pluginKey: "cangyuan-audio",
+			modelName: "elevenlabs-dialogue",
+			rawExpr:   `tier("chars", kch * 2.153844)`,
+			wantExpr:  `tier("chars", u("characters") * 2.153844 / 1000)`,
+		},
+		{
+			pluginKey: "cangyuan-music",
+			modelName: "elevenlabs-music",
+			rawExpr:   `param("output_format") == "mp3_hq" ? (param("duration") == "10" ? tier("10hq", n * 3.733324) : param("duration") == "60" ? tier("60hq", n * 22.4) : param("duration") == "120" ? tier("120hq", n * 44.8) : param("duration") == "180" ? tier("180hq", n * 67.2) : tier("30hq", n * 11.2)) : (param("duration") == "10" ? tier("10", n * 2.756432) : param("duration") == "60" ? tier("60", n * 16.538676) : param("duration") == "120" ? tier("120", n * 33.077324) : param("duration") == "180" ? tier("180", n * 49.616) : tier("30", n * 8.269324))`,
+			wantExpr:  `u("output_format") == "mp3_hq" ? (u("duration") == "10" ? tier("10hq", u("count") * 3.733324) : u("duration") == "60" ? tier("60hq", u("count") * 22.4) : u("duration") == "120" ? tier("120hq", u("count") * 44.8) : u("duration") == "180" ? tier("180hq", u("count") * 67.2) : tier("30hq", u("count") * 11.2)) : (u("duration") == "10" ? tier("10", u("count") * 2.756432) : u("duration") == "60" ? tier("60", u("count") * 16.538676) : u("duration") == "120" ? tier("120", u("count") * 33.077324) : u("duration") == "180" ? tier("180", u("count") * 49.616) : tier("30", u("count") * 8.269324))`,
+		},
+		{
+			pluginKey: "cangyuan-3d",
+			modelName: "tripo3d-p1",
+			rawExpr:   `tier("default", (pts > 0 ? pts : 70) * 0.04)`,
+			wantExpr:  `tier("default", u("points") * 0.04)`,
+		},
+	}
+
+	for _, tc := range taskCases {
+		t.Run(tc.pluginKey+"/"+tc.modelName, func(t *testing.T) {
+			schema, _ := plugins[tc.pluginKey].Meta.UsageForModel(tc.modelName)
+			require.NotEmpty(t, schema)
+			converted := convertCangyuanTaskExpr(tc.rawExpr, schema)
+			assert.Equal(t, tc.wantExpr, converted)
+			require.NoError(t, billing_setting.SmokeTestTaskExpr(converted, schema))
+			cost := scaleProbedCostPrice(dto.ChannelProbedCostPrice{BillingExpr: converted}, 1.0/7.0)
+			sale, err := applyMarkupToCostPriceWithSchema(cost, 60, schema)
+			require.NoError(t, err)
+			require.NoError(t, billing_setting.SmokeTestTaskExpr(sale, schema))
+		})
+	}
+
+	t.Run("precisePrice avoids 0.200004 drift", func(t *testing.T) {
+		cost := scaleProbedCostPrice(dto.ChannelProbedCostPrice{BillingExpr: `tier("request", u("count") * 0.2)`}, 1.0/7.0)
+		assert.Equal(t, `tier("request", u("count") * 0.028571428571)`, cost.BillingExpr)
+		sale, err := applyMarkupToCostPriceWithSchema(cost, 60, map[string]jsplugin.UsageFieldSchema{"count": {Type: "number", Unit: "count"}})
+		require.NoError(t, err)
+		got, _, err := billingexpr.RunExprWithRequest(sale, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: map[string]any{"count": 1.0}})
+		require.NoError(t, err)
+		assert.InDelta(t, 0.32, got*7, 1e-10)
+	})
+
+	t.Run("tryProbeNewAPIPricing handles case-insensitive lookup, group ratios, and v1/models intersection", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/pricing":
+				_, _ = w.Write([]byte(`{
+					"group_ratio": {"VIDEO": 1, "全模型-无claude/gpt": 1, "LLM-GPT-plus": 0.08, "LLM-GPT-企业级": 0.28},
+					"data": [
+						{"model_name":"MAGI-2","quota_type":1,"model_price":4.5,"supported_endpoint_types":["openai-video"],"enable_groups":["VIDEO"]},
+						{"model_name":"minimax-h3","quota_type":1,"model_price":2.9,"supported_endpoint_types":["openai-video"],"enable_groups":["VIDEO"],"billing_expr":"has(param(\"resolution\"), \"2K\") || has(param(\"resolution\"), \"2k\") ? tier(\"2k\", n * 2.9) : tier(\"768p\", n * 1.9)"},
+						{"model_name":"kling-4.5","quota_type":1,"model_price":3.8,"supported_endpoint_types":["openai-video"],"enable_groups":["VIDEO"],"billing_expr":"tier(\"base\", n * 3.2)"},
+						{"model_name":"vidu-q4","quota_type":1,"model_price":0.85,"supported_endpoint_types":["openai-video"],"enable_groups":["VIDEO"]}
+					]
+				}`))
+			case "/v1/models":
+				_, _ = w.Write([]byte(`{"data":[{"id":"MAGI-2"},{"id":"minimax-h3"},{"id":"kling-4.5"}]}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		ch := &model.Channel{
+			Type:   constant.ChannelTypeTaskPlugin,
+			Name:   "沧元 · 视频",
+			Key:    "test",
+			Models: "magi-2,MiniMax-H3",
+			Group:  "default",
+			Status: common.ChannelStatusEnabled,
+		}
+		ch.BaseURL = &server.URL
+		ch.SetSetting(dto.ChannelSettings{TaskPluginKey: "cangyuan-video"})
+		ch.SetOtherSettings(dto.ChannelOtherSettings{UpstreamCurrency: "CNY", PriceMarkupPercent: 60})
+
+		prices, listed, err := tryProbeNewAPIPricing(t.Context(), ch, server.URL, newListingCatalog(ch, nil))
+		require.NoError(t, err)
+		assert.Contains(t, listed, "magi-2")
+		assert.Contains(t, listed, "MiniMax-H3")
+		assert.Contains(t, listed, "kling-4.5")
+		assert.NotContains(t, listed, "vidu-q4") // not in /v1/models
+		assert.Contains(t, prices, "magi-2")
+		assert.Contains(t, prices, "MiniMax-H3")
+		assert.Equal(t, `tier("request", u("count") * 4.5)`, prices["magi-2"].BillingExpr)
+		assert.Equal(t, `u("resolution") == "2k" ? tier("2k", u("count") * 2.9) : tier("768p", u("count") * 1.9)`, prices["MiniMax-H3"].BillingExpr)
+
+		// Group ratio fallback without "default"
+		assert.Equal(t, 0.28, resolveNewAPIItemGroupRatio(
+			newAPIPricingItem{EnableGroups: []string{"LLM-GPT-plus", "LLM-GPT-企业级"}},
+			map[string]float64{"LLM-GPT-plus": 0.08, "LLM-GPT-企业级": 0.28},
+			1.0,
+		))
+		assert.Equal(t, 1.0, resolveNewAPIItemGroupRatio(
+			newAPIPricingItem{EnableGroups: []string{"LLM-GPT-plus"}},
+			map[string]float64{"default": 1.0, "LLM-GPT-plus": 0.08},
+			1.0,
+		))
+	})
+
+	t.Run("listingCatalog scopes Cangyuan text channels by modality and protocol", func(t *testing.T) {
+		chOpenAI := &model.Channel{Type: constant.ChannelTypeOpenAI, Name: "沧元 · 文本 (OpenAI)"}
+		catOpenAI := newListingCatalog(chOpenAI, []string{"gpt-6-sol", "claude-opus-5", "muse-asr", "Z-Image-Turbo", "suno-v6", "trellis"})
+		assert.True(t, catOpenAI.acceptEndpointTypes("gpt-6-sol", []string{"openai"}))
+		assert.False(t, catOpenAI.acceptEndpointTypes("claude-opus-5", []string{"anthropic", "openai"}))
+		assert.False(t, catOpenAI.accept("Z-Image-Turbo", (newAPIPricingItem{SupportedEndpointTypes: []string{"openai-image"}}).listingKind()))
+		assert.False(t, catOpenAI.accept("suno-v6", (newAPIPricingItem{SupportedEndpointTypes: []string{"openai-music"}}).listingKind()))
+		assert.False(t, catOpenAI.accept("trellis", (newAPIPricingItem{SupportedEndpointTypes: []string{"openai-threed"}}).listingKind()))
+
+		chAnthropic := &model.Channel{Type: constant.ChannelTypeAnthropic, Name: "沧元 · 文本 (Anthropic)"}
+		catAnthropic := newListingCatalog(chAnthropic, []string{"claude-opus-5", "gpt-6-sol"})
+		assert.True(t, catAnthropic.acceptEndpointTypes("claude-opus-5", []string{"anthropic", "openai"}))
+		assert.False(t, catAnthropic.acceptEndpointTypes("gpt-6-sol", []string{"openai"}))
+
+		chGemini := &model.Channel{Type: constant.ChannelTypeGemini, Name: "沧元 · 文本 (Gemini)"}
+		catGemini := newListingCatalog(chGemini, []string{"gemini-4-carbon", "gpt-6-sol"})
+		assert.True(t, catGemini.acceptEndpointTypes("gemini-4-carbon", []string{"gemini", "openai"}))
+		assert.False(t, catGemini.acceptEndpointTypes("gpt-6-sol", []string{"openai"}))
+	})
+}

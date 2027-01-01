@@ -51,6 +51,27 @@ var (
 	// Matches `u("seconds") * 0.06` or `0.06 * u("seconds")`.
 	billingUsageCoeffRe       = regexp.MustCompile(`(u\(\s*"[^"]+"\s*\)\s*\*\s*)([0-9]+(?:\.[0-9]+)?)`)
 	billingUsagePrefixCoeffRe = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)(\s*\*\s*u\(\s*"[^"]+"\s*\))`)
+
+	cangyuanInWindowRe            = regexp.MustCompile(`in_window\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)`)
+	cangyuanTopazPtsRe            = regexp.MustCompile(`^\s*pts\s*>\s*0\s*\?\s*pts\s*\*\s*([0-9]+(?:\.[0-9]+)?)\s*:\s*[0-9]+(?:\.[0-9]+)?\s*$`)
+	cangyuanTripoPtsRe            = regexp.MustCompile(`\(\s*pts\s*>\s*0\s*\?\s*pts\s*:\s*[0-9]+(?:\.[0-9]+)?\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanTokenRateRe           = regexp.MustCompile(`\btok\s*/\s*(?:1e6|1000000)\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanResQualityRe          = regexp.MustCompile(`has\(\s*param\("quality"\)\s*,\s*"(1k|2k|4k|8k)"\s*\)\s*\|\|\s*has\(\s*param\("quality"\)\s*,\s*"(1K|2K|4K|8K)"\s*\)`)
+	cangyuanResQualitySingleRe    = regexp.MustCompile(`has\(\s*param\("quality"\)\s*,\s*"([1248][kK])"\s*\)`)
+	cangyuanResHasPairRe          = regexp.MustCompile(`has\(\s*param\("resolution"\)\s*,\s*"([0-9]+[kK])"\s*\)\s*\|\|\s*has\(\s*param\("resolution"\)\s*,\s*"([0-9]+[kK])"\s*\)`)
+	cangyuanResHasNumRe           = regexp.MustCompile(`has\(\s*param\("resolution"\)\s*,\s*"(480|720|768|1080|2k|2K|4k|4K|8k|8K)"\s*\)`)
+	cangyuanResEqRe               = regexp.MustCompile(`param\("resolution"\)\s*==\s*"([^"]+)"`)
+	cangyuanMidjourneySpeedRe     = regexp.MustCompile(`\(\s*param\("speed"\)\s*==\s*"fast"\s*\|\|\s*has\(\s*param\("prompt"\)\s*,\s*"--fast"\s*\)\s*\)`)
+	cangyuanVideoInputRe          = regexp.MustCompile(`\(\s*param\("video_urls\.#"\)\s*!=\s*nil\s*&&\s*param\("video_urls\.#"\)\s*>\s*0\s*\)`)
+	cangyuanAudioCeilSecRe        = regexp.MustCompile(`ceil\(\s*as\s*>\s*0\s*\?\s*as\s*:\s*max\([^)]+\)\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanKcharCeilRe           = regexp.MustCompile(`max\(\s*1\s*,\s*ceil\(\s*kch\s*\)\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanKcharRe               = regexp.MustCompile(`\bkch\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanVsPlusIvsRe           = regexp.MustCompile(`\(\s*\(\s*vs\s*==\s*0\s*\?\s*[0-9]+(?:\.[0-9]+)?\s*:\s*vs\s*\)\s*\+\s*ivs\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanVsAndIvsRe            = regexp.MustCompile(`\bvs\s*\*\s*([0-9]+(?:\.[0-9]+)?)\s*\+\s*ivs\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanVsFallbackRe          = regexp.MustCompile(`\(\s*(?:vs\s*==\s*0\s*\?\s*[0-9]+(?:\.[0-9]+)?\s*:\s*vs|vs\s*>\s*0\s*\?\s*vs\s*:\s*max\(\s*ivs\s*,\s*[0-9]+\s*\))\s*\)\s*\*\s*([0-9]+(?:\.[0-9]+)?)`)
+	cangyuanMusicOptFmtRe         = regexp.MustCompile(`param\("output_format"\)\s*==\s*"([^"]+)"`)
+	cangyuanMusicDurationRe       = regexp.MustCompile(`param\("duration"\)\s*==\s*"([^"]+)"`)
+	cangyuanCountVarRe            = regexp.MustCompile(`\b(img_n|n)\b`)
 )
 
 func scaleBillingExpr(raw string, factor float64) string {
@@ -180,9 +201,9 @@ func scaleProbedCostPrice(cost dto.ChannelProbedCostPrice, factor float64) dto.C
 		return cost
 	}
 	out := cost
-	out.InputPerM = roundPrice6(cost.InputPerM * factor)
-	out.OutputPerM = roundPrice6(cost.OutputPerM * factor)
-	out.CacheReadPerM = roundPrice6(cost.CacheReadPerM * factor)
+	out.InputPerM = roundPrice12(cost.InputPerM * factor)
+	out.OutputPerM = roundPrice12(cost.OutputPerM * factor)
+	out.CacheReadPerM = roundPrice12(cost.CacheReadPerM * factor)
 	if strings.TrimSpace(cost.BillingExpr) != "" {
 		out.BillingExpr = scaleBillingExpr(cost.BillingExpr, factor)
 	}
@@ -248,6 +269,13 @@ func roundPrice6(value float64) float64 {
 	return math.Round(value*1e6) / 1e6
 }
 
+func roundPrice12(value float64) float64 {
+	if value == 0 {
+		return 0
+	}
+	return math.Round(value*1e12) / 1e12
+}
+
 // Keep sub-cent rates through currency conversion and markup. Round quota
 // only after multiplying by actual usage.
 func precisePrice(value float64) string {
@@ -265,11 +293,11 @@ func buildCostBillingExpr(cost dto.ChannelProbedCostPrice) string {
 		}
 	}
 	parts := make([]string, 0, 3)
-	parts = append(parts, fmt.Sprintf("p * %s", formatPriceNumber(max(cost.InputPerM, 0))))
+	parts = append(parts, fmt.Sprintf("p * %s", precisePrice(max(cost.InputPerM, 0))))
 	if cost.CacheReadPerM > 0 {
-		parts = append(parts, fmt.Sprintf("cr * %s", formatPriceNumber(cost.CacheReadPerM)))
+		parts = append(parts, fmt.Sprintf("cr * %s", precisePrice(cost.CacheReadPerM)))
 	}
-	parts = append(parts, fmt.Sprintf("c * %s", formatPriceNumber(max(cost.OutputPerM, 0))))
+	parts = append(parts, fmt.Sprintf("c * %s", precisePrice(max(cost.OutputPerM, 0))))
 	return fmt.Sprintf(`tier("standard", %s)`, strings.Join(parts, " + "))
 }
 
@@ -302,9 +330,9 @@ func applyMarkupToCostPriceWithSchema(cost dto.ChannelProbedCostPrice, markupPer
 			return "", errors.New("cost prices must be finite and non-negative")
 		}
 		scaledCost := dto.ChannelProbedCostPrice{
-			InputPerM:     roundPrice6(cost.InputPerM * factor),
-			OutputPerM:    roundPrice6(cost.OutputPerM * factor),
-			CacheReadPerM: roundPrice6(cost.CacheReadPerM * factor),
+			InputPerM:     roundPrice12(cost.InputPerM * factor),
+			OutputPerM:    roundPrice12(cost.OutputPerM * factor),
+			CacheReadPerM: roundPrice12(cost.CacheReadPerM * factor),
 		}
 		expr = buildCostBillingExpr(scaledCost)
 	}
@@ -1918,6 +1946,219 @@ func buildNewAPIStructuredPriceCost(item newAPIPricingItem, groupRatio float64, 
 
 var errUpstreamPricingGroup = errors.New("upstream pricing group unavailable")
 
+func resolveNewAPIItemGroupRatio(item newAPIPricingItem, groupRatios map[string]float64, defaultGroupRatio float64) float64 {
+	if _, hasDefault := groupRatios["default"]; hasDefault {
+		return defaultGroupRatio
+	}
+	if len(item.EnableGroups) == 0 || len(groupRatios) == 0 {
+		return defaultGroupRatio
+	}
+	best := 0.0
+	for _, grp := range item.EnableGroups {
+		r, ok := groupRatios[strings.TrimSpace(grp)]
+		if ok && r > 0 && !math.IsNaN(r) && !math.IsInf(r, 0) && r > best {
+			best = r
+		}
+	}
+	if best > 0 {
+		return best
+	}
+	return defaultGroupRatio
+}
+
+func parseCangyuanDayRange(spec string, tz string) string {
+	dayNums := map[string]int{
+		"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
+	}
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(spec)), ",")
+	conds := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if startStr, endStr, ok := strings.Cut(part, "-"); ok {
+			start, ok1 := dayNums[strings.TrimSpace(startStr)]
+			end, ok2 := dayNums[strings.TrimSpace(endStr)]
+			if !ok1 || !ok2 {
+				return ""
+			}
+			conds = append(conds, fmt.Sprintf(`(weekday(%q) >= %d && weekday(%q) <= %d)`, tz, start, tz, end))
+			continue
+		}
+		day, ok := dayNums[part]
+		if !ok {
+			return ""
+		}
+		conds = append(conds, fmt.Sprintf(`weekday(%q) == %d`, tz, day))
+	}
+	if len(conds) == 0 {
+		return ""
+	}
+	if len(conds) == 1 {
+		return conds[0]
+	}
+	return "(" + strings.Join(conds, " || ") + ")"
+}
+
+func convertCangyuanOrdinaryExpr(raw string) string {
+	out := strings.TrimSpace(raw)
+	if out == "" {
+		return ""
+	}
+	out = cangyuanInWindowRe.ReplaceAllStringFunc(out, func(match string) string {
+		groups := cangyuanInWindowRe.FindStringSubmatch(match)
+		if len(groups) != 3 {
+			return match
+		}
+		tz := strings.TrimSpace(groups[1])
+		spec := strings.TrimSpace(groups[2])
+		fields := strings.Fields(spec)
+		var dayCond, timePart string
+		if len(fields) == 2 {
+			dayCond = parseCangyuanDayRange(fields[0], tz)
+			if dayCond == "" {
+				return match
+			}
+			timePart = fields[1]
+		} else if len(fields) == 1 {
+			timePart = fields[0]
+		} else {
+			return match
+		}
+		windows := strings.Split(timePart, ",")
+		winConds := make([]string, 0, len(windows))
+		for _, w := range windows {
+			startStr, endStr, ok := strings.Cut(strings.TrimSpace(w), "-")
+			if !ok {
+				return match
+			}
+			shStr, smStr, ok1 := strings.Cut(strings.TrimSpace(startStr), ":")
+			ehStr, emStr, ok2 := strings.Cut(strings.TrimSpace(endStr), ":")
+			if !ok1 || !ok2 {
+				return match
+			}
+			sh, err1 := strconv.Atoi(shStr)
+			sm, err2 := strconv.Atoi(smStr)
+			eh, err3 := strconv.Atoi(ehStr)
+			em, err4 := strconv.Atoi(emStr)
+			if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+				return match
+			}
+			if sm == 0 && em == 0 {
+				winConds = append(winConds, fmt.Sprintf(`(hour(%q) >= %d && hour(%q) < %d)`, tz, sh, tz, eh))
+			} else {
+				winConds = append(winConds, fmt.Sprintf(`(hour(%q) * 60 + minute(%q) >= %d && hour(%q) * 60 + minute(%q) < %d)`, tz, tz, sh*60+sm, tz, tz, eh*60+em))
+			}
+		}
+		if len(winConds) == 0 {
+			return match
+		}
+		timeCond := winConds[0]
+		if len(winConds) > 1 {
+			timeCond = "(" + strings.Join(winConds, " || ") + ")"
+		}
+		if dayCond != "" {
+			return fmt.Sprintf("(%s && %s)", dayCond, timeCond)
+		}
+		return timeCond
+	})
+	return out
+}
+
+func convertCangyuanTaskExpr(raw string, schema map[string]jsplugin.UsageFieldSchema) string {
+	expr := strings.TrimSpace(raw)
+	if expr == "" || len(schema) == 0 {
+		return ""
+	}
+	_, hasPoints := schema["points"]
+	_, hasRefSec := schema["reference_seconds"]
+	countKey := ""
+	if _, ok := schema["image_count"]; ok {
+		countKey = "image_count"
+	} else if _, ok := schema["count"]; ok {
+		countKey = "count"
+	}
+
+	if hasPoints {
+		if m := cangyuanTopazPtsRe.FindStringSubmatch(expr); len(m) == 2 {
+			return fmt.Sprintf(`tier("default", u("points") * %s / 1000)`, m[1])
+		}
+		expr = cangyuanTripoPtsRe.ReplaceAllString(expr, `u("points") * $1`)
+	}
+
+	expr = cangyuanTokenRateRe.ReplaceAllString(expr, `u("tokens") * $1 / 1000000`)
+	expr = cangyuanResQualityRe.ReplaceAllString(expr, `u("resolution") == "$1"`)
+	expr = cangyuanResQualitySingleRe.ReplaceAllStringFunc(expr, func(match string) string {
+		m := cangyuanResQualitySingleRe.FindStringSubmatch(match)
+		if len(m) != 2 {
+			return match
+		}
+		return fmt.Sprintf(`u("resolution") == %q`, strings.ToLower(m[1]))
+	})
+	expr = cangyuanResHasPairRe.ReplaceAllStringFunc(expr, func(match string) string {
+		m := cangyuanResHasPairRe.FindStringSubmatch(match)
+		if len(m) != 3 {
+			return match
+		}
+		return fmt.Sprintf(`u("resolution") == %q`, strings.ToLower(m[1]))
+	})
+	expr = cangyuanResHasNumRe.ReplaceAllStringFunc(expr, func(match string) string {
+		m := cangyuanResHasNumRe.FindStringSubmatch(match)
+		if len(m) != 2 {
+			return match
+		}
+		res := strings.ToLower(m[1])
+		if res == "480" || res == "720" || res == "768" || res == "1080" {
+			res += "p"
+		}
+		return fmt.Sprintf(`u("resolution") == %q`, res)
+	})
+	expr = cangyuanResEqRe.ReplaceAllStringFunc(expr, func(match string) string {
+		m := cangyuanResEqRe.FindStringSubmatch(match)
+		if len(m) != 2 {
+			return match
+		}
+		return fmt.Sprintf(`u("resolution") == %q`, strings.ToLower(m[1]))
+	})
+
+	expr = cangyuanMidjourneySpeedRe.ReplaceAllString(expr, `u("speed") == "fast"`)
+	expr = strings.ReplaceAll(expr, `vref > 0`, `u("reference_video") == "yes"`)
+	expr = cangyuanVideoInputRe.ReplaceAllString(expr, `u("video_input") == "yes"`)
+	expr = cangyuanMusicOptFmtRe.ReplaceAllString(expr, `u("output_format") == "$1"`)
+	expr = cangyuanMusicDurationRe.ReplaceAllString(expr, `u("duration") == "$1"`)
+	expr = cangyuanAudioCeilSecRe.ReplaceAllString(expr, `u("seconds") * $1`)
+	expr = cangyuanKcharCeilRe.ReplaceAllString(expr, `u("characters") * $1 / 1000`)
+	expr = cangyuanKcharRe.ReplaceAllString(expr, `u("characters") * $1 / 1000`)
+
+	expr = cangyuanVsPlusIvsRe.ReplaceAllStringFunc(expr, func(match string) string {
+		m := cangyuanVsPlusIvsRe.FindStringSubmatch(match)
+		if len(m) != 2 {
+			return match
+		}
+		if hasRefSec {
+			return fmt.Sprintf(`u("seconds") * %s + u("reference_seconds") * %s`, m[1], m[1])
+		}
+		return fmt.Sprintf(`u("seconds") * %s`, m[1])
+	})
+	expr = cangyuanVsAndIvsRe.ReplaceAllStringFunc(expr, func(match string) string {
+		m := cangyuanVsAndIvsRe.FindStringSubmatch(match)
+		if len(m) != 3 {
+			return match
+		}
+		if hasRefSec {
+			return fmt.Sprintf(`u("seconds") * %s + u("reference_seconds") * %s`, m[1], m[2])
+		}
+		return fmt.Sprintf(`u("seconds") * %s`, m[1])
+	})
+	expr = cangyuanVsFallbackRe.ReplaceAllString(expr, `u("seconds") * $1`)
+
+	if countKey != "" {
+		expr = cangyuanCountVarRe.ReplaceAllString(expr, fmt.Sprintf(`u("%s")`, countKey))
+	}
+	return expr
+}
+
 func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL string, review *listingCatalog) (map[string]dto.ChannelProbedCostPrice, []string, error) {
 	endpoint := pricingAPIRootURL(baseURL) + "/api/pricing"
 	headers := http.Header{}
@@ -1950,12 +2191,29 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 	now := common.GetTimestamp()
 
 	itemsByModel := make(map[string]newAPIPricingItem, len(payload.Data))
+	itemsByLower := make(map[string]newAPIPricingItem, len(payload.Data))
 	for _, item := range payload.Data {
 		name := strings.TrimSpace(item.ModelName)
 		if name == "" {
 			continue
 		}
 		itemsByModel[name] = item
+		itemsByLower[strings.ToLower(name)] = item
+	}
+	lookupItem := func(modelName, target string) (newAPIPricingItem, bool) {
+		if item, ok := itemsByModel[target]; ok {
+			return item, true
+		}
+		if item, ok := itemsByModel[modelName]; ok {
+			return item, true
+		}
+		if item, ok := itemsByLower[strings.ToLower(target)]; ok {
+			return item, true
+		}
+		if item, ok := itemsByLower[strings.ToLower(modelName)]; ok {
+			return item, true
+		}
+		return newAPIPricingItem{}, false
 	}
 
 	if channel.Type == constant.ChannelTypeTaskPlugin {
@@ -1963,27 +2221,62 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 		if !ok || plugin == nil {
 			return nil, nil, errors.New("task plugin is not loaded for this channel")
 		}
+		var authorizedLower map[string]bool
+		if authModels, authErr := fetchPricedModels(ctx, channel, baseURL); authErr == nil && len(authModels.Data) > 0 {
+			authorizedLower = make(map[string]bool, len(authModels.Data))
+			for _, m := range authModels.Data {
+				if id := strings.ToLower(strings.TrimSpace(m.ID)); id != "" {
+					authorizedLower[id] = true
+				}
+			}
+		}
+		isAuthorized := func(modelName, target string) bool {
+			if authorizedLower == nil {
+				return true
+			}
+			return authorizedLower[strings.ToLower(target)] || authorizedLower[strings.ToLower(modelName)]
+		}
+		listingCandidates := channel.GetModels()
+		if authorizedLower != nil {
+			listingCandidates = mergeModelNames(listingCandidates, plugin.Meta.Models)
+		}
+		for _, modelName := range listingCandidates {
+			target := resolveMappedModelName(modelName, modelMapping)
+			if _, found := lookupItem(modelName, target); !found {
+				continue
+			}
+			if !isAuthorized(modelName, target) {
+				continue
+			}
+			listed = append(listed, modelName)
+		}
+
 		matched := map[string]dto.ChannelProbedCostPrice{}
 		currency := channel.GetOtherSettings().UpstreamCurrency
 		for _, modelName := range channel.GetModels() {
 			target := resolveMappedModelName(modelName, modelMapping)
-			item, found := itemsByModel[target]
-			if !found {
-				item, found = itemsByModel[modelName]
-			}
-			if !found {
+			item, found := lookupItem(modelName, target)
+			if !found || !isAuthorized(modelName, target) {
 				continue
 			}
-			listed = append(listed, modelName)
+			effectiveRatio := resolveNewAPIItemGroupRatio(item, payload.GroupRatio, defaultGroupRatio)
 			schema, _ := plugin.Meta.UsageForModel(modelName)
 			if len(schema) == 0 && target != modelName {
 				schema, _ = plugin.Meta.UsageForModel(target)
 			}
 			var expr string
-			if item.BillingMode == billing_setting.BillingModeTieredExpr && strings.TrimSpace(item.BillingExpr) != "" {
-				expr = normalizeTaskUsageExprForSchema(strings.TrimSpace(item.BillingExpr), schema)
-				if defaultGroupRatio != 1.0 {
-					expr = scaleBillingExpr(expr, defaultGroupRatio)
+			if rawExpr := strings.TrimSpace(item.BillingExpr); rawExpr != "" {
+				candidate := normalizeTaskUsageExprForSchema(rawExpr, schema)
+				if effectiveRatio != 1.0 {
+					candidate = scaleBillingExpr(candidate, effectiveRatio)
+				}
+				if billing_setting.SmokeTestTaskExpr(candidate, schema) == nil {
+					expr = candidate
+				} else if converted := convertCangyuanTaskExpr(rawExpr, schema); converted != "" {
+					if effectiveRatio != 1.0 {
+						converted = scaleBillingExpr(converted, effectiveRatio)
+					}
+					expr = converted
 				}
 			} else if item.QuotaType == 1 && item.ModelPrice > 0 {
 				countKey := ""
@@ -1993,7 +2286,7 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 					countKey = "image_count"
 				}
 				if countKey != "" {
-					expr = fmt.Sprintf(`tier("request", u("%s") * %s)`, countKey, formatPriceNumber(item.ModelPrice*defaultGroupRatio))
+					expr = fmt.Sprintf(`tier("request", u("%s") * %s)`, countKey, precisePrice(item.ModelPrice*effectiveRatio))
 				}
 			}
 			if expr == "" {
@@ -2019,14 +2312,14 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 	group := billing_setting.GetUpstreamPricingGroup(channel.Id)
 	for _, modelName := range channel.GetModels() {
 		target := resolveMappedModelName(modelName, modelMapping)
-		item, found := itemsByModel[target]
-		if !found {
-			item, found = itemsByModel[modelName]
-		}
+		item, found := lookupItem(modelName, target)
 		if !found {
 			continue
 		}
 		if !review.accept(modelName, item.listingKind()) {
+			continue
+		}
+		if !review.acceptEndpointTypes(modelName, item.SupportedEndpointTypes) {
 			continue
 		}
 		if group != "" {
@@ -2053,10 +2346,14 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 			matched[modelName] = cost
 			continue
 		}
-		if item.BillingMode == billing_setting.BillingModeTieredExpr && strings.TrimSpace(item.BillingExpr) != "" {
-			expr := strings.TrimSpace(item.BillingExpr)
-			if defaultGroupRatio != 1.0 {
-				expr = scaleBillingExpr(expr, defaultGroupRatio)
+		effectiveRatio := resolveNewAPIItemGroupRatio(item, payload.GroupRatio, defaultGroupRatio)
+		if rawExpr := strings.TrimSpace(item.BillingExpr); rawExpr != "" {
+			expr := rawExpr
+			if billing_setting.SmokeTestExpr(expr) != nil {
+				expr = convertCangyuanOrdinaryExpr(rawExpr)
+			}
+			if effectiveRatio != 1.0 {
+				expr = scaleBillingExpr(expr, effectiveRatio)
 			}
 			if billing_setting.SmokeTestExpr(expr) == nil {
 				matched[modelName] = dto.ChannelProbedCostPrice{
@@ -2070,39 +2367,39 @@ func tryProbeNewAPIPricing(ctx context.Context, channel *model.Channel, baseURL 
 			continue
 		}
 		if item.Price != nil {
-			if cost, ok := buildNewAPIStructuredPriceCost(item, defaultGroupRatio, now); ok {
+			if cost, ok := buildNewAPIStructuredPriceCost(item, effectiveRatio, now); ok {
 				matched[modelName] = cost
 				continue
 			}
 		}
 		if item.QuotaType == 1 && item.ModelPrice > 0 {
 			matched[modelName] = dto.ChannelProbedCostPrice{
-				BillingExpr: fmt.Sprintf(`tier("request", fixed(%s))`, formatPriceNumber(item.ModelPrice*defaultGroupRatio)),
+				BillingExpr: fmt.Sprintf(`tier("request", fixed(%s))`, precisePrice(item.ModelPrice*effectiveRatio)),
 				Source:      "api_pricing",
 				UpdatedAt:   now,
 			}
 			continue
 		}
 		if item.ModelRatio > 0 {
-			inPerM := roundPrice6(item.ModelRatio * 2.0 * defaultGroupRatio)
+			inPerM := roundPrice12(item.ModelRatio * 2.0 * effectiveRatio)
 			compRatio := item.CompletionRatio
 			if compRatio <= 0 {
 				compRatio = 1.0
 			}
-			outPerM := roundPrice6(inPerM * compRatio)
+			outPerM := roundPrice12(inPerM * compRatio)
 			cachePerM := 0.0
 			if item.CacheRatio > 0 {
-				cachePerM = roundPrice6(inPerM * item.CacheRatio)
+				cachePerM = roundPrice12(inPerM * item.CacheRatio)
 			}
 			var expr string
 			if item.CreateCacheRatio > 0 {
-				ccPerM := roundPrice6(inPerM * item.CreateCacheRatio)
-				parts := []string{fmt.Sprintf("p * %s", formatPriceNumber(inPerM))}
+				ccPerM := roundPrice12(inPerM * item.CreateCacheRatio)
+				parts := []string{fmt.Sprintf("p * %s", precisePrice(inPerM))}
 				if cachePerM > 0 {
-					parts = append(parts, fmt.Sprintf("cr * %s", formatPriceNumber(cachePerM)))
+					parts = append(parts, fmt.Sprintf("cr * %s", precisePrice(cachePerM)))
 				}
-				parts = append(parts, fmt.Sprintf("cc * %s", formatPriceNumber(ccPerM)))
-				parts = append(parts, fmt.Sprintf("c * %s", formatPriceNumber(outPerM)))
+				parts = append(parts, fmt.Sprintf("cc * %s", precisePrice(ccPerM)))
+				parts = append(parts, fmt.Sprintf("c * %s", precisePrice(outPerM)))
 				expr = fmt.Sprintf(`tier("standard", %s)`, strings.Join(parts, " + "))
 			}
 			matched[modelName] = dto.ChannelProbedCostPrice{

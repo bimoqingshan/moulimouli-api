@@ -2,27 +2,30 @@ const TOKEN_VIDEO_MODELS = [
   "doubao-seedance-2.0",
   "doubao-seedance-2.0-fast",
   "doubao-seedance-2.0-mini",
-  "doubao-seedance-2.5",
   "doubao-seedance-2.5-flash",
 ];
 
 const GENERATION_VIDEO_MODELS = [
+  "dreamina-seedance-2.0-mini",
   "gemini-omni-1.2-flash",
   "kling-4.0",
   "kling-4.0-flash",
+  "kling-4.5",
   "kling-4.5-lite",
+  "magi-2",
   "magi-2.5",
+  "MiniMax-H3",
   "muse-video-60s",
+  "pixverse-v7",
   "vidu-q4",
 ];
 
 const TOPAZ_VIDEO_MODELS = ["topaz-video-upscale"];
 
 const SECONDS_VIDEO_MODELS = [
-  "magi-2",
+  "doubao-seedance-2.5",
   "dreamina-seedance-2.0",
   "dreamina-seedance-2.0-fast",
-  "dreamina-seedance-2.0-mini",
   "dreamina-seedance-2.5",
   "dreamina-seedance-2.5-flash",
   "dreamina-seedance-2.6",
@@ -35,10 +38,7 @@ const SECONDS_VIDEO_MODELS = [
   "grok-imagine-video-1.5",
   "happywan",
   "happywan-prime",
-  "kling-4.5",
-  "MiniMax-H3",
   "muse-video-2.0",
-  "pixverse-v7",
   "wan3.0-video",
 ];
 
@@ -144,7 +144,7 @@ export const meta = {
     en: "Cangyuan video generation via unified OpenAI Videos API",
     zh: "沧元视频生成统一协议适配",
   },
-  version: "1.0.1",
+  version: "1.1.0",
   author: { name: "MouliMouli" },
   baseUrl: "https://direct-api.cangyuansuanli.cn",
   models: ALL_VIDEO_MODELS,
@@ -168,7 +168,8 @@ function baseURL(ctx) {
 }
 
 function inList(list, value) {
-  return list.indexOf(trimmed(value)) >= 0;
+  const lower = trimmed(value).toLowerCase();
+  return list.some(function (item) { return item.toLowerCase() === lower; });
 }
 
 function normalizeResolution(req) {
@@ -359,7 +360,8 @@ export function extractUsage(ctx) {
   const resolution = normalizeResolution(req);
   if (inList(TOPAZ_VIDEO_MODELS, model)) {
     const secs = normalizeSeconds(req, 5);
-    return { points: Math.max(1, Math.min(100000, secs * 20)) };
+    // Milli-credits: 0.15 CNY / 10.5 CNY per credit ≈ 0.01429 credits -> 15 milli-credits per 5s.
+    return { points: Math.max(15, Math.min(100000, Math.ceil(secs * 3))) };
   }
   if (inList(GENERATION_VIDEO_MODELS, model)) {
     return { count: 1, resolution: resolution };
@@ -419,7 +421,9 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : {};
   if (inList(TOPAZ_VIDEO_MODELS, model)) {
     const pts = Number(usage.points ?? usage.pts ?? usage.credits);
-    if (Number.isFinite(pts) && pts > 0 && pts <= 100000) return { points: Math.ceil(pts) };
+    if (Number.isFinite(pts) && pts > 0 && pts <= 100) {
+      return { points: Math.max(1, Math.min(100000, Math.ceil(pts * 1000))) };
+    }
     return {};
   }
   if (inList(GENERATION_VIDEO_MODELS, model)) return {};

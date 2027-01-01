@@ -13,10 +13,11 @@ import (
 // Upstream model lists can cover the entire account. Only narrow additions,
 // never the live inventory used to decide whether a model disappeared.
 type listingCatalog struct {
-	scope      string
-	candidates map[string]bool
-	excluded   map[string]bool
-	quotes     map[string]string
+	scope         string
+	protocolScope string
+	candidates    map[string]bool
+	excluded      map[string]bool
+	quotes        map[string]string
 }
 
 func newListingCatalog(ch *model.Channel, added []string) *listingCatalog {
@@ -27,17 +28,31 @@ func newListingCatalog(ch *model.Channel, added []string) *listingCatalog {
 	}
 	// Plugin declarations already constrain which models can run. Ordinary
 	// New API channels may be mixed or split into explicitly named categories.
-	if ch.Type == constant.ChannelTypeNewAPI || ch.Type == constant.ChannelTypeOpenAI {
-		name := strings.TrimSpace(ch.Name)
+	name := strings.TrimSpace(ch.Name)
+	switch ch.Type {
+	case constant.ChannelTypeNewAPI, constant.ChannelTypeOpenAI:
 		switch {
 		case billing_setting.GetUpstreamPricingGroup(ch.Id) == "生图", strings.HasSuffix(name, "生图"), strings.HasSuffix(name, "图片"):
 			catalog.scope = "image"
-		case strings.HasSuffix(name, "文本"):
+		case strings.HasSuffix(name, "文本"), strings.Contains(name, "文本"):
 			catalog.scope = "text"
+			if ch.Type == constant.ChannelTypeOpenAI && strings.Contains(name, "(OpenAI)") {
+				catalog.protocolScope = "openai_only"
+			}
 		case strings.HasSuffix(name, "音频"), strings.HasSuffix(name, "音频（TTS）"):
 			catalog.scope = "audio"
 		case strings.HasSuffix(name, "视频"):
 			catalog.scope = "video"
+		}
+	case constant.ChannelTypeAnthropic:
+		if strings.Contains(name, "文本") {
+			catalog.scope = "text"
+			catalog.protocolScope = "anthropic"
+		}
+	case constant.ChannelTypeGemini:
+		if strings.Contains(name, "文本") {
+			catalog.scope = "text"
+			catalog.protocolScope = "gemini"
 		}
 	}
 	for _, name := range added {
@@ -51,6 +66,40 @@ func newListingCatalog(ch *model.Channel, added []string) *listingCatalog {
 		}
 	}
 	return catalog
+}
+
+func (c *listingCatalog) acceptEndpointTypes(name string, endpointTypes []string) bool {
+	if !c.candidates[name] || c.protocolScope == "" || len(endpointTypes) == 0 {
+		return !c.excluded[name]
+	}
+	hasAnthropic := false
+	hasGemini := false
+	for _, raw := range endpointTypes {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "anthropic":
+			hasAnthropic = true
+		case "gemini":
+			hasGemini = true
+		}
+	}
+	switch c.protocolScope {
+	case "anthropic":
+		if !hasAnthropic {
+			c.excluded[name] = true
+			return false
+		}
+	case "gemini":
+		if !hasGemini {
+			c.excluded[name] = true
+			return false
+		}
+	case "openai_only":
+		if hasAnthropic || hasGemini {
+			c.excluded[name] = true
+			return false
+		}
+	}
+	return !c.excluded[name]
 }
 
 func (c *listingCatalog) accept(name, kind string) bool {
@@ -89,10 +138,14 @@ func (item newAPIPricingItem) listingKind() string {
 			switch strings.ToLower(strings.TrimSpace(label)) {
 			case "openai-video", "openai_video", "video", "视频":
 				return "video"
-			case "image-generation", "openai_image", "image", "图片模型", "图片":
+			case "openai-image", "image-generation", "openai_image", "image", "图片模型", "图片":
 				return "image"
-			case "audio", "openai_audio", "audio-speech", "音频":
+			case "openai-speech", "audio", "openai_audio", "audio-speech", "音频":
 				return "audio"
+			case "openai-music", "music", "音乐":
+				return "music"
+			case "openai-threed", "3d", "threed":
+				return "3d"
 			case "text", "文本":
 				return "text"
 			}
