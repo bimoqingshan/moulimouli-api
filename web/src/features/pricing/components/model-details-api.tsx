@@ -365,6 +365,7 @@ const mediaReferences = {
     create: ['/generations', '/speech', '/transcriptions', '/translations'],
   },
   Music: { operation: 'music', base: '/v1/music', create: [''] },
+  '3D': { operation: 'openai-3d', base: '/v1/3d', create: [''] },
 }
 const textReferences = new Map([
   ['openai', 'openai-chat'],

@@ -20,6 +20,7 @@ import { Link, useSearch } from '@tanstack/react-router'
 import {
   AudioLines,
   BookOpen,
+  Box,
   Braces,
   ChevronDown,
   ChevronRight,
@@ -70,6 +71,7 @@ const groupIcons: Record<string, LucideIcon> = {
   Video,
   Audio: AudioLines,
   Music,
+  '3D': Box,
 }
 
 const articles = referenceGroups.flatMap((group) =>
@@ -98,6 +100,7 @@ function ReferenceNav(props: { current: string }) {
     'openai-video': t('Video API'),
     audio: t('Audio API'),
     music: t('Music API'),
+    'openai-3d': t('3D API'),
   }
   const query = filter.trim().toLowerCase()
   // Chat examples declare the version and path suffix separately.

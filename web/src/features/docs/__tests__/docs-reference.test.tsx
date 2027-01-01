@@ -226,6 +226,7 @@ describe('unified API reference groups', () => {
       'Video',
       'Audio',
       'Music',
+      '3D',
     ])
 
     const byTitle = new Map(
@@ -240,6 +241,7 @@ describe('unified API reference groups', () => {
     ])
     expect(byTitle.get('Audio')?.map((item) => item.id)).toEqual(['audio'])
     expect(byTitle.get('Music')?.map((item) => item.id)).toEqual(['music'])
+    expect(byTitle.get('3D')?.map((item) => item.id)).toEqual(['openai-3d'])
   })
 
   it('maps removed vendor-specific operation IDs to unified standards', () => {
@@ -292,6 +294,7 @@ describe('unified API reference groups', () => {
       'openai-video.md',
       'audio.md',
       'music.md',
+      'openai-3d.md',
     ]
     for (const file of publicFiles) {
       const content = readFileSync(resolve(referenceDir, file), 'utf8')
@@ -390,7 +393,10 @@ describe('unified API reference groups', () => {
     expect(quickStart).toContain('GET /v1/images/{id}/content')
     expect(quickStart).toContain('GET /v1/audio/{id}')
     expect(quickStart).toContain('GET /v1/audio/{id}/content')
-    expect(quickStart).toContain('异步接口（图片、视频、音频、音乐）')
+    expect(quickStart).toContain('异步接口（图片、视频、音频、音乐、3D）')
+    expect(quickStart).toContain('POST /v1/3d')
+    expect(quickStart).toContain('GET /v1/3d/{id}')
+    expect(quickStart).toContain('GET /v1/3d/{id}/content')
 
     expect(imageDoc).toContain('GET /v1/images/{id}')
     expect(imageDoc).toContain('/v1/images/$IMAGE_ID/content?index=0')
@@ -402,5 +408,14 @@ describe('unified API reference groups', () => {
     expect(audioDoc).toContain('/content?asset=subtitles&index=0')
     expect(audioDoc).toContain('/content?asset=subtitles_source&index=0')
     expect(audioDoc).toContain('"object": "audio"')
+
+    const threeDDoc = readFileSync(
+      resolve(referenceDir, 'openai-3d.md'),
+      'utf8'
+    )
+    expect(threeDDoc).toContain('POST /v1/3d')
+    expect(threeDDoc).toContain('GET /v1/3d/{id}')
+    expect(threeDDoc).toContain('/v1/3d/$MODEL_3D_ID/content?index=0')
+    expect(threeDDoc).toContain('"object": "3d"')
   })
 })

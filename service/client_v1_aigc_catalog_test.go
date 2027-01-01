@@ -209,7 +209,7 @@ func TestConvertPricingItemToAIGC(t *testing.T) {
 			},
 		},
 		{
-			name: "3d plugin excluded from AIGC sync",
+			name: "3d tripo3d-v3.1 exports with default 70 points price and capabilities",
 			item: model.Pricing{
 				ModelName:              "tripo3d-v3.1",
 				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI3D},
@@ -217,7 +217,50 @@ func TestConvertPricingItemToAIGC(t *testing.T) {
 					{Group: "default", BillingExpr: `tier("default", u("points") * 0.005715)`},
 				},
 			},
-			wantOK: false,
+			wantOK: true, wantCap: "3d", wantProto: "moulimouli-3d", wantMode: "fixed_request",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				require.Len(t, dto.PriceTiers, 1)
+				assert.Equal(t, int64(2800350), dto.PriceTiers[0].UnitPriceMicrocredits)
+				threeD := dto.CapabilityConfig["threeD"].(map[string]any)
+				assert.True(t, threeD["supportsQuad"].(bool))
+				assert.True(t, threeD["supportsGeometryQuality"].(bool))
+			},
+		},
+		{
+			name: "3d tripo3d-p2 exports with default 130 points price",
+			item: model.Pricing{
+				ModelName:              "tripo3d-p2",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI3D},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("default", u("points") * 0.005715)`},
+				},
+			},
+			wantOK: true, wantCap: "3d", wantProto: "moulimouli-3d", wantMode: "fixed_request",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				require.Len(t, dto.PriceTiers, 1)
+				assert.Equal(t, int64(5200650), dto.PriceTiers[0].UnitPriceMicrocredits)
+				threeD := dto.CapabilityConfig["threeD"].(map[string]any)
+				assert.True(t, threeD["supportsQuad"].(bool))
+				assert.False(t, threeD["supportsGeometryQuality"].(bool))
+			},
+		},
+		{
+			name: "3d trellis exports as image-only count price",
+			item: model.Pricing{
+				ModelName:              "trellis",
+				SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI3D},
+				ChannelRoutes: []model.PricingChannelRoute{
+					{Group: "default", BillingExpr: `tier("base", u("count") * 0.05)`},
+				},
+			},
+			wantOK: true, wantCap: "3d", wantProto: "moulimouli-3d", wantMode: "fixed_request",
+			check: func(t *testing.T, dto ClientV1AIGCModelDTO) {
+				require.Len(t, dto.PriceTiers, 1)
+				assert.Equal(t, int64(350000), dto.PriceTiers[0].UnitPriceMicrocredits)
+				threeD := dto.CapabilityConfig["threeD"].(map[string]any)
+				assert.True(t, threeD["imageOnly"].(bool))
+				assert.False(t, threeD["promptSupported"].(bool))
+			},
 		},
 		{
 			name: "image 2D resolution x quality pricing",

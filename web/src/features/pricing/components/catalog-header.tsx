@@ -20,6 +20,7 @@ import { Link } from '@tanstack/react-router'
 import {
   AudioLines,
   BookOpen,
+  Box,
   Boxes,
   Braces,
   Code2,
@@ -69,6 +70,7 @@ const categoryIcons = {
   Video,
   Audio: AudioLines,
   Music: Disc3,
+  '3D': Box,
   Embeddings: Braces,
 }
 const discoveryIcons = {

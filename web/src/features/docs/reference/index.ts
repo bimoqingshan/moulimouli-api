@@ -2,6 +2,7 @@ import anthropicMessages from './anthropic-messages.md?raw'
 import audio from './audio.md?raw'
 import googleGemini from './google-gemini.md?raw'
 import music from './music.md?raw'
+import openai3d from './openai-3d.md?raw'
 import openaiChat from './openai-chat.md?raw'
 import openaiImage from './openai-image.md?raw'
 import openaiResponses from './openai-responses.md?raw'
@@ -63,5 +64,9 @@ export const referenceGroups: ReferenceGroup[] = [
   {
     title: 'Music',
     articles: [{ id: 'music', title: 'Music API', body: music }],
+  },
+  {
+    title: '3D',
+    articles: [{ id: 'openai-3d', title: '3D API', body: openai3d }],
   },
 ]

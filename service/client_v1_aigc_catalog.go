@@ -338,6 +338,10 @@ func aigcModelSortPrice(m ClientV1AIGCModelDTO) int64 {
 				consider(t.UnitPriceMicrocredits)
 			}
 		}
+	case "3d":
+		for _, t := range m.PriceTiers {
+			consider(t.UnitPriceMicrocredits)
+		}
 	case "text":
 		for _, t := range m.PriceTiers {
 			consider(t.InputTokenPriceMicrocredits + t.OutputTokenPriceMicrocredits)
@@ -411,7 +415,7 @@ func assignAIGCPriceSorting(models []ClientV1AIGCModelDTO) []string {
 		}
 	}
 
-	capOrder := map[string]int{"image": 0, "video": 1, "text": 2, "audio": 3}
+	capOrder := map[string]int{"image": 0, "video": 1, "text": 2, "audio": 3, "3d": 4}
 	groups := make([]*groupEntry, 0, len(groupMin))
 	for _, g := range groupMin {
 		groups = append(groups, g)
@@ -534,7 +538,7 @@ func detectAIGCCapability(item model.Pricing, expr string) (capability, protocol
 		}
 		return "audio", "moulimouli-audio", true
 	case has(constant.EndpointTypeOpenAI3D):
-		return "", "", false
+		return "3d", "moulimouli-3d", true
 	case has(constant.EndpointTypeImageGeneration):
 		return "image", "moulimouli-image", true
 	case has(constant.EndpointTypeEmbeddings) && !has(constant.EndpointTypeOpenAI):
@@ -608,6 +612,11 @@ func convertPricingItemToAIGC(item model.Pricing, vendorName string, exchangeRat
 		dto.BillingMode = billingMode
 		dto.PriceTiers = tiers
 		dto.CapabilityConfig = buildAIGCAudioCapabilityConfig(modelKey, protocol, item.Description)
+	case "3d":
+		billingMode, tiers := buildAIGC3DPriceTiers(modelKey, exprMains, item, exchangeRate)
+		dto.BillingMode = billingMode
+		dto.PriceTiers = tiers
+		dto.CapabilityConfig = buildAIGC3DCapabilityConfig(modelKey, item.Description)
 	}
 	if len(dto.PriceTiers) == 0 {
 		return ClientV1AIGCModelDTO{}, false
@@ -690,7 +699,7 @@ var validAIGCLobeIcons = map[string]bool{
 	"Grok": true, "PixVerse": true, "Vidu": true, "Hunyuan": true, "Meta": true,
 	"Krea": true, "TopazLabs": true, "Magic": true, "ByteDance": true, "Alibaba": true,
 	"Google": true, "Anthropic": true, "Tencent": true, "XAI": true, "Hailuo": true,
-	"Flux": true, "Suno": true, "ElevenLabs": true, "Microsoft": true,
+	"Flux": true, "Suno": true, "ElevenLabs": true, "Microsoft": true, "Tripo": true,
 }
 
 func deriveAIGCIcon(rawIcon, modelKey, vendorName string) string {
@@ -758,6 +767,10 @@ func deriveAIGCIcon(rawIcon, modelKey, vendorName string) string {
 		return "TopazLabs"
 	case strings.Contains(keyLower, "magi"):
 		return "Magic"
+	case strings.Contains(keyLower, "tripo"):
+		return "Tripo"
+	case strings.Contains(keyLower, "trellis"):
+		return "Microsoft"
 	case validAIGCLobeIcons[stripped]:
 		return stripped
 	default:
@@ -942,6 +955,14 @@ func deriveAIGCDescription(capability, protocol, modelKey, rawDesc, billingMode 
 			}
 		}
 		return truncateRunesAIGC(strings.Join(parts, " · "), 500)
+	case "3d":
+		if strings.Contains(lower, "trellis") {
+			return "图生 3D 网格模型生成，输出 GLB 格式"
+		}
+		if strings.Contains(lower, "tripo") {
+			return "文本或参考图生成高精度 3D 模型，支持贴图与 PBR 材质"
+		}
+		return "3D 网格模型生成，输出 GLB 格式"
 	}
 	return modelKey
 }
@@ -1163,6 +1184,15 @@ func deriveAIGCDisplayName(capability, modelKey, routeRoot, vendorName string) s
 			return "Mouli Muse Audio"
 		default:
 			return "Doubao Audio"
+		}
+	case "3d":
+		switch {
+		case strings.Contains(key, "tripo"):
+			return "Tripo3D"
+		case strings.Contains(key, "trellis"):
+			return "Trellis 3D"
+		default:
+			return "3D 模型"
 		}
 	case "text":
 		switch {
@@ -3970,5 +4000,85 @@ func buildAIGCAudioCapabilityConfig(modelKey, protocol, desc string) map[string]
 				},
 			},
 		},
+	}
+}
+
+func buildAIGC3DPriceTiers(modelKey string, exprMains []string, item model.Pricing, rate float64) (string, []ClientV1AIGCPriceTier) {
+	lower := strings.ToLower(strings.TrimSpace(modelKey))
+	defaultPoints := 70.0
+	if strings.Contains(lower, "tripo3d-p2") {
+		defaultPoints = 130.0
+	}
+	var bestMC int64
+	for _, exprMain := range exprMains {
+		for _, b := range parseAIGCExprBranches(exprMain) {
+			coeffs := map[string]float64{}
+			extractLinearCoeffs(b.value, coeffs)
+			var usd float64
+			switch {
+			case coeffs["u:points"] > 0:
+				usd = coeffs["u:points"] * defaultPoints
+			case coeffs["u:count"] > 0:
+				usd = coeffs["u:count"]
+			case coeffs["fixed"] > 0:
+				usd = coeffs["fixed"]
+			}
+			if mc := aigcUSDToMicrocredits(usd, rate); mc > bestMC {
+				bestMC = mc
+			}
+		}
+	}
+	if bestMC <= 0 && item.ModelPrice > 0 {
+		bestMC = aigcUSDToMicrocredits(item.ModelPrice, rate)
+	}
+	if bestMC <= 0 {
+		return "fixed_request", nil
+	}
+	return "fixed_request", []ClientV1AIGCPriceTier{{
+		Selector:              map[string]string{},
+		Resolution:            "*",
+		ProviderModelKey:      modelKey,
+		BillingMode:           "fixed_request",
+		UnitPriceMicrocredits: bestMC,
+	}}
+}
+
+func buildAIGC3DCapabilityConfig(modelKey, desc string) map[string]any {
+	_ = desc
+	lower := strings.ToLower(strings.TrimSpace(modelKey))
+	cfg := map[string]any{
+		"imageOnly":               false,
+		"promptSupported":         true,
+		"imageMin":                0,
+		"imageMax":                4,
+		"supportsTexture":         true,
+		"supportsPbr":             true,
+		"supportsQuad":            false,
+		"supportsGeometryQuality": false,
+		"supportsFaceLimit":       true,
+		"maxFaceLimit":            50000,
+		"outputFormats":           []string{"glb"},
+	}
+	switch {
+	case strings.Contains(lower, "trellis"):
+		cfg["imageOnly"] = true
+		cfg["promptSupported"] = false
+		cfg["imageMin"] = 1
+		cfg["imageMax"] = 1
+		cfg["supportsTexture"] = false
+		cfg["supportsPbr"] = false
+		cfg["supportsFaceLimit"] = false
+		cfg["maxFaceLimit"] = 0
+	case strings.Contains(lower, "tripo3d-p2"):
+		cfg["supportsQuad"] = true
+		cfg["maxFaceLimit"] = 50000
+	case strings.Contains(lower, "tripo3d-v3.1"):
+		cfg["supportsQuad"] = true
+		cfg["supportsGeometryQuality"] = true
+		cfg["maxFaceLimit"] = 2000000
+	}
+	return map[string]any{
+		"version": 1,
+		"threeD":  cfg,
 	}
 }
