@@ -76,6 +76,10 @@ func SetRelayRouter(router *gin.Engine) {
 		// Responses WebSocket route. Channel selection happens after the first
 		// response.create event; each event runs the ordinary request limiter.
 		relayV1Router.GET("/responses", controller.ResponsesWebSocket)
+		// Audio voice catalog & preview routes (free, token-authenticated, no Distribute).
+		relayV1Router.GET("/audio/voices", controller.AudioListVoices)
+		relayV1Router.GET("/audio/voices/preview/:voice_id", controller.AudioVoicePreview)
+		relayV1Router.POST("/audio/voices", controller.AudioCreateVoice)
 	}
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
 	{

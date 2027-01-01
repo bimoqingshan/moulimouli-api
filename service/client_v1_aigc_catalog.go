@@ -3977,6 +3977,8 @@ func buildAIGCAudioCapabilityConfig(modelKey, protocol, desc string) map[string]
 	}
 	if protocol != "moulimouli-tts" && (strings.Contains(lower, "1.5") || strings.Contains(lower, "1-5")) {
 		formats = []string{"mp3", "wav", "ogg_opus"}
+	} else if protocol == "moulimouli-tts" && strings.HasPrefix(lower, "minimax-speech") {
+		formats = []string{"mp3", "wav", "flac"}
 	}
 	return map[string]any{
 		"version": 1,
