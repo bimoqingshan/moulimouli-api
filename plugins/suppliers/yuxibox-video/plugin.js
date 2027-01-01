@@ -203,7 +203,7 @@ export const meta = {
     en: "YuxiBox video generation via unified Video API",
     zh: "YuxiBox 视频生成统一协议适配",
   },
-  version: "2.2.0",
+  version: "2.2.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://yuxibox.xyz",
   models: ALL_VIDEO_MODELS,
@@ -505,8 +505,11 @@ function videoURLFromData(data) {
       data.videoUrl ||
       data.result_url ||
       data.url ||
+      data.content_url ||
+      data.download_url ||
       (data.data && data.data.video_url) ||
-      (data.output && data.output.url),
+      (data.output && data.output.url) ||
+      (data.metadata && (data.metadata.video_url || data.metadata.url)),
   );
 }
 

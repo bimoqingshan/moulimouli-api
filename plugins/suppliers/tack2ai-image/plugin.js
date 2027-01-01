@@ -103,7 +103,7 @@ export const meta = {
     en: "Tack2AI image generation via unified Images API",
     zh: "源点图片生成统一协议适配",
   },
-  version: "1.1.0",
+  version: "1.1.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://ai.tack2ai.cn",
   models: ALL_IMAGE_MODELS,
@@ -676,6 +676,24 @@ export function listArtifacts(task) {
   return [];
 }
 
+function metadataDirectURL(metadata) {
+  if (!metadata || typeof metadata !== "object") return "";
+  const url = trimmed(metadata.image_url || metadata.url);
+  if (!url) return "";
+  if (trimmed(metadata.delivery_mode) === "cos_private") {
+    const expiresAt = trimmed(metadata.url_expires_at);
+    if (expiresAt) {
+      const expMs = Date.parse(expiresAt);
+      const nowMs =
+        typeof utils !== "undefined" && utils && typeof utils.unixNow === "function"
+          ? utils.unixNow() * 1000
+          : Date.now();
+      if (Number.isFinite(expMs) && expMs <= nowMs) return "";
+    }
+  }
+  return url;
+}
+
 export function buildContentRequest(ctx) {
   const key = trimmed(ctx.artifactKey);
   const match = /^image-(\d+)$/.exec(key);
@@ -699,6 +717,14 @@ export function buildContentRequest(ctx) {
         credentialless: true,
       };
     }
+  }
+  const metaUrl = metadataDirectURL(ctx.data && ctx.data.metadata);
+  if (metaUrl) {
+    return {
+      url: metaUrl,
+      method: ctx.clientRequest.method,
+      credentialless: true,
+    };
   }
   if (!key) throw new Error("artifact_not_found");
   return {

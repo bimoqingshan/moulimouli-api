@@ -241,7 +241,7 @@ export const meta = {
     en: "Tack2AI video generation via unified Video API",
     zh: "源点视频生成统一协议适配",
   },
-  version: "2.2.0",
+  version: "2.2.1",
   author: { name: "MouliMouli" },
   baseUrl: "https://ai.tack2ai.cn",
   models: ALL_VIDEO_MODELS,
@@ -712,9 +712,35 @@ function validateDraftOptions(req) {
   return draftTaskId;
 }
 
+function metadataDirectURL(metadata) {
+  if (!metadata || typeof metadata !== "object") return "";
+  const url = trimmed(metadata.video_url || metadata.url);
+  if (!url) return "";
+  if (trimmed(metadata.delivery_mode) === "cos_private") {
+    const expiresAt = trimmed(metadata.url_expires_at);
+    if (expiresAt) {
+      const expMs = Date.parse(expiresAt);
+      const nowMs =
+        typeof utils !== "undefined" && utils && typeof utils.unixNow === "function"
+          ? utils.unixNow() * 1000
+          : Date.now();
+      if (Number.isFinite(expMs) && expMs <= nowMs) return "";
+    }
+  }
+  return url;
+}
+
 function videoURLFromData(data) {
   if (!data || typeof data !== "object") return "";
-  return trimmed(data.video_url || data.url || (data.data && data.data.video_url) || (data.output && data.output.url));
+  return trimmed(
+    data.video_url ||
+      data.url ||
+      data.content_url ||
+      data.download_url ||
+      (data.data && data.data.video_url) ||
+      (data.output && data.output.url) ||
+      metadataDirectURL(data.metadata),
+  );
 }
 
 function lastFrameURLFromData(data) {

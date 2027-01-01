@@ -220,7 +220,7 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 
 	t.Run("yuxibox-video v2 usage profiles cover all 47 models", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "yuxibox-video")
-		assert.Equal(t, "2.2.0", plugin.Meta.Version)
+		assert.Equal(t, "2.2.1", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 47)
 		assert.Contains(t, plugin.Meta.Models, "MiniMax-H3")
 		h3, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
@@ -319,6 +319,22 @@ func TestSupplierPluginsUnifiedProtocolContracts(t *testing.T) {
 		assert.NotContains(t, noFrameBody, "last_frame")
 		assert.NotContains(t, noFrameBody, "ratio")
 		assert.Equal(t, []any{"https://cdn.example/a.png", "https://cdn.example/b.png"}, noFrameBody["images"])
+		directDesc, err := plugin.CallRequestDescriptor(t.Context(), "buildContentRequest", map[string]any{
+			"baseUrl": "https://yuxibox.xyz", "apiKey": "sk-test", "upstreamTaskId": "vid_1",
+			"artifactKey": "video", "clientRequest": map[string]any{"method": "GET"},
+			"data": map[string]any{"content_url": "https://cdn.example/content.mp4"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "https://cdn.example/content.mp4", directDesc.URL)
+		assert.True(t, directDesc.Credentialless)
+		dlDesc, err := plugin.CallRequestDescriptor(t.Context(), "buildContentRequest", map[string]any{
+			"baseUrl": "https://yuxibox.xyz", "apiKey": "sk-test", "upstreamTaskId": "vid_1",
+			"artifactKey": "video", "clientRequest": map[string]any{"method": "GET"},
+			"data": map[string]any{"download_url": "https://cdn.example/download.mp4"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "https://cdn.example/download.mp4", dlDesc.URL)
+		assert.True(t, dlDesc.Credentialless)
 		refTask := map[string]any{"model": "happywan", "requestBody": map[string]any{
 			"prompt": "clip", "videos": []any{"https://cdn.example/r.mp4"}, "reference_seconds": 4,
 		}}
@@ -950,7 +966,7 @@ func TestUnifiedImageLayerDecomposition(t *testing.T) {
 func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 	t.Run("tack2ai-video v2 covers all 59 models, case mapping, upscale, smart duration, and archiving", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-video")
-		assert.Equal(t, "2.2.0", plugin.Meta.Version)
+		assert.Equal(t, "2.2.1", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 59)
 
 		for _, m := range plugin.Meta.Models {
@@ -1260,11 +1276,37 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 		assert.Equal(t, int64(5), settled["seconds"])
 		assert.Equal(t, int64(3), settled["reference_seconds"])
 		assert.Equal(t, "reported", settled["reference_duration_source"])
+
+		// metadata.url direct delivery (upstream_direct) and expired cos_private fallback.
+		directVideo, err := plugin.CallRequestDescriptor(t.Context(), "buildContentRequest", map[string]any{
+			"baseUrl": "https://ai.tack2ai.cn", "apiKey": "sk-test", "upstreamTaskId": "task_up_1",
+			"artifactKey": "video", "clientRequest": map[string]any{"method": "GET"},
+			"data": map[string]any{"metadata": map[string]any{
+				"delivery_mode": "upstream_direct",
+				"url":           "https://oss.example/direct/result.mp4",
+			}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "https://oss.example/direct/result.mp4", directVideo.URL)
+		assert.True(t, directVideo.Credentialless)
+
+		expiredCos, err := plugin.CallRequestDescriptor(t.Context(), "buildContentRequest", map[string]any{
+			"baseUrl": "https://ai.tack2ai.cn", "apiKey": "sk-test", "upstreamTaskId": "task_up_2",
+			"artifactKey": "video", "clientRequest": map[string]any{"method": "GET"},
+			"data": map[string]any{"metadata": map[string]any{
+				"delivery_mode":  "cos_private",
+				"url":            "https://cos.example/expired.mp4",
+				"url_expires_at": "2020-01-01T00:00:00Z",
+			}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "https://ai.tack2ai.cn/v1/videos/task_up_2/content", expiredCos.URL)
+		assert.Equal(t, "Bearer sk-test", expiredCos.Headers["Authorization"])
 	})
 
 	t.Run("tack2ai-image v1 covers all 26 models, family sizes, layers, sync/async, and payload billing", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-image")
-		assert.Equal(t, "1.1.0", plugin.Meta.Version)
+		assert.Equal(t, "1.1.1", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 26)
 
 		for _, m := range plugin.Meta.Models {
@@ -1424,7 +1466,7 @@ func TestTack2AISupplierPluginsAndCoexistence(t *testing.T) {
 
 	t.Run("tack2ai-audio v1 covers all 4 models, explicit mode, archiving, artifacts, and ceiling seconds", func(t *testing.T) {
 		plugin := loadSupplierPlugin(t, "tack2ai-audio")
-		assert.Equal(t, "1.1.0", plugin.Meta.Version)
+		assert.Equal(t, "1.1.1", plugin.Meta.Version)
 		assert.Len(t, plugin.Meta.Models, 4)
 
 		for _, m := range plugin.Meta.Models {
